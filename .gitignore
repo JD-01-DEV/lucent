@@ -1,0 +1,38 @@
+# Android / Gradle
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+secrets.properties
+service-account*.json
+google-services.json
+
+# Relay runtime
+relay/node_modules/
+relay/.env
+relay/*.log
+
+# Local device artefacts
+*.log

@@ -1,0 +1,18 @@
+{
+  "name": "lucent-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal self-hosted relay for Lucent. Keeps model API keys off the Android client.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "start:env": "node --env-file=.env server.mjs",
+    "check": "node --check server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

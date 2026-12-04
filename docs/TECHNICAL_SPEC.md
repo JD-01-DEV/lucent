@@ -1,0 +1,415 @@
+# Lucent — Technical Specification (Alpha)
+
+> **Status:** implementation alpha, not a shipped product. This document separates
+> what is compiled into the app from what is designed but deliberately scaffolded.
+> Read `.project-memory/PROJECT_STATE.md` for the current verified state.
+
+## 1. Product summary
+
+Lucent is a privacy-first Android assistant. It combines:
+
+- encrypted, multimodal chat (text + local image attachment);
+- local screen understanding through an AccessibilityService;
+- a Gemini Live–style voice session over a self-hosted relay;
+- on-device content tasks (extractive summaries and quizzes);
+- a privacy hub with per-use consent, activity receipts, retention and deletion;
+- a router that decides local vs. cloud before any network call.
+
+The design goal is not feature parity at any cost. The goal is a defensible
+privacy posture in which every data path is explicit, visible, and revocable.
+
+Package: `com.lucent.assistant`  
+Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
+
+## 2. Scope and honest status
+
+| Area | Alpha status | Notes |
+|---|---|---|
+| Text chat | Implemented | Local demo/extractive replies; encrypted history. |
+| Cloud answers | Implemented via relay | Requires user opt-in, HTTPS relay and per-request consent for sensitive content. |
+| Voice dictation | Implemented | Android `SpeechRecognizer`; prefers on-device recognizer on API 31+. |
+| Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
+| Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
+| Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
+| Gemini Nano | Adapter seam only | `GeminiNanoEngine.isAvailable()` is intentionally `false`; no preview SDK pinned. |
+| AISeal | Documented integration point | Requires Android 17+/OEM support; not compiled. |
+| App integrations | Not connected | No OAuth, no fake toggles. |
+| Screen actions | Not implemented | Only local reading; actions require a reviewed executor. |
+| Training | Never | No pipeline exists; control is locked off. |
+| Telemetry | None | No analytics SDK, no ad ID. |
+
+## 3. High-level architecture
+
+```mermaid
+flowchart LR
+    subgraph Device["Android device"]
+        UI["Compose UI<br/>Chat · Live · Privacy · Settings"]
+        VM["ChatViewModel"]
+        ORCH["AssistantOrchestrator"]
+        ROUTER["InferenceRouter<br/>(pure policy)"]
+        LOCAL["ExtractiveOnDeviceEngine"]
+        NANO["GeminiNanoEngine<br/>(unavailable seam)"]
+        SCREEN["ScreenContextService<br/>AccessibilityService"]
+        STORE["Encrypted stores<br/>AES-256-GCM + Keystore"]
+        CONSENT["ConsentManager / Ledger"]
+        LIVE["LiveSessionService<br/>PCM16 WebSocket"]
+        WORK["RetentionWorker"]
+    end
+
+    subgraph Server["Operator-controlled server"]
+        RELAY["Lucent relay<br/>Node + ws"]
+        GEMINI["Gemini API<br/>(optional)"]
+    end
+
+    UI --> VM --> ORCH
+    ORCH --> ROUTER
+    ORCH --> LOCAL
+    ORCH --> NANO
+    ORCH --> SCREEN
+    ORCH -->|"cloud only after policy + consent"| RELAY
+    RELAY -->|"server-side key"| GEMINI
+    UI --> CONSENT
+    VM --> STORE
+    WORK --> STORE
+    LIVE -->|"WSS /v1/live (mock upstream)"| RELAY
+    SCREEN -.->|"in-memory snapshot"| ORCH
+```
+
+### Package map
+
+```text
+com.lucent.assistant
+├── LucentApp.kt              Application + explicit AppContainer (manual DI)
+├── MainActivity.kt           Edge-to-edge entry point, FLAG_SECURE
+├── core/
+│   ├── crypto/               Keystore AES-GCM stores, AtomicFile writes
+│   ├── data/                 Repositories, attachments, retention lifecycle
+│   ├── inference/            Router, orchestrator, local engine, Nano seam, relay client
+│   ├── live/                 In-memory Live bus and state
+│   ├── model/                Serializable domain models
+│   ├── privacy/              Consent ledger/manager, relay URL policy
+│   ├── screen/               Screen provider, accessibility helpers
+│   └── worker/               Daily retention worker
+├── service/                  LiveSessionService, ScreenContextService
+└── ui/                       Chat, Live, Privacy Hub, Settings, onboarding, components
+```
+
+There is **no DI framework**. `AppContainer` constructs the graph explicitly so
+privacy-critical wiring can be audited in one file. There is one app module.
+
+## 4. Data flows
+
+### 4.1 Text chat, local path
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant UI as Chat UI
+    participant VM as ChatViewModel
+    participant O as Orchestrator
+    participant R as Router
+    participant L as Local engine
+    participant S as Encrypted store
+
+    U->>UI: Type + send
+    UI->>VM: send()
+    VM->>S: Persist user message (if history on)
+    VM->>O: begin(request)
+    O->>R: decide(prompt, categories, ...)
+    R-->>O: Local / Cloud / ConsentRequired / Blocked
+    O->>L: summarize / quiz / demo reply
+    L-->>O: AssistantReply (marked DEMO/ON_DEVICE)
+    O-->>VM: Complete(reply)
+    VM->>S: Persist assistant message
+    VM-->>UI: Render route badge + blocks
+```
+
+### 4.2 Sensitive request with cloud enabled
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant O as Orchestrator
+    participant R as Router
+    participant UI as Consent dialog
+    participant G as Relay gateway
+
+    U->>O: "Summarize my medical results"
+    O->>R: classify -> HEALTH, cloud on, relay valid
+    R-->>O: CloudConsentRequired(disclosure)
+    O-->>UI: pending consent (nothing sent)
+    alt User approves once
+        U->>G: Explicit approval
+        G->>G: TLS POST /v1/chat (cloud-safe history only)
+        G-->>U: Cloud reply, route badge
+    else User declines
+        UI-->>U: "Nothing was sent"
+    end
+```
+
+**Invariant:** screen context, images and attachments have no cloud path in this
+build. Sensitive categories never auto-escalate.
+
+### 4.3 Screen context, local only
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant AS as AccessibilityService
+    participant P as ScreenContextProvider
+    participant O as Orchestrator
+    participant UI as Chat
+
+    U->>UI: "Ask about this screen"
+    UI->>O: AssistantRequest(includeScreen=true)
+    O->>P: capture()
+    P->>AS: rootInActiveWindow traversal (bounded)
+    AS-->>P: JSON snapshot + preview (in memory)
+    P-->>O: ScreenSnapshot
+    O-->>UI: Local structural reply (no network)
+    Note over P: Snapshot discarded after reply;<br/>never written to disk.
+```
+
+### 4.4 Live voice
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant S as LiveSessionService
+    participant R as Relay /v1/live
+
+    U->>S: Start Live (mic consent)
+    S->>S: Start foreground + persistent mic notification
+    S->>R: WSS connect
+    S->>R: {"type":"start","encoding":"pcm16",...}
+    loop 100 ms chunks
+        S->>R: binary PCM16 (16 kHz mono)
+    end
+    R-->>S: status / transcript JSON (mock in this alpha)
+    U->>S: Stop
+    S->>R: close; audio and captions removed from memory
+```
+
+**Alpha limitation:** the relay accepts and discards binary audio. There is no
+upstream Gemini Live session, so real-time model audio and 45+ language support
+are not delivered. The UI says this.
+
+### 4.5 Retention and deletion
+
+```mermaid
+flowchart TD
+    A["Privacy Hub action"] --> B{"Target"}
+    B -->|Chats| C["Delete encrypted chat file + attachment ciphertext"]
+    B -->|Activity| D["Delete metadata archive"]
+    B -->|All| E["Chats + activity + attachments"]
+    F["Daily RetentionWorker"] --> G["Apply 3 / 36 / never policy"]
+    G --> C
+    G --> D
+    C --> H["In-memory UI refresh event"]
+    D --> H
+    E --> H
+```
+
+## 5. Privacy and consent model
+
+### 5.1 Capabilities and scopes
+
+| Capability | Android permission | App-level scopes |
+|---|---|---|
+| Microphone | `RECORD_AUDIO` | once / this chat / always |
+| Camera | `CAMERA` | once / this chat / always |
+| Notifications | `POST_NOTIFICATIONS` (33+) | once / this chat / always |
+| Screen | Accessibility service enablement | on/off only; snapshots on request |
+| Photos | Android photo picker | per-selection; no library permission requested |
+
+`ConsentManager` enforces the intersection of the Android permission and the
+app ledger. Revoking in Lucent blocks immediately; revoking in Android Settings
+also fails closed because `canUse()` checks both.
+
+### 5.2 Route policy
+
+| Input | On-device model? | Cloud setting | Result |
+|---|---|---|---|
+| Screen content | any | any | **Local only** |
+| Image/attachment | any | any | **Local only** (no vision) |
+| Sensitive category | available | any | Local |
+| Sensitive category | unavailable | off | Blocked |
+| Sensitive category | unavailable | on + valid relay | One-time consent dialog |
+| General | any | off | Local demo |
+| General | any | on + valid relay | Cloud |
+| Any | any | on, no/invalid relay | Blocked (never silent downgrade) |
+| Offline cloud request | any | on | Blocked, not queued |
+
+### 5.3 Cloud context filtering
+
+`buildCloudMessages()` includes only messages with `cloudSafe == true` and
+non-blank text, capped at 12 history messages / 16 wire messages. The current
+prompt is explicitly added after consent. Local-only replies, screen answers,
+attachment answers and error messages are excluded.
+
+### 5.4 Storage
+
+- JSON files are encrypted with AES-256-GCM; key generated in Android Keystore
+  (StrongBox when available, with fallback).
+- File format: `"LCNT" | version | IV length | IV | ciphertext+tag`.
+- Writes use `AtomicFile`.
+- Backup and device transfer are disabled in the manifest and XML rules.
+- Attachments are individual encrypted files; no plaintext thumbnail cache.
+- Activity log stores metadata only: event type, label, route, coarse category,
+  timestamp. Never prompt text, screen text, captions or model output.
+- `FLAG_SECURE` blocks screenshots and recents thumbnails.
+
+## 6. Relay protocol
+
+### 6.1 HTTP
+
+`GET /health` → `{ ok, service, model, mock, liveUpstream }`
+
+`POST /v1/chat`
+
+```json
+{
+  "messages": [
+    {"role": "user", "text": "Explain photosynthesis"},
+    {"role": "model", "text": "..."}
+  ],
+  "categories": ["GENERAL"],
+  "client": "lucent-android/0.1.0-alpha01"
+}
+```
+
+Response:
+
+```json
+{"text": "...", "model": "gemini-2.5-flash", "mock": false}
+```
+
+Rules: 512 KB body cap, 24 messages max, 8,000 chars per message, no request-body
+logging, `Cache-Control: no-store`, generic errors, 75 s upstream timeout, no
+automatic retry. The API key exists only in the server environment.
+
+### 6.2 WebSocket
+
+`WSS /v1/live`
+
+- Client sends JSON `{"type":"start","encoding":"pcm16","sampleRate":16000,"channels":1}`.
+- Client sends binary PCM16 frames (~100 ms).
+- Server sends `{"type":"status"|"transcript"|"error", ...}`.
+- Reference relay discards audio and only emits mock status.
+
+## 7. Permissions and manifest justifications
+
+| Permission / component | Why |
+|---|---|
+| `INTERNET` | Opt-in cloud chat and Live relay. |
+| `ACCESS_NETWORK_STATE` | Refuse cloud requests offline; no queuing. |
+| `RECORD_AUDIO` | Dictation and Live; requested at first use. |
+| `CAMERA` | Take a photo on explicit tap only. |
+| `POST_NOTIFICATIONS` | Persistent Live microphone indicator. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | Live session while backgrounded. |
+| `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
+| Photo picker | Scoped selection; no `READ_MEDIA_IMAGES`. |
+
+Not requested: location, contacts, SMS, call log, broad storage, ad ID.
+
+## 8. Sample code
+
+### 8.1 Nano seam
+
+```kotlin
+class GeminiNanoEngine(context: Context) : OnDeviceEngine {
+    private val appContext = context.applicationContext
+    val aicoreDetected: Boolean = runCatching {
+        appContext.packageManager.getPackageInfo("com.google.android.aicore", 0)
+    }.isSuccess
+
+    // Intentionally false until a pinned preview SDK is compiled in.
+    override fun isAvailable(): Boolean = false
+    override fun canGenerate(): Boolean = false
+    override suspend fun generate(prompt: String, categories: Set<DataCategory>): String? = null
+}
+```
+
+The seam is what matters: a production adapter can implement `generate()` using
+ML Kit GenAI/AICore without changing the router, UI, or consent ledger. Until
+then the app must not claim on-device LLM inference.
+
+### 8.2 Screen snapshot limits
+
+```kotlin
+private companion object {
+    const val MAX_NODES = 220
+    const val MAX_DEPTH = 14
+    const val MAX_BYTES = 32_000
+}
+```
+
+Password fields become `"[password field]"`; Lucent's own package is excluded;
+the JSON is held in memory only and discarded after the local reply.
+
+### 8.3 Routing invariant test
+
+```kotlin
+@Test
+fun `screen context can never route to cloud`() {
+    val decision = router(cloud = true).decide(
+        prompt = "What does this button do?",
+        categories = setOf(DataCategory.SCREEN_CONTENT),
+        includeScreen = true,
+        hasAttachment = false,
+        localTask = null
+    )
+    assertTrue(decision is RoutingDecision.Local)
+}
+```
+
+## 9. Known limitations and risks
+
+1. **Screen capture invocation:** the service excludes Lucent's own UI, so asking
+   from the chat while Lucent is foreground reads Lucent, not the app underneath.
+   A production flow needs an accessibility shortcut / notification action or an
+   overlay trigger that captures while the target app is foreground. The snapshot
+   engine itself is implemented and bounded.
+2. **No Nano model:** adapter is a seam only.
+3. **No cloud vision:** images stay local and cannot be described.
+4. **No real Live upstream:** relay is mock-only; no 45+ language translation.
+5. **No app integrations or action execution:** proposals are gated and then
+   explicitly refused because no connector exists.
+6. **AISeal is documentation-only.**
+7. **Compromise of the device or relay operator** remains out of scope of app
+   controls; the relay must add authentication, rate limiting and TLS termination.
+8. **Accessibility is powerful:** only enabled by the user, bounded, redacted, and
+   never used for automation in this build.
+
+## 10. Verification
+
+A workstation with JDK 17 and Android SDK 35 can run:
+
+```bash
+./gradlew assembleDebug
+./gradlew testDebugUnitTest
+./gradlew lintDebug
+```
+
+Unit tests cover routing invariants, sensitivity classification, local summaries,
+quiz generation and relay-URL policy. On 2026-12-04 all three commands passed on
+JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK, 17 JVM unit tests
+passed, and lint reported no errors. Instrumented UI/permission tests and device
+runs are not included. Re-check `PROJECT_STATE.md` before assuming a later change
+still builds.
+
+## 11. Acceptance criteria for the alpha
+
+- No prompt, screen text, caption or model output is written to logs.
+- Screen and attachment paths return local-only routes under a cloud-enabled
+  configuration (covered by unit tests).
+- Sensitive categories require a fresh confirmation each time; declining sends
+  nothing.
+- Cloud is off by default; no API key exists in the APK or repository.
+- History, training and cloud are three separate controls.
+- Retention can be set to 3 months, 36 months, or manual; deletion removes
+  encrypted files and attachment ciphertext.
+- Every assistant reply shows a route badge (on-device, local-only, cloud, demo,
+  blocked).
+- Live has a persistent foreground notification while the microphone is active.
+- Relay rejects malformed/oversized bodies and never logs prompt bodies.

@@ -1,0 +1,166 @@
+# Decisions (append-only)
+
+Add new entries at the bottom. Never rewrite or delete prior decisions. Include
+date, status, context, decision and consequences.
+
+## D-001 — Product name and package
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: **Lucent**, package `com.lucent.assistant`.
+- Why: short, brandable, privacy-connoting; avoids claiming affiliation with
+  Google or Gemini.
+- Consequence: all resources, manifest IDs, notification actions and relay docs
+  use the `com.lucent.assistant` namespace.
+
+## D-002 — One app module, manual DI
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: single `:app` module and an explicit `AppContainer`.
+- Why: small graph, privacy-critical construction order should be auditable;
+  avoids Hilt/Koin build complexity in an alpha.
+- Consequence: no multi-module scaling yet; dependency wiring remains centralized.
+
+## D-003 — Encrypted JSON instead of Room
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: AES-256-GCM encrypted JSON files + AtomicFile for settings, chats and
+  activity; individual encrypted files for attachments.
+- Why: chat/archive sizes are small; avoids Room/SQLCipher dependencies and keeps
+  the encryption envelope easy to review.
+- Consequence: no SQL querying; archives are bounded in memory (40 threads,
+  200 messages/thread, 500 activity entries). Revisit for large histories.
+
+## D-004 — No API keys on device; self-hosted relay
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: all cloud/Live traffic goes through an operator-controlled relay; the
+  app stores only an HTTPS origin.
+- Why: prevents key extraction and enables server-side rate limiting/no-log
+  policy.
+- Consequence: a relay is required for cloud; reference relay is not production
+  hardened (no auth/TLS termination).
+
+## D-005 — Gemini Nano is a truthful seam, not a claim
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: `GeminiNanoEngine.isAvailable()` returns `false` until a preview SDK
+  is pinned and tested; AICore package detection is exposed separately.
+- Why: shipping a fake "Nano" toggle would violate the honesty goal.
+- Consequence: sensitive requests cannot use Nano today; they are blocked or ask
+  for explicit cloud consent.
+
+## D-006 — Real deterministic local fallback
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: implement `ExtractiveOnDeviceEngine` for real local summaries and
+  quizzes, labeled as extractive rather than generative.
+- Why: gives genuine offline utility and a safe fallback without pretending to be
+  an LLM.
+- Consequence: summaries quote selected sentences; quizzes are fill-in-the-blank.
+
+## D-007 — Screen context is local-only and ephemeral
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: Accessibility snapshots are bounded (220 nodes, depth 14, 32 KB),
+  password-redacted, exclude Lucent's own UI, held in memory, and never sent to
+  cloud.
+- Why: screen content is among the most sensitive data.
+- Consequence: no cloud screen reasoning, no history, and no screen actions. The
+  invocation path still needs a trigger usable from another app.
+
+## D-008 — Consent is a second, app-level layer
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: capabilities use `once` / `session` / `always`; `canUse()` requires
+  both the app ledger and the Android permission.
+- Why: Android's runtime prompt alone cannot express per-chat/once semantics or
+  auditable revocation.
+- Consequence: every protected feature must check the ledger; always-grants are
+  persisted and restored at startup.
+
+## D-009 — Cloud context is allow-listed by `cloudSafe`
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: only messages marked `cloudSafe` and non-blank are included in cloud
+  history; the current prompt is added after consent.
+- Why: local-only screen answers and sensitive summaries must not leak through a
+  later request.
+- Consequence: cloud context can feel forgetful; this is intentional.
+
+## D-010 — No fake integrations or action execution
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: show proposed actions with a confirmation gate, then refuse to execute
+  because no connectors exist.
+- Why: simulating sends/payments/deletions is unsafe and dishonest.
+- Consequence: integrations are visible as "not connected"; OAuth, scoped tokens
+  and an audit trail are future work.
+
+## D-011 — Separate history, training and cloud controls
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: history can be on while cloud is off; training is locked off and
+  independent; activity metadata follows the history setting.
+- Why: these are commonly conflated; users deserve independent choices.
+- Consequence: turning history off stops new writes but does not delete existing
+  data automatically.
+
+## D-012 — Honest status over feature parity
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: mark features implemented/scaffolded/blocked in UI, docs and memory;
+  never claim Live, Nano, vision, AISeal or integrations work when they do not.
+- Why: trust is the product.
+- Consequence: some screens say "not in alpha" explicitly.
+
+## D-013 — Toolchain baseline
+
+- Date: 2026-12-01
+- Status: accepted
+- Decision: AGP 8.7.3, Kotlin 2.0.21, Compose BOM 2024.12.01, compile/target SDK
+  35, minSdk 29, Java 17.
+- Why: stable combination at authoring time; modern Compose without preview-only
+  dependencies.
+- Consequence: requires JDK 17 and Android SDK 35 to build.
+
+## D-014 — Live transport is mock-upstream in the reference relay
+
+- Date: 2026-12-04
+- Status: accepted
+- Decision: keep `/v1/live` accepting PCM16 but discard audio; no unverified
+  Gemini Live bridge.
+- Why: the preview protocol, retention behavior and language metadata need review;
+  forwarding audio silently would violate the privacy posture.
+- Consequence: Live is a transport demo, not a working model conversation.
+
+## D-015 — Erase on deletion, refresh the UI
+
+- Date: 2026-12-04
+- Status: accepted
+- Decision: data deletion emits an in-process event; the chat ViewModel clears
+  its in-memory threads; retention changes purge immediately.
+- Why: files can be deleted while stale decrypted content remains visible.
+- Consequence: deletion is app-wide and cannot be undone.
+
+## D-016 — Relay URL policy uses `java.net.URI`, not `android.net.Uri`
+
+- Date: 2026-12-04
+- Status: accepted
+- Context: the router unit tests run on the JVM, where `android.net.Uri` is not
+  implemented. The policy was also needed by pure routing code.
+- Decision: validate and normalize relay origins with `java.net.URI`; keep the
+  HTTPS requirement and the debug-only loopback HTTP exception.
+- Consequence: the policy is unit-testable off-device and has no Android
+  framework dependency. Platform URL opening still uses Android APIs elsewhere.

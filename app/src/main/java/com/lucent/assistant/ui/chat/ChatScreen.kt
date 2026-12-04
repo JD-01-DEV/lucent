@@ -1,0 +1,1319 @@
+package com.lucent.assistant.ui.chat
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lucent.assistant.AppContainer
+import com.lucent.assistant.core.model.ActionKind
+import com.lucent.assistant.core.model.ActionProposal
+import com.lucent.assistant.core.model.Attachment
+import com.lucent.assistant.core.model.ChatMessage
+import com.lucent.assistant.core.model.ChatThread
+import com.lucent.assistant.core.model.MessageRole
+import com.lucent.assistant.core.model.QuizQuestion
+import com.lucent.assistant.core.model.RichBlock
+import com.lucent.assistant.core.model.RichBlockKind
+import com.lucent.assistant.core.model.RichItem
+import com.lucent.assistant.core.privacy.Capability
+import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.screen.ScreenAccess
+import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.ui.components.BrandMark
+import com.lucent.assistant.ui.components.ConsentScopeDialog
+import com.lucent.assistant.ui.components.ExplicitCloudDialog
+import com.lucent.assistant.ui.components.LucentGradient
+import com.lucent.assistant.ui.components.PrivacyDot
+import com.lucent.assistant.ui.components.PrivacyPill
+import com.lucent.assistant.ui.components.RouteBadge
+import com.lucent.assistant.ui.components.ScreenConsentInfoDialog
+import com.lucent.assistant.ui.components.VoiceInputDialog
+import com.lucent.assistant.ui.components.relativeTime
+import com.lucent.assistant.ui.theme.LucentViolet
+import com.lucent.assistant.ui.theme.PrivacyGreen
+import com.lucent.assistant.ui.theme.PrivacyRed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    container: AppContainer,
+    onOpenPrivacy: () -> Unit
+) {
+    val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val screenConnected by ScreenContextProvider.connected.collectAsStateWithLifecycle()
+    var screenAvailable by remember {
+        mutableStateOf(ScreenContextProvider.isAvailable() || ScreenAccess.isEnabled(context))
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                screenAvailable = ScreenAccess.isEnabled(context) || ScreenContextProvider.isAvailable()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    var showVoice by remember { mutableStateOf(false) }
+    var showScreenInfo by remember { mutableStateOf(false) }
+    var inlineNotice by remember { mutableStateOf<String?>(null) }
+    var protectedFeature by remember { mutableStateOf<ProtectedFeature?>(null) }
+    var pendingPermissionFeature by remember { mutableStateOf<ProtectedFeature?>(null) }
+    var pendingCapability by remember { mutableStateOf<Capability?>(null) }
+    var pendingGrantScope by remember { mutableStateOf(GrantScope.SESSION) }
+
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            inlineNotice = it
+            viewModel.dismissNotice()
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) viewModel.attachCameraBitmap(bitmap)
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.attachImage(uri)
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val capability = pendingCapability
+        val feature = pendingPermissionFeature
+        val grantScope = pendingGrantScope
+        pendingCapability = null
+        pendingPermissionFeature = null
+        if (!granted) {
+            inlineNotice = "Permission was not granted. Nothing was captured."
+        } else if (capability != null && feature != null) {
+            scope.launch {
+                container.consentManager.grant(capability, grantScope)
+                if (grantScope == GrantScope.ONCE) container.consentManager.consumeOnce(capability)
+                when (feature) {
+                    ProtectedFeature.VOICE -> showVoice = true
+                    ProtectedFeature.CAMERA -> cameraLauncher.launch(null)
+                }
+            }
+        }
+    }
+
+    fun requestFeature(feature: ProtectedFeature) {
+        val capability = when (feature) {
+            ProtectedFeature.VOICE -> Capability.MICROPHONE
+            ProtectedFeature.CAMERA -> Capability.CAMERA
+        }
+        if (container.consentManager.canUse(capability)) {
+            when (feature) {
+                ProtectedFeature.VOICE -> showVoice = true
+                ProtectedFeature.CAMERA -> cameraLauncher.launch(null)
+            }
+        } else {
+            protectedFeature = feature
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        ChatTopBar(
+            screenConnected = screenConnected,
+            cloudEnabled = settings.cloudAssistantEnabled,
+            onHistory = { viewModel.setHistoryOpen(true) },
+            onNewChat = viewModel::startNewChat,
+            onPrivacy = onOpenPrivacy
+        )
+
+        Box(Modifier.weight(1f)) {
+            if (!state.loaded) {
+                CircularProgressIndicator(
+                    Modifier.align(Alignment.Center),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            } else {
+                val messages = state.activeThread?.messages.orEmpty()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 20.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (messages.isEmpty()) {
+                        item("welcome") {
+                            WelcomeContent(
+                                onSummarize = {
+                                    viewModel.sendPrompt("Summarize these notes:\n")
+                                },
+                                onQuiz = {
+                                    viewModel.sendPrompt("Make a quiz from these notes:\n")
+                                },
+                                onScreen = {
+                                    if (screenAvailable) viewModel.sendScreenContextQuestion()
+                                    else showScreenInfo = true
+                                },
+                                onCapabilities = {
+                                    viewModel.sendPrompt("What stays on this device?")
+                                }
+                            )
+                        }
+                    }
+                    items(messages, key = { it.id }) { message ->
+                        MessageBubble(
+                            message = message,
+                            loadAttachment = viewModel::loadAttachment,
+                            onReviewAction = viewModel::requestActionConfirmation
+                        )
+                    }
+                    if (state.isGenerating) {
+                        item("typing") { TypingIndicator() }
+                    }
+                    item("tail") { Spacer(Modifier.height(4.dp)) }
+                }
+                LaunchedEffect(messages.size, state.isGenerating, listState.layoutInfo.totalItemsCount) {
+                    val count = listState.layoutInfo.totalItemsCount
+                    if (count > 0) listState.animateScrollToItem(count - 1)
+                }
+            }
+        }
+
+        ComposerBar(
+            composer = state.composer,
+            pendingAttachment = state.pendingAttachment,
+            attachmentBusy = state.attachmentBusy,
+            isGenerating = state.isGenerating,
+            screenAvailable = screenAvailable,
+            notice = inlineNotice,
+            loadAttachment = viewModel::loadAttachment,
+            onComposerChange = viewModel::onComposerChange,
+            onSend = {
+                focusManager.clearFocus()
+                viewModel.send()
+            },
+            onStop = viewModel::stopGeneration,
+            onPickPhoto = {
+                photoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onCamera = { requestFeature(ProtectedFeature.CAMERA) },
+            onMic = { requestFeature(ProtectedFeature.VOICE) },
+            onRemoveAttachment = viewModel::removePendingAttachment,
+            onScreenQuestion = {
+                if (screenAvailable) viewModel.sendScreenContextQuestion() else showScreenInfo = true
+            },
+            onDismissNotice = { inlineNotice = null }
+        )
+    }
+
+    protectedFeature?.let { feature ->
+        val capability = when (feature) {
+            ProtectedFeature.VOICE -> Capability.MICROPHONE
+            ProtectedFeature.CAMERA -> Capability.CAMERA
+        }
+        ConsentScopeDialog(
+            capability = capability,
+            onDismiss = { protectedFeature = null },
+            onChooseScope = { chosen ->
+                protectedFeature = null
+                pendingCapability = capability
+                pendingGrantScope = chosen
+                if (container.consentManager.hasSystemPermission(capability)) {
+                    pendingCapability = null
+                    scope.launch {
+                        container.consentManager.grant(capability, chosen)
+                        if (chosen == GrantScope.ONCE) container.consentManager.consumeOnce(capability)
+                        when (feature) {
+                            ProtectedFeature.VOICE -> showVoice = true
+                            ProtectedFeature.CAMERA -> cameraLauncher.launch(null)
+                        }
+                    }
+                } else {
+                    pendingPermissionFeature = feature
+                    val permission = capability.permission
+                    if (permission != null) permissionLauncher.launch(permission)
+                }
+            }
+        )
+    }
+
+    if (showVoice) {
+        VoiceInputDialog(
+            onDismiss = { showVoice = false },
+            onUseText = { text ->
+                val current = state.composer
+                viewModel.onComposerChange(if (current.isBlank()) text else "$current $text")
+            }
+        )
+    }
+
+    if (showScreenInfo) {
+        ScreenConsentInfoDialog(
+            onDismiss = { showScreenInfo = false },
+            onOpenSettings = {
+                showScreenInfo = false
+                ScreenAccess.openSettings(context)
+            }
+        )
+    }
+
+    state.pendingCloudConsent?.let { pending ->
+        ExplicitCloudDialog(
+            disclosure = pending.disclosure,
+            categoryLabels = pending.categories.map { it.label },
+            onDecline = viewModel::declineCloudConsent,
+            onApprove = viewModel::approveCloudConsent
+        )
+    }
+
+    state.actionToConfirm?.let { proposal ->
+        ActionConfirmationDialog(
+            proposal = proposal,
+            onDismiss = viewModel::dismissActionConfirmation,
+            onConfirm = { viewModel.confirmAction(proposal) }
+        )
+    }
+
+    if (state.historyOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { viewModel.setHistoryOpen(false) },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Conversations", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    IconButton(onClick = {
+                        viewModel.startNewChat()
+                    }) {
+                        Icon(Icons.Outlined.AddComment, contentDescription = "New conversation")
+                    }
+                }
+                Text(
+                    "Encrypted on this device. Starting a new chat also ends “this chat” permissions.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                HorizontalDivider()
+                if (state.threads.isEmpty()) {
+                    Text(
+                        "No saved conversations. You're in a fresh one.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(vertical = 24.dp)
+                    )
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(state.threads, key = { it.id }) { thread ->
+                            ThreadRow(
+                                thread = thread,
+                                selected = thread.id == state.activeThread?.id,
+                                onClick = { viewModel.selectThread(thread.id) }
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = { viewModel.startNewChat() }) {
+                    Icon(Icons.Outlined.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Start a new conversation")
+                }
+            }
+        }
+    }
+}
+
+private enum class ProtectedFeature { VOICE, CAMERA }
+
+@Composable
+private fun ChatTopBar(
+    screenConnected: Boolean,
+    cloudEnabled: Boolean,
+    onHistory: () -> Unit,
+    onNewChat: () -> Unit,
+    onPrivacy: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BrandMark(38.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Lucent", style = MaterialTheme.typography.titleLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PrivacyDot(active = screenConnected, label = if (screenConnected) "Screen on" else "Screen off")
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (cloudEnabled) "Cloud opt-in" else "Local-first",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        IconButton(onClick = onHistory) {
+            Icon(Icons.Outlined.History, contentDescription = "Conversation history")
+        }
+        IconButton(onClick = onPrivacy) {
+            Icon(Icons.Outlined.Shield, contentDescription = "Privacy Hub")
+        }
+        IconButton(onClick = onNewChat) {
+            Icon(Icons.Outlined.AddComment, contentDescription = "New chat")
+        }
+    }
+}
+
+@Composable
+private fun WelcomeContent(
+    onSummarize: () -> Unit,
+    onQuiz: () -> Unit,
+    onScreen: () -> Unit,
+    onCapabilities: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 22.dp)) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(LucentGradient),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.Outlined.Shield, contentDescription = null, tint = Color.White, modifier = Modifier.size(32.dp))
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            "A private place\nto think.",
+            style = MaterialTheme.typography.headlineLarge
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "Screen context stays on-device. Cloud is opt-in, disclosed per request, and never used for training.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(24.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SuggestionCard(
+                icon = Icons.Outlined.Lock,
+                title = "What stays local?",
+                subtitle = "See the privacy model",
+                modifier = Modifier.weight(1f),
+                onClick = onCapabilities
+            )
+            SuggestionCard(
+                icon = Icons.Outlined.PhoneAndroid,
+                title = "This screen",
+                subtitle = "Local screen context",
+                modifier = Modifier.weight(1f),
+                onClick = onScreen
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SuggestionCard(
+                icon = Icons.Outlined.AutoAwesome,
+                title = "Summarize",
+                subtitle = "On-device extractive",
+                modifier = Modifier.weight(1f),
+                onClick = onSummarize
+            )
+            SuggestionCard(
+                icon = Icons.Outlined.CheckCircle,
+                title = "Quiz me",
+                subtitle = "Practice from notes",
+                modifier = Modifier.weight(1f),
+                onClick = onQuiz
+            )
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = LucentViolet, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(9.dp))
+            Text(
+                "Voice and Live audio are ephemeral. Chat history is encrypted with Android Keystore.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SuggestionCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surface,
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageBubble(
+    message: ChatMessage,
+    loadAttachment: suspend (String) -> ByteArray?,
+    onReviewAction: (ActionProposal) -> Unit
+) {
+    val isUser = message.role == MessageRole.USER
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
+    ) {
+        if (isUser) {
+            Column(
+                Modifier
+                    .fillMaxWidth(0.88f)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(LucentGradient)
+                    .padding(14.dp)
+            ) {
+                message.attachment?.let { attachment ->
+                    EncryptedAttachmentImage(
+                        attachment = attachment,
+                        loadAttachment = loadAttachment,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                    )
+                    if (message.text.isNotBlank()) Spacer(Modifier.height(10.dp))
+                }
+                if (message.text.isNotBlank()) {
+                    Text(
+                        message.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Color.White
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                relativeTime(message.createdAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 4.dp)
+            )
+        } else {
+            Row(Modifier.fillMaxWidth()) {
+                BrandMark(26.dp)
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = if (message.isError) {
+                            androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                            )
+                        } else {
+                            null
+                        }
+                    ) {
+                        Column(Modifier.padding(15.dp)) {
+                            message.attachment?.let { attachment ->
+                                EncryptedAttachmentImage(
+                                    attachment = attachment,
+                                    loadAttachment = loadAttachment,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(200.dp)
+                                        .clip(MaterialTheme.shapes.medium)
+                                )
+                                if (message.text.isNotBlank()) Spacer(Modifier.height(10.dp))
+                            }
+                            if (message.text.isNotBlank()) {
+                                Text(
+                                    message.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            message.blocks.forEach { block ->
+                                Spacer(Modifier.height(12.dp))
+                                RichBlockCard(block)
+                            }
+                            if (message.sources.isNotEmpty()) {
+                                Spacer(Modifier.height(12.dp))
+                                HorizontalDivider()
+                                Spacer(Modifier.height(10.dp))
+                                Text("Sources", style = MaterialTheme.typography.labelMedium)
+                                message.sources.forEach { source ->
+                                    Text(
+                                        "• ${source.title}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            message.proposal?.let { proposal ->
+                                Spacer(Modifier.height(12.dp))
+                                Button(
+                                    onClick = { onReviewAction(proposal) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(7.dp))
+                                    Text("Review action")
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        message.route?.let { RouteBadge(it) }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            relativeTime(message.createdAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    message.route?.detail?.let { detail ->
+                        Text(
+                            detail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 3.dp, end = 8.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RichBlockCard(block: RichBlock) {
+    when (block.kind) {
+        RichBlockKind.QUIZ -> QuizBlock(block)
+        RichBlockKind.NOTE -> NoteBlock(block)
+        RichBlockKind.SCREEN -> ScreenBlock(block)
+        RichBlockKind.IMAGE -> GradientNoteBlock(block, Icons.Outlined.Image)
+        else -> StandardBlock(block)
+    }
+}
+
+@Composable
+private fun StandardBlock(block: RichBlock) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Text(block.title, style = MaterialTheme.typography.titleMedium)
+            if (block.body.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    block.body,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            block.items.forEach { item ->
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Box(
+                        Modifier
+                            .padding(top = 7.dp)
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column {
+                        Text(item.title, style = MaterialTheme.typography.bodyMedium)
+                        item.detail?.let {
+                            Text(
+                                it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+            block.footer?.let {
+                Spacer(Modifier.height(9.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteBlock(block: RichBlock) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(block.title, style = MaterialTheme.typography.titleMedium)
+            }
+            if (block.body.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    block.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            block.items.forEach { item ->
+                Spacer(Modifier.height(6.dp))
+                Text("• ${item.title}", style = MaterialTheme.typography.bodySmall)
+            }
+            block.footer?.let {
+                Spacer(Modifier.height(7.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradientNoteBlock(block: RichBlock, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(16.dp)
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(8.dp))
+                Text(block.title, style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                block.body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            block.footer?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenBlock(block: RichBlock) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = PrivacyGreen, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(block.title, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.weight(1f))
+                PrivacyPill("Local", icon = Icons.Outlined.Lock)
+            }
+            if (block.body.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(block.body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            block.items.forEach { item ->
+                Spacer(Modifier.height(8.dp))
+                Row {
+                    Text(
+                        item.detail ?: "Element",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.width(78.dp)
+                    )
+                    Text(
+                        item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            block.footer?.let {
+                Spacer(Modifier.height(9.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuizBlock(block: RichBlock) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Text(block.title, style = MaterialTheme.typography.titleMedium)
+            block.questions.forEachIndexed { index, question ->
+                Spacer(Modifier.height(12.dp))
+                QuizQuestionCard(index + 1, question)
+            }
+            block.footer?.let {
+                Spacer(Modifier.height(9.dp))
+                Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuizQuestionCard(number: Int, question: QuizQuestion) {
+    var selected by remember(question) { mutableStateOf<Int?>(null) }
+    Column {
+        Text("$number. ${question.question}", style = MaterialTheme.typography.bodyMedium)
+        question.options.forEachIndexed { index, option ->
+            val isSelected = selected == index
+            val isCorrect = question.answerIndex == index
+            val background = when {
+                selected == null -> MaterialTheme.colorScheme.surface
+                isSelected && isCorrect -> PrivacyGreen.copy(alpha = 0.16f)
+                isSelected -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.5f)
+                selected != null && isCorrect -> PrivacyGreen.copy(alpha = 0.08f)
+                else -> MaterialTheme.colorScheme.surface
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(enabled = selected == null) { selected = index },
+                color = background,
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Row(Modifier.padding(horizontal = 11.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        option,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (selected != null && isCorrect) {
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = PrivacyGreen, modifier = Modifier.size(16.dp))
+                    } else if (isSelected) {
+                        Icon(Icons.Outlined.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+        if (selected != null) {
+            Text(
+                if (selected == question.answerIndex) "Correct." else "The answer is: ${question.options[question.answerIndex]}",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected == question.answerIndex) PrivacyGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TypingIndicator() {
+    Row(Modifier.fillMaxWidth()) {
+        BrandMark(26.dp)
+        Spacer(Modifier.width(9.dp))
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Row(Modifier.padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    "Working privately…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ComposerBar(
+    composer: String,
+    pendingAttachment: Attachment?,
+    attachmentBusy: Boolean,
+    isGenerating: Boolean,
+    screenAvailable: Boolean,
+    notice: String?,
+    loadAttachment: suspend (String) -> ByteArray?,
+    onComposerChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStop: () -> Unit,
+    onPickPhoto: () -> Unit,
+    onCamera: () -> Unit,
+    onMic: () -> Unit,
+    onRemoveAttachment: () -> Unit,
+    onScreenQuestion: () -> Unit,
+    onDismissNotice: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        tonalElevation = 2.dp
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            notice?.let { message ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f))
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.ErrorOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDismissNotice, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                    }
+                }
+                Spacer(Modifier.height(7.dp))
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onScreenQuestion),
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.PhoneAndroid, contentDescription = null, tint = PrivacyGreen, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        if (screenAvailable) "Ask about this screen" else "Set up screen context",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        if (screenAvailable) "Local only" else "Off",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (screenAvailable) PrivacyGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+
+            pendingAttachment?.let { attachment ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    EncryptedAttachmentImage(
+                        attachment = attachment,
+                        loadAttachment = loadAttachment,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            attachment.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Encrypted on-device",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = PrivacyGreen
+                        )
+                    }
+                    IconButton(onClick = onRemoveAttachment, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Remove attachment", modifier = Modifier.size(16.dp))
+                    }
+                }
+                Spacer(Modifier.height(7.dp))
+            }
+
+            Row(verticalAlignment = Alignment.Bottom) {
+                IconButton(onClick = onPickPhoto, enabled = !attachmentBusy) {
+                    if (attachmentBusy) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Outlined.PhotoLibrary, contentDescription = "Attach image")
+                    }
+                }
+                IconButton(onClick = onCamera, enabled = !attachmentBusy) {
+                    Icon(Icons.Outlined.CameraAlt, contentDescription = "Take photo")
+                }
+                OutlinedTextField(
+                    value = composer,
+                    onValueChange = onComposerChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Message Lucent", style = MaterialTheme.typography.bodyMedium) },
+                    shape = RoundedCornerShape(22.dp),
+                    maxLines = 5,
+                    textStyle = MaterialTheme.typography.bodyMedium,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
+                    keyboardActions = KeyboardActions(onSend = { onSend() })
+                )
+                IconButton(onClick = onMic) {
+                    Icon(Icons.Outlined.Mic, contentDescription = "Voice input")
+                }
+                if (isGenerating) {
+                    FilledTonalIconButton(onClick = onStop) {
+                        Icon(Icons.Outlined.Stop, contentDescription = "Stop generating")
+                    }
+                } else {
+                    FilledIconButton(
+                        onClick = onSend,
+                        enabled = composer.isNotBlank() || pendingAttachment != null
+                    ) {
+                        Icon(Icons.Outlined.Send, contentDescription = "Send")
+                    }
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, start = 4.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Lock, contentDescription = null, modifier = Modifier.size(11.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "History encrypted · training off · cloud opt-in",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EncryptedAttachmentImage(
+    attachment: Attachment,
+    loadAttachment: suspend (String) -> ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(attachment.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(attachment.id) {
+        bitmap = withContext(Dispatchers.IO) {
+            loadAttachment(attachment.id)?.let { decodeSampledBitmap(it, 1400) }
+        }
+    }
+    val bmp = bitmap
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = attachment.displayName,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Icon(Icons.Outlined.Image, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun decodeSampledBitmap(bytes: ByteArray, maxDimension: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+}
+
+@Composable
+private fun ThreadRow(
+    thread: ChatThread,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick),
+        color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else Color.Transparent,
+        shape = MaterialTheme.shapes.medium
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                thread.title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                thread.preview(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                relativeTime(thread.updatedAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionConfirmationDialog(
+    proposal: ActionProposal,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(proposal.title) },
+        text = {
+            Column {
+                Text(proposal.description, style = MaterialTheme.typography.bodyMedium)
+                proposal.payloadPreview?.let { preview ->
+                    Spacer(Modifier.height(10.dp))
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            preview,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    when (proposal.kind) {
+                        ActionKind.PAYMENT -> "Payments are high-risk. Confirm that you trust this action."
+                        ActionKind.DELETE_DATA -> "Deletion is permanent. Confirm only if you understand what will be removed."
+                        ActionKind.SEND_MESSAGE -> "This would send content as you. Nothing is sent automatically."
+                        else -> "Only confirm if you understand this action."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (proposal.kind == ActionKind.PAYMENT || proposal.kind == ActionKind.DELETE_DATA) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "The Stop control cancels the current turn. This build has no connected integration, so the action will not execute.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(
+                    "Confirm",
+                    color = if (proposal.kind == ActionKind.PAYMENT || proposal.kind == ActionKind.DELETE_DATA) {
+                        PrivacyRed
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

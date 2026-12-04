@@ -1,0 +1,146 @@
+# Privacy Policy Outline — Lucent
+
+> **This is an outline, not legal advice.** It must be reviewed by qualified
+> counsel and adapted to the operator, jurisdiction, and actual relay deployment
+> before publication. Placeholders are marked in `[brackets]`.
+
+## 1. Who we are
+
+- Product: Lucent, a privacy-first Android assistant.
+- Data controller / operator: `[legal entity]`, `[address]`.
+- Contact: `[privacy email]`.
+- Effective date / version: `[date]`, `[version]`.
+
+## 2. Summary
+
+- Lucent works on-device by default.
+- Cloud processing is off until you turn it on.
+- Sensitive requests ask for fresh permission before leaving the device.
+- Screen content, images and attachments are not sent to cloud in this version.
+- We do not sell data, show ads, use an advertising ID, or train models on your
+  content.
+- You can delete chats, activity metadata and attachments at any time.
+
+## 3. Data we process
+
+### 3.1 On-device only
+
+- Chat prompts and replies (if history is enabled), encrypted with Android
+  Keystore.
+- Encrypted image attachments you choose.
+- Screen snapshots, held in memory only and discarded after the reply.
+- Microphone audio for dictation, handled by the Android speech service; Lucent
+  does not record or store it.
+- Live audio, streamed only during a session and not saved by Lucent.
+- Activity metadata (event type, route, coarse category, time), if history is on.
+- App settings, consent scopes and relay URL.
+
+### 3.2 Sent to your relay (only with consent)
+
+- The current prompt and selected cloud-safe conversation history.
+- Coarse data categories (for example `HEALTH`), used for policy enforcement.
+- Client version.
+- Network metadata inherent to any request (IP address, TLS termination logs at
+  the relay or its provider).
+
+### 3.3 Not collected
+
+- Name, email, phone number or account (there is no account).
+- Advertising ID, device fingerprint for advertising, contacts, location, SMS,
+  call log, broad photo library, or installed-app inventory.
+- Analytics or crash-reporting SDK data.
+
+## 4. Purposes and legal bases
+
+| Purpose | Data | Basis (example) |
+|---|---|---|
+| Provide chat and local features | Prompts, replies, attachments | Performance of the service / consent |
+| Optional cloud answers | Prompt, cloud-safe history | Explicit consent |
+| Live voice session | Audio stream | Explicit consent |
+| Safety and abuse prevention | Coarse categories, relay metadata | Legitimate interests / legal obligation |
+| User controls and deletion | Settings, activity metadata | Consent / legal obligation |
+
+`[Confirm jurisdiction-specific bases, including GDPR/UK GDPR, CCPA/CPRA, and
+local requirements.]`
+
+## 5. Consent and controls
+
+- Per-use scopes: once, this chat, always.
+- Android runtime permissions are requested lazily, with an in-app explanation.
+- Cloud has a separate opt-in; sensitive categories require a one-time approval
+  for every request.
+- The privacy hub shows active indicators, permission state, route receipts and
+  deletion controls.
+- Ending a session revokes "this chat" grants and stops Live.
+- Withdrawing consent prevents future processing; it does not erase data already
+  processed by an independent relay operator, except as described below.
+
+## 6. Retention
+
+- Chats and attachments: auto-delete after 3 months, 36 months, or keep until you
+  delete them.
+- Activity metadata: same retention setting; capped on-device.
+- Screen snapshots: memory only, discarded after the local reply.
+- Live audio/captions: memory only, discarded when the session/process ends.
+- Relay logs: `[state actual retention]`; the reference relay is designed for zero
+  prompt logging and short-lived operational metadata. `[Confirm with operator.]`
+
+## 7. Sharing and subprocessors
+
+- Cloud requests go to the self-hosted relay you configure. The relay operator may
+  forward the request to `[Gemini API / other model provider]`.
+- Categories of recipients: hosting provider, model provider, TLS/CDN provider,
+  security/abuse providers. `[List names, locations, safeguards.]`
+- We do not sell or share personal information for cross-context behavioral
+  advertising.
+- International transfers: `[mechanism, e.g. SCCs]`.
+
+## 8. Security
+
+- TLS 1.2+ for relay traffic; cleartext only for loopback in debug builds.
+- AES-256-GCM at rest with Android Keystore keys.
+- Backups and device transfer disabled.
+- `FLAG_SECURE` for screenshots and recents.
+- No secrets in the app; model keys live on the relay.
+- Relay: no body logging, body-size limits, request timeouts, generic errors.
+- Residual risks: compromised device, malicious accessibility abuse, relay
+  operator logs, upstream model-provider retention, and network metadata.
+
+## 9. Your rights
+
+Depending on your location: access, correction, deletion, restriction,
+portability, objection, withdrawal of consent, and complaint to a supervisory
+authority. Because Lucent has no account, most rights are exercised in-app:
+delete data, clear activity, revoke permissions, turn off cloud. Contact
+`[privacy email]` for relay-side requests or assistance.
+
+## 10. Children
+
+Lucent is not directed to children under `[13/16]`. Do not use it to process a
+child's sensitive data without appropriate authorization.
+
+## 11. International users
+
+`[Describe data residency and transfer safeguards for relay and model provider.]`
+
+## 12. Changes
+
+We will post a new version with a changed effective date and, where required,
+request renewed consent. Material changes to cloud or training use will be
+opt-in, not silent.
+
+## 13. Third-party trademarks
+
+Gemini and Android are trademarks of Google LLC. Lucent is an independent
+project and is not affiliated with or endorsed by Google.
+
+## 14. Publication checklist
+
+- [ ] Replace all placeholders.
+- [ ] Identify the legal entity and contact channel.
+- [ ] Verify relay logs and subprocessor list against the deployed server.
+- [ ] Confirm model-provider data-use terms and retention.
+- [ ] Add jurisdiction-specific rights and transfer mechanisms.
+- [ ] Legal review and versioned publication.
+- [ ] Link the policy in onboarding, Settings, and the store listing.
+- [ ] Add a data-deletion request path for relay-side data.

@@ -1,0 +1,507 @@
+package com.lucent.assistant.ui.chat
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.lucent.assistant.AppContainer
+import com.lucent.assistant.core.inference.AssistantReply
+import com.lucent.assistant.core.inference.AssistantRequest
+import com.lucent.assistant.core.inference.OrchestrationResult
+import com.lucent.assistant.core.inference.PendingCloudConsent
+import com.lucent.assistant.core.inference.SensitivityClassifier
+import com.lucent.assistant.core.model.ActionProposal
+import com.lucent.assistant.core.model.ActivityEntry
+import com.lucent.assistant.core.model.ActivityEventType
+import com.lucent.assistant.core.model.Attachment
+import com.lucent.assistant.core.model.ChatArchive
+import com.lucent.assistant.core.model.ChatMessage
+import com.lucent.assistant.core.model.ChatThread
+import com.lucent.assistant.core.model.DataCategory
+import com.lucent.assistant.core.model.MessageRole
+import com.lucent.assistant.core.model.ProcessingKind
+import com.lucent.assistant.core.model.RouteInfo
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ChatUiState(
+    val loaded: Boolean = false,
+    val threads: List<ChatThread> = emptyList(),
+    val activeThread: ChatThread? = null,
+    val isGenerating: Boolean = false,
+    val composer: String = "",
+    val pendingAttachment: Attachment? = null,
+    val attachmentBusy: Boolean = false,
+    val pendingCloudConsent: PendingCloudConsent? = null,
+    val actionToConfirm: ActionProposal? = null,
+    val historyOpen: Boolean = false,
+    val notice: String? = null
+)
+
+class ChatViewModel(private val container: AppContainer) : ViewModel() {
+    private val _state = MutableStateFlow(ChatUiState())
+    val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    private var generationJob: Job? = null
+    private var initialized = false
+
+    init {
+        viewModelScope.launch {
+            container.chatRepository.load()
+            val archive = container.chatRepository.archive.value
+            val active = archive.threads.firstOrNull { it.id == archive.activeThreadId }
+                ?: archive.threads.maxByOrNull { it.updatedAt }
+            _state.update {
+                it.copy(
+                    loaded = true,
+                    threads = archive.threads,
+                    activeThread = active
+                )
+            }
+            initialized = true
+        }
+        viewModelScope.launch {
+            container.dataDeletionEvents.collect {
+                _state.update {
+                    it.copy(
+                        threads = emptyList(),
+                        activeThread = null,
+                        pendingAttachment = null,
+                        pendingCloudConsent = null,
+                        isGenerating = false,
+                        historyOpen = false
+                    )
+                }
+            }
+        }
+    }
+
+    fun onComposerChange(value: String) {
+        _state.update { it.copy(composer = value) }
+    }
+
+    fun dismissNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    fun setHistoryOpen(open: Boolean) {
+        _state.update { it.copy(historyOpen = open) }
+    }
+
+    fun startNewChat() {
+        generationJob?.cancel()
+        viewModelScope.launch { container.consentManager.endSession() }
+        _state.update {
+            it.copy(
+                activeThread = null,
+                composer = "",
+                pendingAttachment = null,
+                pendingCloudConsent = null,
+                isGenerating = false,
+                historyOpen = false
+            )
+        }
+    }
+
+    fun selectThread(threadId: String) {
+        val thread = _state.value.threads.firstOrNull { it.id == threadId } ?: return
+        generationJob?.cancel()
+        _state.update {
+            it.copy(
+                activeThread = thread,
+                pendingCloudConsent = null,
+                isGenerating = false,
+                historyOpen = false
+            )
+        }
+    }
+
+    fun attachImage(uri: Uri) {
+        viewModelScope.launch {
+            _state.update { it.copy(attachmentBusy = true, notice = null) }
+            val result = container.attachmentManager.saveImage(uri)
+            _state.update {
+                it.copy(
+                    attachmentBusy = false,
+                    pendingAttachment = result.getOrNull(),
+                    notice = result.exceptionOrNull()?.message
+                )
+            }
+        }
+    }
+
+    fun attachCameraBitmap(bitmap: Bitmap) {
+        viewModelScope.launch {
+            _state.update { it.copy(attachmentBusy = true, notice = null) }
+            val result = container.attachmentManager.saveBitmap(bitmap)
+            _state.update {
+                it.copy(
+                    attachmentBusy = false,
+                    pendingAttachment = result.getOrNull(),
+                    notice = result.exceptionOrNull()?.message
+                )
+            }
+        }
+    }
+
+    fun removePendingAttachment() {
+        _state.update { it.copy(pendingAttachment = null) }
+    }
+
+    suspend fun loadAttachment(id: String): ByteArray? =
+        container.attachmentManager.load(id)
+
+    fun sendScreenContextQuestion() {
+        send(includeScreen = true)
+    }
+
+    fun sendPrompt(text: String) {
+        if (text.isBlank() || _state.value.isGenerating) return
+        onComposerChange(text)
+        send()
+    }
+
+    fun send() {
+        if (_state.value.isGenerating || _state.value.attachmentBusy) return
+        val state = _state.value
+        val prompt = state.composer.trim()
+        val attachment = state.pendingAttachment
+        if (prompt.isBlank() && attachment == null) return
+        val displayText = prompt.ifBlank { "Shared an image" }
+        val categories = buildSet {
+            addAll(SensitivityClassifier.classify(displayText))
+            if (attachment != null) add(DataCategory.IMAGE)
+        }
+        val cloudSafeUserMessage = attachment == null &&
+            !SensitivityClassifier.isSensitive(categories)
+        val userMessage = ChatMessage(
+            role = MessageRole.USER,
+            text = displayText,
+            attachment = attachment,
+            cloudSafe = cloudSafeUserMessage,
+            dataCategories = categories.toList()
+        )
+
+        var thread = state.activeThread ?: ChatThread(
+            title = displayText.take(48).ifBlank { "New conversation" }
+        )
+        thread = thread.copy(
+            title = if (thread.messages.isEmpty()) {
+                displayText.take(48).ifBlank { "New conversation" }
+            } else {
+                thread.title
+            },
+            messages = thread.messages + userMessage,
+            updatedAt = System.currentTimeMillis()
+        )
+        val threads = (state.threads.filterNot { it.id == thread.id } + thread)
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_THREADS)
+        _state.update {
+            it.copy(
+                activeThread = thread,
+                threads = threads,
+                composer = "",
+                pendingAttachment = null,
+                isGenerating = true,
+                notice = null
+            )
+        }
+        persistThread(thread)
+        recordActivity(
+            type = ActivityEventType.CHAT,
+            label = "Chat turn",
+            route = null,
+            categories = categories,
+            disclosure = null
+        )
+
+        generationJob = viewModelScope.launch {
+            try {
+                val result = container.orchestrator.begin(
+                    AssistantRequest(
+                        prompt = displayText,
+                        history = thread.messages,
+                        includeScreen = false,
+                        attachment = attachment
+                    )
+                )
+                when (result) {
+                    is OrchestrationResult.Complete -> applyReply(thread.id, result.reply)
+                    is OrchestrationResult.NeedsCloudConsent -> {
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingCloudConsent = result.pending
+                            )
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                applyReply(
+                    thread.id,
+                    AssistantReply(
+                        text = "Something went wrong before a response could be produced. Nothing was retried automatically.",
+                        route = RouteInfo(ProcessingKind.BLOCKED, "Local failure"),
+                        isError = true,
+                        cloudSafe = false
+                    )
+                )
+            } finally {
+                _state.update { it.copy(isGenerating = false) }
+            }
+        }
+    }
+
+    /**
+     * Screen-question flow. The baseline send() deliberately doesn't support
+     * screen context to keep routing explicit; this is the only caller that
+     * sets includeScreen, and the orchestrator never routes that to cloud.
+     */
+    private fun send(includeScreen: Boolean) {
+        if (!includeScreen) {
+            send()
+            return
+        }
+        if (_state.value.isGenerating) return
+        val state = _state.value
+        val prompt = state.composer.trim().ifBlank { "What is on my screen?" }
+        val categories = SensitivityClassifier.classify(prompt) + DataCategory.SCREEN_CONTENT
+        val userMessage = ChatMessage(
+            role = MessageRole.USER,
+            text = prompt,
+            cloudSafe = false,
+            dataCategories = categories.toList()
+        )
+        var thread = state.activeThread ?: ChatThread(title = "Screen question")
+        thread = thread.copy(
+            title = if (thread.messages.isEmpty()) "Screen question" else thread.title,
+            messages = thread.messages + userMessage,
+            updatedAt = System.currentTimeMillis()
+        )
+        val threads = (state.threads.filterNot { it.id == thread.id } + thread)
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_THREADS)
+        _state.update {
+            it.copy(
+                activeThread = thread,
+                threads = threads,
+                composer = "",
+                pendingAttachment = null,
+                isGenerating = true,
+                notice = null
+            )
+        }
+        persistThread(thread)
+
+        generationJob = viewModelScope.launch {
+            try {
+                val result = container.orchestrator.begin(
+                    AssistantRequest(
+                        prompt = prompt,
+                        history = thread.messages,
+                        includeScreen = true,
+                        attachment = null
+                    )
+                )
+                if (result is OrchestrationResult.Complete) {
+                    applyReply(thread.id, result.reply)
+                    recordActivity(
+                        type = ActivityEventType.SCREEN_CONTEXT,
+                        label = "Screen context request",
+                        route = result.reply.route.kind,
+                        categories = categories,
+                        disclosure = null
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                applyReply(
+                    thread.id,
+                    AssistantReply(
+                        text = "Screen context could not be processed. Nothing was sent anywhere.",
+                        route = RouteInfo(ProcessingKind.BLOCKED, "Screen • failed"),
+                        isError = true,
+                        cloudSafe = false
+                    )
+                )
+            } finally {
+                _state.update { it.copy(isGenerating = false) }
+            }
+        }
+    }
+
+    fun approveCloudConsent() {
+        val pending = _state.value.pendingCloudConsent ?: return
+        _state.update { it.copy(pendingCloudConsent = null, isGenerating = true) }
+        generationJob = viewModelScope.launch {
+            try {
+                val reply = container.orchestrator.approveCloud(pending)
+                applyReply(_state.value.activeThread?.id, reply)
+                recordActivity(
+                    type = ActivityEventType.CHAT,
+                    label = "Cloud request (explicit consent)",
+                    route = reply.route.kind,
+                    categories = pending.categories,
+                    disclosure = pending.disclosure
+                )
+                container.settingsRepository.update { it.copy(cloudDisclosureAcknowledged = true) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                _state.update { it.copy(notice = "The cloud request could not be completed.") }
+            } finally {
+                _state.update { it.copy(isGenerating = false) }
+            }
+        }
+    }
+
+    fun declineCloudConsent() {
+        val pending = _state.value.pendingCloudConsent ?: return
+        _state.update { it.copy(pendingCloudConsent = null, isGenerating = false) }
+        val reply = AssistantReply(
+            text = "Cloud sharing was declined. Nothing was sent. The request stays on this device.",
+            route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • declined by you"),
+            cloudSafe = false,
+            categories = pending.categories
+        )
+        applyReply(_state.value.activeThread?.id, reply)
+    }
+
+    fun requestActionConfirmation(proposal: ActionProposal) {
+        _state.update { it.copy(actionToConfirm = proposal) }
+    }
+
+    fun dismissActionConfirmation() {
+        _state.update { it.copy(actionToConfirm = null) }
+    }
+
+    fun confirmAction(proposal: ActionProposal) {
+        _state.update { it.copy(actionToConfirm = null) }
+        viewModelScope.launch {
+            val reply = container.orchestrator.executeApprovedAction(proposal)
+            applyReply(_state.value.activeThread?.id, reply)
+            recordActivity(
+                type = ActivityEventType.ACTION,
+                label = "Action confirmed: ${proposal.kind.name.lowercase()}",
+                route = reply.route.kind,
+                categories = emptySet(),
+                disclosure = null
+            )
+        }
+    }
+
+    fun stopGeneration() {
+        generationJob?.cancel()
+        generationJob = null
+        _state.update { it.copy(isGenerating = false, pendingCloudConsent = null) }
+        val stopped = ChatMessage(
+            role = MessageRole.ASSISTANT,
+            text = "Stopped. No further processing will continue for this turn.",
+            route = RouteInfo(ProcessingKind.LOCAL_ONLY, "Stopped by you"),
+            cloudSafe = false
+        )
+        appendMessageToActive(stopped)
+    }
+
+    private fun applyReply(threadId: String?, reply: AssistantReply) {
+        val assistant = ChatMessage(
+            role = MessageRole.ASSISTANT,
+            text = reply.text,
+            route = reply.route,
+            blocks = reply.blocks,
+            sources = reply.sources,
+            proposal = reply.proposal,
+            isError = reply.isError,
+            cloudSafe = reply.cloudSafe && reply.route.kind == ProcessingKind.CLOUD && !reply.isError,
+            dataCategories = reply.categories.toList()
+        )
+        val targetId = threadId ?: _state.value.activeThread?.id ?: return
+        val current = _state.value
+        val thread = current.threads.firstOrNull { it.id == targetId } ?: current.activeThread
+            ?: return
+        val updated = thread.copy(
+            messages = (thread.messages + assistant).takeLast(MAX_MESSAGES),
+            updatedAt = System.currentTimeMillis()
+        )
+        val threads = (current.threads.filterNot { it.id == updated.id } + updated)
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_THREADS)
+        _state.update {
+            it.copy(activeThread = updated, threads = threads, isGenerating = false)
+        }
+        persistThread(updated)
+    }
+
+    private fun appendMessageToActive(message: ChatMessage) {
+        val current = _state.value
+        val thread = current.activeThread ?: return
+        val updated = thread.copy(
+            messages = (thread.messages + message).takeLast(MAX_MESSAGES),
+            updatedAt = System.currentTimeMillis()
+        )
+        _state.update {
+            it.copy(
+                activeThread = updated,
+                threads = (current.threads.filterNot { t -> t.id == updated.id } + updated)
+                    .sortedByDescending { t -> t.updatedAt }
+            )
+        }
+        persistThread(updated)
+    }
+
+    private fun persistThread(thread: ChatThread) {
+        if (!container.settingsRepository.settings.value.historyEnabled) return
+        viewModelScope.launch {
+            val current = _state.value.threads
+            container.chatRepository.mutate {
+                ChatArchive(
+                    activeThreadId = _state.value.activeThread?.id ?: thread.id,
+                    threads = current.take(MAX_THREADS)
+                )
+            }
+        }
+    }
+
+    private fun recordActivity(
+        type: ActivityEventType,
+        label: String,
+        route: ProcessingKind?,
+        categories: Set<DataCategory>,
+        disclosure: String?
+    ) {
+        if (!container.settingsRepository.settings.value.historyEnabled) return
+        viewModelScope.launch {
+            container.activityRepository.add(
+                ActivityEntry(
+                    type = type,
+                    label = label,
+                    routeKind = route,
+                    categories = categories.toList(),
+                    cloudDisclosure = disclosure
+                )
+            )
+        }
+    }
+
+    companion object {
+        private const val MAX_THREADS = 40
+        private const val MAX_MESSAGES = 200
+
+        fun factory(container: AppContainer): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    ChatViewModel(container) as T
+            }
+    }
+}

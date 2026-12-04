@@ -1,0 +1,89 @@
+package com.lucent.assistant.core.screen
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.accessibility.AccessibilityManager
+import com.lucent.assistant.core.model.RichItem
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class ScreenSnapshot(
+    val packageName: String,
+    val capturedAt: Long,
+    val elementCount: Int,
+    val truncated: Boolean,
+    /** Ephemeral JSON for local inference. Never persisted and never sent to cloud. */
+    val json: String,
+    val preview: List<RichItem>
+)
+
+sealed interface ScreenCaptureResult {
+    data class Success(val snapshot: ScreenSnapshot) : ScreenCaptureResult
+    data class Unavailable(val reason: String) : ScreenCaptureResult
+}
+
+interface ScreenContextSource {
+    fun isAvailable(): Boolean
+    fun capture(): ScreenCaptureResult
+}
+
+/**
+ * Process-wide, in-memory bridge between the AccessibilityService and the chat
+ * orchestrator. It holds no history: one capture exists only while it is being
+ * summarised locally.
+ */
+object ScreenContextProvider : ScreenContextSource {
+    @Volatile
+    private var captureDelegate: (() -> ScreenCaptureResult)? = null
+
+    private val _connected = MutableStateFlow(false)
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
+
+    private val _activePackage = MutableStateFlow<String?>(null)
+    val activePackage: StateFlow<String?> = _activePackage.asStateFlow()
+
+    fun attach(delegate: () -> ScreenCaptureResult) {
+        captureDelegate = delegate
+        _connected.value = true
+    }
+
+    fun detach() {
+        captureDelegate = null
+        _connected.value = false
+        _activePackage.value = null
+    }
+
+    fun onWindowChanged(packageName: String?) {
+        _activePackage.value = packageName
+    }
+
+    override fun isAvailable(): Boolean = captureDelegate != null
+
+    override fun capture(): ScreenCaptureResult =
+        captureDelegate?.invoke()
+            ?: ScreenCaptureResult.Unavailable(
+                "Screen context is off. Enable Lucent screen context in Android Accessibility settings, then return here."
+            )
+}
+
+object ScreenAccess {
+    fun isEnabled(context: Context): Boolean {
+        val manager = context.getSystemService(AccessibilityManager::class.java) ?: return false
+        return manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .any { info ->
+                val serviceInfo = info.resolveInfo?.serviceInfo
+                serviceInfo?.packageName == context.packageName &&
+                    serviceInfo.name?.contains("ScreenContextService") == true
+            }
+    }
+
+    fun openSettings(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}

@@ -1,0 +1,208 @@
+package com.lucent.assistant.core.model
+
+import kotlinx.serialization.Serializable
+import java.util.UUID
+
+/** How a response was produced. Shown on every assistant message. */
+@Serializable
+enum class ProcessingKind {
+    ON_DEVICE,
+    CLOUD,
+    LOCAL_ONLY,
+    DEMO,
+    BLOCKED
+}
+
+@Serializable
+data class RouteInfo(
+    val kind: ProcessingKind,
+    val label: String,
+    val detail: String? = null
+)
+
+/** Coarse categories used by the router and transparency UI. Never raw content. */
+@Serializable
+enum class DataCategory(val label: String) {
+    SCREEN_CONTENT("Screen content"),
+    MESSAGES("Messages"),
+    FINANCE("Financial information"),
+    HEALTH("Health information"),
+    CONTACTS("Contacts"),
+    LOCATION("Location"),
+    NOTES("Personal notes"),
+    IMAGE("Image"),
+    GENERAL("General")
+}
+
+@Serializable
+enum class MessageRole { USER, ASSISTANT, SYSTEM }
+
+@Serializable
+enum class AttachmentKind { IMAGE, AUDIO, DOCUMENT }
+
+@Serializable
+data class Attachment(
+    val id: String,
+    val mimeType: String,
+    val displayName: String,
+    val kind: AttachmentKind,
+    val sizeBytes: Long
+)
+
+@Serializable
+enum class RichBlockKind { SUMMARY, QUIZ, CHECKLIST, TIMELINE, IMAGE, SCREEN, NOTE }
+
+@Serializable
+data class QuizQuestion(
+    val question: String,
+    val options: List<String>,
+    val answerIndex: Int
+)
+
+@Serializable
+data class RichItem(
+    val title: String,
+    val detail: String? = null
+)
+
+@Serializable
+data class RichBlock(
+    val kind: RichBlockKind,
+    val title: String,
+    val body: String = "",
+    val items: List<RichItem> = emptyList(),
+    val questions: List<QuizQuestion> = emptyList(),
+    val footer: String? = null
+)
+
+@Serializable
+data class Source(
+    val title: String,
+    val url: String
+)
+
+@Serializable
+enum class ActionKind {
+    SEND_MESSAGE,
+    DELETE_DATA,
+    PAYMENT,
+    SHARE_CONTENT,
+    OTHER
+}
+
+/**
+ * A proposed agentic action. It is never executed by the model. The UI must
+ * collect an explicit confirmation and the SafetyGate must approve it first.
+ */
+@Serializable
+data class ActionProposal(
+    val id: String = UUID.randomUUID().toString(),
+    val kind: ActionKind,
+    val title: String,
+    val description: String,
+    val payloadPreview: String? = null
+)
+
+@Serializable
+data class ChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val role: MessageRole,
+    val text: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val route: RouteInfo? = null,
+    val attachment: Attachment? = null,
+    val blocks: List<RichBlock> = emptyList(),
+    val sources: List<Source> = emptyList(),
+    val proposal: ActionProposal? = null,
+    val isError: Boolean = false,
+    /**
+     * False when the message was derived from local-only data (screen content,
+     * on-device sensitive summaries, attachments). Such messages are excluded
+     * from future cloud context windows.
+     */
+    val cloudSafe: Boolean = true,
+    val dataCategories: List<DataCategory> = emptyList()
+)
+
+@Serializable
+data class ChatThread(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String = "New conversation",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val messages: List<ChatMessage> = emptyList()
+) {
+    fun preview(): String =
+        messages.lastOrNull { it.role == MessageRole.ASSISTANT && it.text.isNotBlank() }?.text
+            ?.take(80)
+            ?: "No messages yet"
+}
+
+@Serializable
+data class ChatArchive(
+    val activeThreadId: String? = null,
+    val threads: List<ChatThread> = emptyList()
+)
+
+@Serializable
+enum class ActivityEventType {
+    CHAT,
+    SCREEN_CONTEXT,
+    LIVE_SESSION,
+    PERMISSION,
+    SETTINGS,
+    ACTION
+}
+
+/**
+ * Privacy-minimal analytics-of-self. Stores labels and routing metadata only —
+ * never prompts, screen text, captions, or model output.
+ */
+@Serializable
+data class ActivityEntry(
+    val id: String = UUID.randomUUID().toString(),
+    val createdAt: Long = System.currentTimeMillis(),
+    val type: ActivityEventType,
+    val label: String,
+    val routeKind: ProcessingKind? = null,
+    val categories: List<DataCategory> = emptyList(),
+    val cloudDisclosure: String? = null
+)
+
+@Serializable
+data class ActivityArchive(
+    val entries: List<ActivityEntry> = emptyList()
+)
+
+@Serializable
+data class PrivacySettings(
+    val onboardingComplete: Boolean = false,
+    val historyEnabled: Boolean = true,
+    /** 0 means "keep until I delete it". */
+    val autoDeleteMonths: Int = 3,
+    /** Reserved for a future explicitly opt-in research programme. Always false today. */
+    val trainingOptIn: Boolean = false,
+    val cloudAssistantEnabled: Boolean = false,
+    val cloudDisclosureAcknowledged: Boolean = false,
+    /** HTTPS origin of the self-hosted relay. Never contains credentials. */
+    val relayBaseUrl: String = "",
+    val alwaysGrantedCapabilities: Set<String> = emptySet(),
+    val integrationToggles: Map<String, Boolean> = emptyMap()
+)
+
+@Serializable
+data class ConsentSnapshot(
+    val capability: String,
+    val scope: String,
+    val grantedAt: Long
+)
+
+object RetentionOptions {
+    val values = listOf(3, 36, 0)
+    fun label(months: Int): String = when (months) {
+        0 -> "Until I delete it"
+        3 -> "After 3 months"
+        36 -> "After 36 months"
+        else -> "After $months months"
+    }
+}

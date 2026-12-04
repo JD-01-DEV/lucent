@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-04",
+  "project": {
+    "name": "Lucent",
+    "package": "com.lucent.assistant",
+    "type": "privacy-first Android AI assistant",
+    "stage": "alpha",
+    "language": "Kotlin",
+    "ui": "Jetpack Compose Material 3",
+    "minSdk": 29,
+    "targetSdk": 35
+  },
+  "currentFocus": "Making screen context usable from another app's foreground screen, then exercising the relay and device permission flows.",
+  "verification": {
+    "buildVerified": true,
+    "unitTestsRun": true,
+    "lintRun": true,
+    "deviceTested": false,
+    "verifiedAt": "2026-12-04",
+    "unitTestCount": 17,
+    "lintErrors": 0,
+    "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
+    "note": "assembleDebug, testDebugUnitTest and lintDebug passed with Gradle 8.10.2, JDK 17 and Android SDK 35. Device and relay runtime behavior remain unverified."
+  },
+  "implemented": [
+    "encrypted chat history and attachments",
+    "extractive on-device summaries and quizzes",
+    "consent ledger with once/session/always scopes",
+    "privacy router and cloud consent flow",
+    "local-only Accessibility screen snapshots",
+    "Live PCM16 transport to relay mock with foreground indicator",
+    "Privacy Hub activity/retention/deletion controls",
+    "Compose chat, onboarding, Live, Privacy and Settings UI",
+    "self-hosted Node relay scaffold",
+    "routing, local-engine and relay-URL unit tests (17 passing)",
+    "Gradle 8.10.2 wrapper",
+    "git repository and initial commit",
+    "technical spec, privacy outline, project memory"
+  ],
+  "scaffoldedOrMissing": [
+    "real Gemini Nano inference",
+    "real Gemini Live upstream and 45+ language translation",
+    "cloud vision / image understanding",
+    "AISeal isolation",
+    "OAuth app integrations",
+    "screen actions/automation",
+    "usable screen-context trigger from another app",
+    "relay authentication, rate limiting and TLS termination",
+    "relay runtime verification (Node absent)",
+    "device/instrumented tests"
+  ],
+  "privacyInvariants": [
+    "screen content and attachments never go to cloud",
+    "sensitive categories never auto-escalate",
+    "cloud is off by default and requires a valid HTTPS relay",
+    "only cloud-safe history is sent",
+    "no prompt/screen/output logging",
+    "activity metadata only",
+    "no secrets on device",
+    "no training pipeline",
+    "deletion removes encrypted files and attachment ciphertext"
+  ],
+  "defaults": {
+    "cloudAssistantEnabled": false,
+    "historyEnabled": true,
+    "autoDeleteMonths": 3,
+    "trainingOptIn": false,
+    "telemetry": false
+  },
+  "keyFiles": [
+    "app/src/main/java/com/lucent/assistant/LucentApp.kt",
+    "app/src/main/java/com/lucent/assistant/core/inference/InferenceRouter.kt",
+    "app/src/main/java/com/lucent/assistant/core/inference/AssistantOrchestrator.kt",
+    "app/src/main/java/com/lucent/assistant/core/privacy/Consent.kt",
+    "app/src/main/java/com/lucent/assistant/core/data/Repositories.kt",
+    "app/src/main/java/com/lucent/assistant/core/crypto/EncryptedStores.kt",
+    "app/src/main/java/com/lucent/assistant/service/ScreenContextService.kt",
+    "app/src/main/java/com/lucent/assistant/service/LiveSessionService.kt",
+    "app/src/main/java/com/lucent/assistant/ui/chat/ChatViewModel.kt",
+    "app/src/main/java/com/lucent/assistant/ui/chat/ChatScreen.kt",
+    "relay/server.mjs",
+    "docs/TECHNICAL_SPEC.md",
+    ".project-memory/README.md"
+  ],
+  "nextTasks": [
+    "make screen-context invocation work while another app is foreground",
+    "run the relay with Node 20+ and verify limits, errors and no body logging",
+    "verify consent, deletion and Live on an emulator/device",
+    "add instrumented consent/encryption/retention tests",
+    "harden relay with auth, rate limiting and TLS deployment docs",
+    "review Nano/ML Kit GenAI and Live upstream only after privacy review"
+  ],
+  "environment": {
+    "preinstalledBuildTools": false,
+    "temporaryToolchain": "JDK 17, Android SDK 35 and portable git outside the repository",
+    "gradleWrapper": true,
+    "gitAvailable": true,
+    "deviceAvailable": false,
+    "relayRuntime": "Node 20+ required; not installed, relay unexecuted"
+  },
+  "onboardingQuestions": [
+    "What is Lucent and what is in the alpha?",
+    "What is implemented, scaffolded, or blocked?",
+    "What is the next engineering task?",
+    "Which data paths are local-only and which require consent?",
+    "How do I build, test, and run the relay?"
+  ]
+}

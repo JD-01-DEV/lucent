@@ -1,0 +1,86 @@
+# Lucent Relay
+
+Minimal, self-hosted server that keeps Gemini API keys off the Android client. It
+provides `/v1/chat` for opt-in cloud answers and a `/v1/live` WebSocket mock.
+
+> This is a reference scaffold, not a production gateway. Add authentication,
+> rate limiting, abuse controls and TLS termination before exposing it publicly.
+
+## What works
+
+- `GET /health` — readiness and whether the relay is in mock mode.
+- `POST /v1/chat` — forwards a bounded conversation to the Gemini API when
+  `GEMINI_API_KEY` is set; otherwise returns a clearly marked mock response.
+- `WS /v1/live` — accepts the app handshake and streams status only. The Live
+  upstream bridge is deliberately **not** enabled: the preview protocol and
+  retention posture must be reviewed before audio is forwarded.
+
+## Run locally
+
+Requirements: Node.js 20+.
+
+```bash
+cd relay
+npm install
+cp .env.example .env      # fill in GEMINI_API_KEY locally; .env is gitignored
+npm run start:env
+```
+
+Or export the secret in the shell:
+
+```bash
+GEMINI_API_KEY=... GEMINI_MODEL=gemini-2.5-flash npm start
+```
+
+Health check:
+
+```bash
+curl http://localhost:8787/health
+```
+
+The Android emulator reaches the host at `http://10.0.2.2:8787`. Cleartext is
+accepted by **debug builds only** for this loopback/emulator case. Point the app
+at an HTTPS origin for device or production testing.
+
+## Privacy and security checklist
+
+- Keep `GEMINI_API_KEY` in a secret manager or server environment. Never put it
+  in the app, `gradle.properties`, `.project-memory/`, or a commit.
+- Request and response bodies are not logged. Do not add request-body logging;
+  it would duplicate sensitive content.
+- Set `Cache-Control: no-store` (already applied). Do not enable a CDN cache on
+  `/v1/chat`.
+- Add authentication at the edge (for example, per-install attestation or a
+  signed session token). The sample has no app authentication.
+- Add per-user/IP rate limiting and abuse detection. Prefer privacy-preserving
+  counters with a short retention window.
+- Terminate TLS 1.2+ with a reverse proxy (Caddy, nginx, a cloud load balancer)
+  and enable HSTS. Do not deploy the raw HTTP listener to the internet.
+- Confirm the upstream model's data-use terms. Set the strongest available
+  no-training / zero-retention controls for your account and plan.
+- Keep server logs free of prompts, outputs, Authorization headers and full IPs.
+  If request metadata is needed, retain it for the shortest possible period.
+- `POST /v1/chat` returns generic errors to clients; upstream bodies may echo
+  prompts, so they are never forwarded or logged.
+- The Live path discards binary audio. Do not silently enable an upstream bridge
+  until the privacy register and user disclosure are updated.
+
+## Deployment notes
+
+- Use Node 20+ and run behind TLS.
+- Expose only `/health` and the API paths; restrict the admin surface.
+- Set a body-size limit in the proxy as well as in the app (512 KB here).
+- Restart on failure and monitor only aggregate status codes and latency.
+- Relay operators are independent data controllers for any upstream processing;
+  publish a retention policy that matches actual infrastructure logs.
+
+## App configuration
+
+In Lucent **Settings → Cloud relay**, enter only the HTTPS origin, for example:
+
+```text
+https://relay.example.com
+```
+
+Do not append API paths or credentials. The app appends `/v1/chat` and `/v1/live`
+and rejects URLs containing user info, query strings, or fragments.
