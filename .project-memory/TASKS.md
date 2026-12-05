@@ -16,12 +16,18 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Make screen context invocation usable while a third-party app is foreground
       (accessibility shortcut, notification action, or reviewed overlay) without
       background capture.
-- [ ] Verify consent once/session/always flows on the physical device, including
-      revoke-in-Android-Settings fail-closed behavior.
-- [ ] Verify deletion removes chat files, activity and attachment ciphertext, and
-      that the UI clears immediately on the physical device.
-- [ ] Test Live foreground service on Android 13+/16, including notification
-      permission denial, audio framing and STOP.
+- [x] (2026-12-05) Verify consent once/session/always scopes on the physical
+      device: once was consumed, session ended on a new chat, always persisted
+      across restarts. Revoke-in-Android-Settings fail-closed still needs a test.
+- [ ] Verify revoke-in-Android-Settings and Android-permission denial fail-closed
+      behavior for microphone, camera and notifications.
+- [x] (2026-12-05) Verify deletion removes chat files, activity and attachment
+      ciphertext, and that the UI clears immediately. “All local data” now also
+      removes consent and relay settings and returns to onboarding.
+- [x] (2026-12-05) Verify Live start, STOP, microphone foreground notification and
+      service teardown on Android 16 against the mock relay.
+- [ ] Test notification-permission denial for Live and independently validate
+      audio framing/streaming (not just the UI state).
 - [x] (2026-12-05) Run the Node relay (26.14.0) and verify health, mock chat,
       invalid-request 400, live framing and absence of prompt-body logging.
       Size-limit behavior is covered by code review, not an explicit test.
@@ -31,6 +37,12 @@ future. Keep this list ordered. Mark done with a date.
 - [x] (2026-12-05) Fix the startup crash in retention
       (`Instant.minus(..., MONTHS)`) with a UTC calendar-month helper and 3
       regression tests; 20 unit tests pass.
+- [x] (2026-12-05) Fix cold-start chat data loss: retention now hydrates chat and
+      activity archives before purging. Added `RetentionOrderTest` (2 tests);
+      22 unit tests pass and a chat survived force-stop/relaunch on device.
+- [x] (2026-12-05) Fix “Delete all local data” to wipe encrypted settings and the
+      in-memory consent ledger as well as chats, activity and attachments; the app
+      returns to onboarding. Verified on device.
 
 ## P1 — alpha hardening
 
@@ -44,12 +56,15 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Verify accessibility service is not used for automation and document the
       review.
 - [ ] Replace the privacy-policy outline placeholders and obtain legal review.
-- [ ] Add screenshot-free secure-window behavior verification (FLAG_SECURE).
+- [x] (2026-12-05) Verify secure-window behavior: `screencap` showed a black
+      frame except the status bar because of `FLAG_SECURE`.
 - [ ] Handle configuration changes for the Live UI and active session state.
 - [x] (2026-12-04) Add notification permission handling to the Live start flow
       (request at first use, continue with OS-only FGS indicator if denied).
-- [x] (2026-12-05) Exercise cloud relay mock mode and document that the Android
-      client-to-relay path is still unexercised.
+- [x] (2026-12-05) Exercise app-to-relay cloud requests from the device in mock
+      mode, including the general path and sensitive approve/decline consent.
+- [ ] Complete camera capture/return verification (system camera launched; shutter
+      review did not return a bitmap during the test).
 
 ## P1 — product gaps
 

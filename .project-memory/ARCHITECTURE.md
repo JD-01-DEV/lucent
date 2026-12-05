@@ -51,7 +51,8 @@ Encrypted stores (settings, chats, activity, attachments)
 5. Prompts, screen text, captions, model output and attachments are never logged.
 6. Activity records metadata only.
 7. No secret is stored on the device; the relay holds the model key.
-8. Retention and deletion apply to encrypted files and attachment ciphertext.
+8. Retention and content deletion apply to encrypted files and attachment
+   ciphertext; an all-data wipe also removes encrypted settings and consent.
 
 ## State and threading
 
@@ -71,8 +72,9 @@ Encrypted stores (settings, chats, activity, attachments)
   key alias per file, StrongBox when available, AtomicFile replace.
 - `EncryptedAttachmentStore`: one encrypted file per attachment, ID validated.
 - Files live in app-private `filesDir`; backup/device transfer disabled.
-- `DataLifecycleManager` coordinates retention/deletion across chats, activity
-  and attachments.
+- `DataLifecycleManager` loads archives before retention, coordinates
+  chats/activity/attachment deletion, and performs the settings+consent wipe for
+  “Delete all local data”.
 
 ## Relay
 

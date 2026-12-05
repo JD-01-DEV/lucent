@@ -16,8 +16,10 @@
 7. **Activity is metadata only.** Type, label, route, coarse category, timestamp.
 8. **No secrets on device.** Relay keys live only in server environment variables.
 9. **No training pipeline.** `trainingOptIn` is reserved and always false.
-10. **Deletion means deletion.** Delete encrypted files and attachment ciphertext;
-    refresh in-memory UI.
+10. **Deletion means deletion.** Content deletion removes encrypted chats,
+    activity and attachment ciphertext and refreshes in-memory UI. “Delete all
+    local data” also removes the encrypted settings file and consent grants and
+    returns to onboarding.
 
 ## Data categories
 

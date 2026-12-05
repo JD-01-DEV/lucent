@@ -81,3 +81,30 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   duplicate installer) to restore build headroom; disk free ~3.1 GB.
 - Not verified: consent scopes, deletion cascade, third-party screen capture,
   Live audio, app-to-relay cloud requests, relay auth/TLS.
+
+## 2026-12-05 — Device feature pass; retention data-loss and full-wipe fixes
+
+- Found a cold-start data-loss bug: retention ran before chat/activity hydration
+  and rewrote an empty archive, so history disappeared after force-stop. Fixed by
+  loading both archives before purging; extracted `applyRetention`; added
+  `RetentionOrderTest` (2 tests). A chat now survives restart on the device.
+- Fixed “Delete all local data”: it now also deletes encrypted settings, clears
+  the in-memory consent ledger and relay configuration, and returns to onboarding.
+  Dialog copy is specific to chats, activity or all data.
+- Added a non-sensitive read-failure log (filename + exception class only) to the
+  encrypted store for future key/envelope diagnosis.
+- Verified on the physical Android 16 device: onboarding (including after a full
+  wipe), local extractive summary and interactive quiz, general cloud request in
+  mock mode, sensitive health consent approve/decline, consent once/session/
+  always and session expiry on new chat, relay URL validation/save/clear,
+  encrypted photo-picker attachment with a no-vision response, chat persistence,
+  encrypted-file header/mode and absence of plaintext, activity and deletion,
+  Live start/STOP with microphone FGS notification, screen own-package exclusion,
+  and FLAG_SECURE screenshot blocking. No crash-buffer entries in the final pass.
+- Verified `assembleDebug`, 22 unit tests and `lintDebug` (0 errors, 27 warnings)
+  on the final build. Restored the device accessibility setting, stopped the
+  relay, removed the ADB reverse and deleted the test image after the pass.
+- Not verified: real cloud model output, Live upstream/audio framing,
+  notification-permission denial, camera capture/return, third-party screen
+  capture, password redaction on a real third-party screen, relay auth/TLS,
+  Nano/vision/OAuth/AISeal, release signing and instrumented tests.

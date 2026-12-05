@@ -164,3 +164,30 @@ date, status, context, decision and consequences.
   HTTPS requirement and the debug-only loopback HTTP exception.
 - Consequence: the policy is unit-testable off-device and has no Android
   framework dependency. Platform URL opening still uses Android APIs elsewhere.
+
+## D-017 — Hydrate archives before retention purges
+
+- Date: 2026-12-05
+- Status: accepted
+- Context: a cold-start device test showed chat history being replaced by an
+  empty archive because retention ran before the chat repository had loaded.
+- Decision: `applyRetention` always loads both chat and activity archives before
+  purging, including when retention is set to manual. The ordering is covered by
+  `RetentionOrderTest`.
+- Why: purging an unloaded repository writes its initial empty state to disk,
+  which is data loss disguised as cleanup.
+- Consequence: retention and the daily worker may read both archives at startup;
+  the cost is small and correctness is mandatory.
+
+## D-018 — “Delete all local data” includes settings and consent
+
+- Date: 2026-12-05
+- Status: accepted
+- Context: the previous “Delete all local data” action removed chats, activity
+  and attachments but left the relay URL and always-granted consent scopes.
+- Decision: the all-data action also deletes the encrypted settings file, clears
+  the in-memory consent ledger and returns the app to onboarding. Content-only
+  deletion remains available via “Delete chats” and “Clear activity”.
+- Why: a control with that label must not leave configuration or consent behind.
+- Consequence: full wipe is a first-run reset, not merely a history clear; the
+  confirmation dialog states this explicitly.

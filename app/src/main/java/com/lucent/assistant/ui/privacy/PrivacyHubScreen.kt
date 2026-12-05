@@ -623,8 +623,15 @@ fun PrivacyHubScreen(
             title = { Text(title) },
             text = {
                 Text(
-                    "This is permanent and cannot be undone. It removes encrypted files on this device only; it cannot recall " +
-                        "anything already processed by a cloud relay.",
+                    when (target) {
+                        DeleteTarget.CHATS ->
+                            "This permanently deletes every encrypted chat and attachment copy on this device. It cannot be undone."
+                        DeleteTarget.ACTIVITY ->
+                            "This permanently clears activity metadata on this device. It cannot be undone."
+                        DeleteTarget.ALL ->
+                            "This permanently deletes encrypted chats, attachments, activity, consent choices and relay settings " +
+                                "on this device, then returns to onboarding. It cannot recall anything already processed by a cloud relay."
+                    },
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

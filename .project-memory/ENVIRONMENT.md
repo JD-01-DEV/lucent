@@ -124,16 +124,21 @@ for normal development.
 ## Verification results
 
 - `assembleDebug`: **passed** on 2026-12-05 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 20 tests: 8 router, 4 local-engine,
-  5 relay-URL-policy, 3 retention-cutoff.
+- `testDebugUnitTest`: **passed**, 22 tests: 8 router, 4 local-engine,
+  5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order.
 - `lintDebug`: **passed** on 2026-12-05 with 0 errors and 27 warnings (dependency
   updates, Compose style, and a frequently-changing-state performance warning).
   Re-run after UI changes.
-- Device UI: **verified** on 2026-12-05 — onboarding, local chat reply, Privacy
-  Hub and Settings navigation; no crash. Consent scopes, deletion, screen
-  capture from a third-party app and Live audio were not exercised.
-- Relay runtime: **verified** on 2026-12-05 as listed above, independently of
-  the Android client. The app-to-relay cloud path was not exercised end-to-end.
+- Device UI: **verified** on 2026-12-05 — onboarding (including after a full
+  wipe), local chat/summary/quiz, cloud mock + consent, consent scopes, relay
+  validation/clear, encrypted photo attachment, history persistence, activity and
+  deletion, Live start/stop with microphone FGS notification, screen own-package
+  exclusion and FLAG_SECURE. No crash-buffer entries in the final pass.
+  Third-party screen capture, notification denial, camera capture/return and Live
+  audio quality remain unverified.
+- Relay runtime: **verified** on 2026-12-05 as listed above. The Android
+  client-to-relay path was exercised in mock mode for general and sensitive
+  requests; no real model key was configured.
 
 ## Constraints and gotchas
 

@@ -97,7 +97,8 @@ class AppContainer(context: Context) {
         chats = chatRepository,
         activity = activityRepository,
         settings = settingsRepository,
-        attachments = attachmentStore
+        attachments = attachmentStore,
+        resetConsent = consentManager::reset
     )
 
     init {

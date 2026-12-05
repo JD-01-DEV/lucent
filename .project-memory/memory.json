@@ -11,17 +11,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Making screen context usable from another app's foreground screen, then exercising consent, deletion, Live and cloud flows on the physical device.",
+  "currentFocus": "Closing the remaining device gaps: a third-party screen-context trigger, Android-permission/notification denial, camera capture/return, Live audio framing, and instrumented tests.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
     "verifiedAt": "2026-12-05",
-    "unitTestCount": 20,
+    "unitTestCount": 22,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug and testDebugUnitTest passed on 2026-12-05 with Gradle 8.10.2, JDK 17 and Android SDK 35 (20 tests). The debug APK installed and launched on a physical Android 16 device; onboarding, local chat, Privacy Hub and Settings passed a smoke test. The Node relay was runtime-tested in mock mode. Consent, deletion, Live audio, third-party screen capture and app-to-relay cloud requests remain unverified."
+    "note": "assembleDebug and testDebugUnitTest passed on 2026-12-05 with Gradle 8.10.2, JDK 17 and Android SDK 35 (22 tests). The debug APK ran an extensive feature pass on a physical Android 16 device: onboarding, local chat/summary/quiz, cloud mock + sensitive consent, consent once/session/always, encrypted photo attachment, history persistence, activity and deletion, Live start/stop with FGS notification, and screen own-package exclusion. Two real bugs were fixed: cold-start retention data loss and an incomplete 'delete all local data'. Live upstream, third-party screen capture, notification denial, camera capture/return and real model output remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -34,9 +34,16 @@
     "Compose chat, onboarding, Live, Privacy and Settings UI",
     "self-hosted Node relay with health, chat and Live mock endpoints",
     "relay runtime smoke test (Node 26.14.0): health, chat, 400, Live start/stop",
-    "physical-device smoke test: install, launch, onboarding, local chat, Privacy Hub, Settings",
+    "physical-device feature pass: onboarding, local chat/summary/quiz, Privacy Hub, Settings",
+    "app-to-relay cloud requests in mock mode, including sensitive approve/decline consent",
+    "consent once/session/always scopes exercised on device; session ended on new chat",
+    "encrypted photo-picker attachment and honest no-vision response",
+    "history persistence across restart after fixing cold-start retention data loss",
+    "chat/activity/all-data deletion; full wipe also removes consent and relay settings",
+    "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
-    "routing, local-engine, relay-URL and retention unit tests (20 passing)",
+    "retention load-before-purge ordering with 2 regression tests",
+    "routing, local-engine, relay-URL and 5 retention unit tests (22 passing)",
     "Gradle 8.10.2 wrapper",
     "git repository and commits",
     "technical spec, privacy outline, project memory"
@@ -50,8 +57,10 @@
     "screen actions/automation",
     "usable screen-context trigger from another app",
     "relay authentication, rate limiting and TLS termination",
-    "app-to-relay cloud request exercised from the Android client",
-    "Live audio and consent/deletion flows on the physical device",
+    "real model output through the relay (mock only so far)",
+    "Live upstream Gemini audio and audio-framing verification",
+    "notification-permission denial and revoke-in-Android-Settings fail-closed tests",
+    "camera capture/return (system camera launched)",
     "instrumented tests",
     "emulator testing (blocked: no KVM, TCG crashes)"
   ],
@@ -64,7 +73,7 @@
     "activity metadata only",
     "no secrets on device",
     "no training pipeline",
-    "deletion removes encrypted files and attachment ciphertext"
+    "deletion removes encrypted files and attachment ciphertext; all-data wipe also clears consent and relay settings"
   ],
   "defaults": {
     "cloudAssistantEnabled": false,
@@ -90,10 +99,10 @@
   ],
   "nextTasks": [
     "make screen-context invocation work while another app is foreground",
-    "verify consent once/session/always and deletion on the physical device",
-    "exercise cloud chat end-to-end from the device against the relay",
-    "test Live audio, notification denial and STOP on Android 13+/16",
+    "test Android-permission/notification denial and revoke-in-Settings fail-closed",
+    "complete camera capture/return and independently validate Live audio framing",
     "add instrumented consent/encryption/retention/deletion tests",
+    "exercise a real relay upstream only after the server key and privacy review",
     "harden relay with auth, rate limiting and TLS deployment docs",
     "review Nano/ML Kit GenAI and Live upstream only after privacy review"
   ],

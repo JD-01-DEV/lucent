@@ -6,11 +6,12 @@ Last updated: 2026-12-05
 
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
-cloud relay path, a mock Live voice transport, and a complete Compose UI shell.
-The debug app builds, the JVM tests pass, the relay runs, and the app has been
-smoke-tested on a physical Android 16 device. Production Gemini Live, Gemini
-Nano, cloud vision, AISeal, app integrations and screen actions are not
-implemented.
+cloud relay path, and a mock Live voice transport. The debug app builds, 22 JVM
+tests pass, lint is clean, and a broad feature pass has run on a physical Android
+16 device, including app-to-relay cloud requests in mock mode, consent scopes,
+encrypted persistence, deletion and Live start/stop. Real Gemini Live, Gemini
+Nano, cloud vision, AISeal, app integrations, screen actions and a third-party
+screen-context trigger are not implemented.
 
 ## Build and test verification
 
@@ -19,23 +20,47 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 20 tests:
-  8 router, 4 local-engine, 5 relay-URL-policy, 3 retention-cutoff.
+- `./gradlew testDebugUnitTest` — **passed**, 22 tests:
+  8 router, 4 local-engine, 5 relay-URL-policy, 3 retention-cutoff,
+  2 retention-load-order.
 - `./gradlew lintDebug` — **passed** on 2026-12-05 with 0 errors and 27 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05 on a physical Android 16 (SDK 36),
-  arm64-v8a device over ADB Wi-Fi. Install and cold launch succeeded; onboarding,
-  a local chat reply, Privacy Hub and Settings were exercised with no crash.
+  arm64-v8a device over ADB Wi-Fi. Onboarding, local chat, local summary/quiz,
+  cloud disclosure, general and sensitive cloud consent, settings relay
+  validation/clear, encrypted photo attachment, history persistence, activity,
+  chats/activity/all-data deletion, Live start/stop with a microphone foreground
+  notification, and the screen-context own-package exclusion were exercised with
+  no crash-buffer entries after the fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
-  content did not appear in logs. This was an independent relay test, not an
-  app-to-relay end-to-end test.
-- **Not verified:** consent once/session/always flows, deletion cascade, screen
-  capture while a third-party app is foreground, Live audio, cloud chat from the
-  Android client, accessibility service behavior, and relay authentication/TLS.
+  content did not appear in logs. **App-to-relay requests now verified** in mock
+  mode through the debug loopback relay; no real model was called.
+- **Not verified:** real cloud model output (no server key), Live audio quality
+  or upstream Gemini Live, notification-permission denial, camera capture/return,
+  screen capture while a third-party app is foreground, password-redaction on a
+  real third-party screen, relay auth/TLS/rate limiting, real Nano/vision/OAuth/
+  AISeal, and release signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
+
+## Bugs found and fixed in the device pass
+
+- **Chat data loss on cold start:** `DataLifecycleManager.applyRetentionPolicy`
+  called `purgeOlderThan` before the chat/activity archives were hydrated, so
+  retention rewrote an empty archive to disk on every launch and by the daily
+  worker. Fixed by loading both archives before purging, extracted the ordering
+  into `applyRetention`, and added `RetentionOrderTest` (2 tests). Verified on
+  device: a chat survives force-stop/relaunch and the final build.
+- **Misleading “Delete all local data”:** the action removed chats, activity and
+  attachments but left consent choices and the relay URL. It now also wipes the
+  encrypted settings store, clears the in-memory consent ledger and returns to
+  onboarding. Dialog copy is now specific to chats, activity or all data.
+  Verified on device; the file store is preferentially deleted and then recreated
+  on first onboarding finish.
+- A failed encrypted-store read now logs only the filename and exception class,
+  never plaintext, to make future key/envelope mismatches diagnosable.
 
 ## Implemented and verified (source + build)
 
@@ -51,7 +76,7 @@ green JVM build.
   Gemini Nano adapter seam (honestly unavailable), relay cloud gateway,
   orchestrator, safety-gated action proposals.
 - Accessibility screen provider/service with password redaction and strict
-  node/byte/depth bounds; local-only snapshot handling.
+  node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
 - Live foreground service streaming PCM16 to a relay WebSocket, in-memory
   transcript bus, STOP, persistent notification, and API 29/30+ handling.
 - Chat ViewModel: threads, encryption, screen questions, cloud consent,
@@ -61,36 +86,69 @@ green JVM build.
 - Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream,
   `/v1/live` mock, no prompt logging, body limits. **Executed and smoke-tested**
   on 2026-12-05 in mock mode; no auth/TLS/rate limiting yet.
-- Retention cutoff now uses a tested UTC calendar-month helper. This fixes a real
+- Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
 - Technical specification with Mermaid diagrams, permissions table, protocol,
   threat model, acceptance criteria; privacy-policy outline; project memory and
   validator.
 
-## Device smoke test (2026-12-05)
+## Device feature test (2026-12-05)
 
 Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
 
-- Debug APK installed and cold-launched via the correct component.
-- First-run onboarding rendered and completed.
-- Local chat produced a labeled local-only reply.
-- Privacy Hub and Settings screens opened and rendered.
-- No crash buffer entries after the retention fix.
-- The package is installed for user 0; a work profile and MultiApp user exist on
-  the device but do not affect the test.
+- Debug APK installed and cold-launched via the correct component; onboarding
+  rendered and completed both first-run and after a full local wipe.
+- Local chat reply, extractive summary and a three-question cloze quiz rendered;
+  selecting the correct quiz option showed “Correct.” and the reply detailed the
+  local-only route.
+- Cloud disclosure accepted; a general request produced a mock relay reply with
+  a “Cloud relay • mock upstream” badge. The relay stated that no model was called.
+- A health-category request showed the one-time consent dialog; “Keep local”
+  declined with nothing sent, and “Send once” produced a mock relay reply.
+- Consent scopes: “Allow once” was consumed immediately, “Allow for this chat”
+  showed in Privacy Hub and disappeared after starting a new chat; an always-grant
+  persisted across restarts (seeded before the wipe). The microphone and camera
+  dialogs rendered; camera launched the system capture activity.
+- Settings rejected `http://example.com` with an HTTPS error, saved
+  `http://127.0.0.1:8787` in debug, and “Clear” removed the relay. Live then
+  showed a “Connect your Live relay” gate instead of starting.
+- A photo-picker attachment was stored encrypted and produced an honest
+  “visual reasoning is not enabled” reply; the app stated no image bytes were sent.
+- Chat history survived force-stop/relaunch after the retention fix. At rest,
+  `chats.enc` was mode 0600, began with `LCNT` version 1, and did not contain the
+  plaintext message marker. Screenshots were blocked by `FLAG_SECURE`.
+- Activity showed metadata-only entries (chat, image, cloud request, screen
+  request) and “Clear activity” removed them. “Delete chats” removed the encrypted
+  archive and attachments. “Delete all local data” wiped chats, activity,
+  attachments, consent and relay settings, then returned to onboarding; after
+  re-onboarding, cloud was off and no relay was configured.
+- Live started against the mock relay, showed “Microphone live”, and posted an
+  ongoing foreground notification on `lucent_live` with microphone service type;
+  STOP removed the service and notification and reported that no audio or
+  transcript was saved.
+- Screen context was enabled through Android Accessibility; the service bound and
+  “Ask about this screen” correctly refused Lucent's own package. The third-party
+  trigger gap remains. `uiautomator dump` temporarily unbinds accessibility
+  services, so indicator snapshots taken during a dump can read “Screen off”; this
+  is a test artifact, not a background-capture failure.
+- Voice input consent was exercised; the on-device recognizer reported “Nothing
+  captured” and failed gracefully, so dictation output is not verified on this
+  device.
+- No crash-buffer entries appeared during the final pass.
 
 ## Partial / scaffolded
 
-- **Live voice:** app transport exists, relay discards audio; no upstream Gemini
-  Live, no 45+ language translation, and no device audio test yet.
+- **Live voice:** app transport and foreground lifecycle verified; relay discards
+  audio; no upstream Gemini Live, no translation, no notification-denial test and
+  no independent audio-framing verification.
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
-- **Images:** encrypted selection/capture and display; no vision understanding.
-- **Screen context:** local snapshot engine works, but the chat invocation reads
-  the active window (Lucent itself), so a production trigger that captures while
-  another app is foreground is still needed.
-- **Cloud:** HTTP relay path exists and the relay runs, but the Android client has
-  not completed an end-to-end cloud request; no OAuth, user auth or production
-  hardening.
+- **Images:** photo-picker encryption and display verified; camera launched but
+  capture/return was not completed; no vision understanding.
+- **Screen context:** local snapshot engine works and excludes Lucent, but the
+  chat invocation reads the active window (Lucent itself), so a production
+  trigger that captures while another app is foreground is still needed.
+- **Cloud:** app-to-relay mock path verified, including sensitive consent; no real
+  model upstream, OAuth, user auth or production hardening.
 - **Integrations/actions:** proposal UI and confirmation gate; execution is
   deliberately refused because no connector exists.
 - **AISeal:** documented integration point only.
@@ -107,15 +165,16 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
 ## Next move
 
 1. Make screen context invocation usable from another app (accessibility
-   shortcut or notification action) without background capture.
+   shortcut or notification action) without background capture, then verify
+   password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent scopes, encryption, retention and deletion;
-   verify consent once/session/always and revoke-in-Settings fail-closed behavior.
-3. Exercise cloud chat end-to-end from the device against the relay, then test
-   Live audio on Android 13+ including notification denial and STOP.
-4. Harden the relay with authentication, rate limiting and a TLS deployment
+   test Android-permission denial and notification denial.
+3. Complete camera capture/return and Live audio-framing tests; verify Live on
+   Android 13+/16 with notification permission denied.
+4. Exercise a real relay upstream only after the missing server key and privacy
+   review; keep mock-mode claims explicit.
+5. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-5. Decide whether to implement a reviewed Live upstream bridge; do not enable it
-   silently.
 6. Pin a Gemini Nano preview SDK only when terms and device support are verified.
 
 ## Defaults
@@ -123,3 +182,5 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
 - Cloud off, history on, auto-delete 3 months, training off, no telemetry.
 - Sensitive cloud requests ask every time; screen/images never use cloud.
 - Relay keys server-side only; release requires HTTPS (debug loopback exception).
+- “Delete all local data” removes content, consent and relay settings and returns
+  to onboarding.

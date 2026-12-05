@@ -30,25 +30,33 @@
 
 ## Current risks / must-know
 
-- **Build and limited device test verified on 2026-12-05:** `assembleDebug`,
-  20 unit tests and `lintDebug` passed with the checked-in wrapper. A physical
-  Android 16 device installed and ran the app through onboarding, local chat,
-  Privacy Hub and Settings. Re-run after changes; do not generalize the smoke
-  test into full feature verification.
-- **Retention uses calendar months:** `Instant.minus(..., ChronoUnit.MONTHS)`
-  crashes on Android with `UnsupportedTemporalTypeException`. Keep using
-  `retentionCutoffMillis` and `RetentionCutoffTest`.
+- **Build and broad device pass verified on 2026-12-05:** `assembleDebug`,
+  22 unit tests and `lintDebug` passed with the checked-in wrapper. A physical
+  Android 16 device exercised onboarding, local chat/summary/quiz, cloud mock +
+  consent, consent scopes, history persistence, activity/deletion, Live
+  start/stop and screen own-package exclusion. Re-run after changes; do not
+  generalize this into real-model or third-party capture verification.
+- **Retention safety:** both the UTC calendar-month cutoff
+  (`retentionCutoffMillis`) and archive hydration before purge are required.
+  Without the latter, startup retention rewrites an empty chat archive and loses
+  history. `RetentionCutoffTest` and `RetentionOrderTest` cover both.
+- **Delete-all semantics:** “Delete all local data” now wipes chats, attachments,
+  activity, encrypted settings, consent and relay configuration, then returns to
+  onboarding. Keep content-only deletion separate in `deleteChats`/`deleteActivity`.
 - **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
   foreground; the service excludes its own package, so the target app is not read.
   Fix the trigger, not the redaction/bounds.
-- **Live is mock-only:** audio is discarded by the relay. Do not describe it as a
-  working Gemini Live conversation. No device audio test has been run.
-- **Cloud path:** the relay runs in mock mode, but the Android client has not
-  completed an end-to-end request. Do not claim cloud chat is device-verified.
+- **Live is mock-only:** audio is discarded by the relay. Start/STOP and the FGS
+  notification are device-verified; upstream Gemini Live and audio quality are not.
+- **Cloud path is mock-verified only:** app-to-relay requests and sensitive consent
+  worked, but no real model key/upstream was used. Do not claim real cloud answers.
 - **Nano is unavailable:** do not flip `isAvailable()` without a pinned, tested
   SDK and a device-support check.
-- **Image data has no cloud path:** do not add vision upload without a privacy
-  review, disclosure, and tests.
+- **Image data has no cloud path:** photo-picker persistence is verified; do not
+  add vision upload without a privacy review, disclosure, and tests. Camera capture
+  return is still unverified.
+- **Consent:** once/session/always scopes were exercised, but
+  revoke-in-Android-Settings fail-closed and notification denial are not yet tested.
 - **Integrations are not connected:** confirmations do not execute actions.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.
 - **No secrets in repo/memory.** If you find one, remove it from history and
@@ -58,12 +66,12 @@
 
 1. Add a screen-context trigger that captures only on explicit user action while
    another app is foreground (e.g., notification action or accessibility
-   shortcut), with tests.
+   shortcut), then verify password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent/encryption/retention/deletion and verify
-   once/session/always plus Settings revocation on the physical device.
-3. Exercise cloud chat end-to-end from the device against the relay, then verify
-   Live audio on Android 13+/16 including notification denial and STOP.
-4. Add relay auth and a deployment example.
+   Android-permission/notification denial plus Settings revocation fail-closed.
+3. Complete camera capture/return and independently validate Live audio framing;
+   verify Live on Android 13+/16 with notification permission denied.
+4. Add relay auth and a deployment example; only then test a real upstream model.
 5. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette

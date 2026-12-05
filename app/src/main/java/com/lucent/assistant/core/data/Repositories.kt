@@ -56,14 +56,22 @@ class PrivacySettingsRepository(context: Context) {
         return next
     }
 
-    suspend fun resetForTests() {
+    /** Removes the encrypted settings file and restores first-run defaults. */
+    suspend fun wipe() {
         store.delete()
         _settings.value = PrivacySettings()
         _loaded.value = true
     }
+
+    suspend fun resetForTests() = wipe()
 }
 
-class ChatRepository(context: Context) {
+internal interface RetentionStore {
+    suspend fun load()
+    suspend fun purgeOlderThan(months: Int): Int
+}
+
+class ChatRepository(context: Context) : RetentionStore {
     private val store = EncryptedJsonStore(
         context = context.applicationContext,
         fileName = "chats.enc",
@@ -73,7 +81,7 @@ class ChatRepository(context: Context) {
     private val _archive = MutableStateFlow(ChatArchive())
     val archive: StateFlow<ChatArchive> = _archive.asStateFlow()
 
-    suspend fun load() {
+    override suspend fun load() {
         _archive.value = store.read() ?: ChatArchive()
     }
 
@@ -88,7 +96,7 @@ class ChatRepository(context: Context) {
         store.delete()
     }
 
-    suspend fun purgeOlderThan(months: Int): Int {
+    override suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
         val cutoff = retentionCutoffMillis(months)
         var removed = 0
@@ -105,7 +113,7 @@ class ChatRepository(context: Context) {
     }
 }
 
-class ActivityRepository(context: Context) {
+class ActivityRepository(context: Context) : RetentionStore {
     private val store = EncryptedJsonStore(
         context = context.applicationContext,
         fileName = "activity.enc",
@@ -115,7 +123,7 @@ class ActivityRepository(context: Context) {
     private val _archive = MutableStateFlow(ActivityArchive())
     val archive: StateFlow<ActivityArchive> = _archive.asStateFlow()
 
-    suspend fun load() {
+    override suspend fun load() {
         _archive.value = store.read() ?: ActivityArchive()
     }
 
@@ -137,7 +145,7 @@ class ActivityRepository(context: Context) {
         store.delete()
     }
 
-    suspend fun purgeOlderThan(months: Int): Int {
+    override suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
         val cutoff = retentionCutoffMillis(months)
         var removed = 0
@@ -158,19 +166,24 @@ class DataLifecycleManager(
     private val chats: ChatRepository,
     private val activity: ActivityRepository,
     private val settings: PrivacySettingsRepository,
-    private val attachments: com.lucent.assistant.core.crypto.EncryptedAttachmentStore
+    private val attachments: com.lucent.assistant.core.crypto.EncryptedAttachmentStore,
+    /** Clears the in-memory consent ledger after the settings file is wiped. */
+    private val resetConsent: () -> Unit
 ) {
     suspend fun applyRetentionPolicy(): Int {
         val current = settings.awaitLoaded()
-        val removedChats = chats.purgeOlderThan(current.autoDeleteMonths)
-        val removedActivity = activity.purgeOlderThan(current.autoDeleteMonths)
-        return removedChats + removedActivity
+        return applyRetention(chats, activity, current.autoDeleteMonths)
     }
 
     suspend fun deleteAllData() {
+        // "All local data" includes the consent ledger and relay configuration,
+        // not just conversation content. Wiping settings returns the app to
+        // first-run onboarding on the next frame.
         chats.deleteAll()
         activity.clear()
         attachments.deleteAll()
+        settings.wipe()
+        resetConsent()
     }
 
     suspend fun deleteChats() {
@@ -181,4 +194,19 @@ class DataLifecycleManager(
     suspend fun deleteActivity() {
         activity.clear()
     }
+}
+
+/**
+ * Retention can run before any UI exists (app startup and the daily worker).
+ * Always hydrate both archives before purging: rewriting an unloaded
+ * repository would persist an empty archive and destroy history.
+ */
+internal suspend fun applyRetention(
+    chats: RetentionStore,
+    activity: RetentionStore,
+    months: Int
+): Int {
+    chats.load()
+    activity.load()
+    return chats.purgeOlderThan(months) + activity.purgeOlderThan(months)
 }

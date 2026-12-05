@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
+import android.util.Log
 import androidx.core.util.AtomicFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -103,7 +104,7 @@ internal object KeystoreCipher {
 /** Encrypted JSON file with atomic replace and serialized reads/writes. */
 class EncryptedJsonStore<T>(
     private val context: Context,
-    fileName: String,
+    private val fileName: String,
     private val serializer: KSerializer<T>,
     alias: String = "lucent.${fileName.replace('.', '_')}"
 ) {
@@ -122,6 +123,10 @@ class EncryptedJsonStore<T>(
                 val envelope = AtomicFile(file).readFully()
                 val plaintext = KeystoreCipher.decrypt(alias, envelope)
                 json.decodeFromString(serializer, plaintext.toString(Charsets.UTF_8))
+            }.onFailure { error ->
+                // Never log plaintext; the exception type is enough to diagnose
+                // a key/envelope mismatch without leaking user content.
+                Log.w("LucentStore", "Could not read $fileName (${error.javaClass.simpleName})")
             }.getOrNull()
         }
     }

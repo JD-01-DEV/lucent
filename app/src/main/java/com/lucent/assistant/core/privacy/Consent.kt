@@ -77,6 +77,10 @@ class ConsentLedger {
         _grants.value = _grants.value + restored
     }
 
+    fun clear() {
+        _grants.value = emptyMap()
+    }
+
     fun alwaysGranted(): Set<String> =
         _grants.value.filterValues { it == GrantScope.ALWAYS }.keys.map { it.key }.toSet()
 }
@@ -111,6 +115,11 @@ class ConsentManager(
     suspend fun endSession() {
         ledger.endSession()
         persistAlways()
+    }
+
+    /** Clears in-memory grants after the settings file has been wiped. */
+    fun reset() {
+        ledger.clear()
     }
 
     fun canUse(capability: Capability): Boolean {
