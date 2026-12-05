@@ -53,3 +53,31 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Initialized git on `main` and created the initial alpha commit.
 - The Node relay was still not executed: Node/npm are unavailable in this
   environment. Device/emulator behavior remains unverified.
+
+## 2026-12-05 — Relay runtime, physical-device test, retention crash fix
+
+- Installed Node 26.14.0 and npm 11.21.3 in the external toolchain; installed the
+  relay's `ws` dependency and tracked `relay/package-lock.json`.
+- Executed the relay in mock mode: `npm run check` passed; `/health` returned
+  200; `/v1/chat` returned 200 for a valid request and 400 for an invalid one;
+  `/v1/live` WebSocket start/stop passed. A unique prompt marker did not appear
+  in logs.
+- Installed Android Emulator 37.3.10 and the API 35 AOSP ATD `x86_64` image.
+  Without `/dev/kvm` the TCG emulator ANRs and segfaults during app launch, so it
+  is not usable on this host.
+- Connected a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi;
+  installed and cold-launched the debug APK successfully.
+- Found and fixed a device startup crash: `ChatRepository.purgeOlderThan` and
+  `ActivityRepository.purgeOlderThan` used
+  `Instant.minus(months, ChronoUnit.MONTHS)`, which Android rejects with
+  `UnsupportedTemporalTypeException`. Added the UTC `retentionCutoffMillis`
+  helper and 3 regression tests, including month-end clamping.
+- Rebuilt and reinstalled; `assembleDebug` and `testDebugUnitTest` passed with 20
+  tests. On-device smoke test passed for onboarding, a local-only chat reply,
+  Privacy Hub and Settings, with no crash-buffer entries.
+- Verified `relay/package-lock.json` is the only new relay file; `node_modules`
+  remains ignored.
+- Removed 2.8 GB of regenerable/duplicate data (scratch cache, pip cache, a
+  duplicate installer) to restore build headroom; disk free ~3.1 GB.
+- Not verified: consent scopes, deletion cascade, third-party screen capture,
+  Live audio, app-to-relay cloud requests, relay auth/TLS.

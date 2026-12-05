@@ -11,7 +11,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import java.time.Instant
-import java.time.temporal.ChronoUnit
+import java.time.ZoneOffset
+
+/**
+ * Calendar-month cutoff in UTC. [Instant] itself only supports fixed-duration
+ * units, so months must be applied through a zoned date-time.
+ */
+internal fun retentionCutoffMillis(months: Int, now: Instant = Instant.now()): Long {
+    require(months > 0) { "months must be positive" }
+    return now.atZone(ZoneOffset.UTC)
+        .minusMonths(months.toLong())
+        .toInstant()
+        .toEpochMilli()
+}
 
 class PrivacySettingsRepository(context: Context) {
     private val store = EncryptedJsonStore(
@@ -78,7 +90,7 @@ class ChatRepository(context: Context) {
 
     suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
-        val cutoff = Instant.now().minus(months.toLong(), ChronoUnit.MONTHS).toEpochMilli()
+        val cutoff = retentionCutoffMillis(months)
         var removed = 0
         mutate { archive ->
             val kept = archive.threads.filter { it.updatedAt >= cutoff }
@@ -127,7 +139,7 @@ class ActivityRepository(context: Context) {
 
     suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
-        val cutoff = Instant.now().minus(months.toLong(), ChronoUnit.MONTHS).toEpochMilli()
+        val cutoff = retentionCutoffMillis(months)
         var removed = 0
         mutate { current ->
             val kept = current.entries.filter { it.createdAt >= cutoff }

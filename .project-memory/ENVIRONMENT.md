@@ -1,16 +1,17 @@
 # Environment
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 ## Workspace
 
 - Root: `$PROJECT_ROOT` (the checked-out repository; local absolute paths are
   deliberately not recorded here).
 - Repository: git initialized 2026-12-04 on branch `main`; the initial alpha
-  commit contains the source, docs and memory. Local absolute paths are
-  deliberately not recorded.
+  commit contains the source, docs and memory. A portability fix and runtime
+  verification follow in later commits.
 - OS: Linux, x86_64.
-- Disk: ~25 GB root filesystem, roughly 4–5 GB free after SDK install.
+- Disk: ~25 GB root filesystem, roughly 3.1 GB free after SDK/emulator installs
+  and cleanup (87% used).
 - RAM: ~3.8 GB. Keep Gradle at `-Xmx1536m` and avoid parallel heavy builds.
 - Network: available (HTTPS downloads worked).
 
@@ -18,13 +19,13 @@ Last updated: 2026-12-04
 
 - Python 3.14 (`python3`).
 - `wget`, `unzip`, `apt-get` (no sudo).
-- **Not present:** JDK, Android SDK, Gradle wrapper distribution cache, Node.js,
-  npm, or system git. Git was provisioned as a portable binary outside the repo.
-- The relay was **not executed** because Node/npm were unavailable.
+- **Not present on the default PATH:** JDK, Android SDK, Gradle wrapper
+  distribution cache, Node.js, npm, or system git. These were provisioned
+  outside the repository where noted below.
 
 ## Toolchain used for verification
 
-A temporary toolchain was installed outside the repository at
+A temporary toolchain is installed outside the repository at
 `$HOME/.local/share/lucent-toolchain/`:
 
 ```text
@@ -32,10 +33,13 @@ $HOME/.local/share/lucent-toolchain/
 ├── jdk/                 Temurin JDK 17
 ├── gradle-8.10.2/       Gradle distribution used to generate the wrapper
 ├── git/                 portable git (not on the default PATH)
+├── node/                Node 26.14.0 and npm 11.21.3
 └── sdk/                 Android SDK
     ├── cmdline-tools/latest/
     ├── platform-tools/
     ├── platforms/android-35/
+    ├── emulator/        Android Emulator 37.3.10
+    ├── system-images/android-35/aosp_atd/x86_64/
     └── build-tools/35.0.0/ and 34.0.0/
 ```
 
@@ -45,6 +49,8 @@ Environment used:
 export JAVA_HOME="$HOME/.local/share/lucent-toolchain/jdk"
 export ANDROID_HOME="$HOME/.local/share/lucent-toolchain/sdk"
 export PATH="$JAVA_HOME/bin:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+# Node/npm:
+export PATH="$HOME/.local/share/lucent-toolchain/node/bin:$PATH"
 # Portable git only when needed:
 export PATH="$HOME/.local/share/lucent-toolchain/git/usr/bin:$PATH"
 export GIT_EXEC_PATH="$HOME/.local/share/lucent-toolchain/git/usr/lib/git-core"
@@ -70,7 +76,9 @@ APK output: `app/build/outputs/apk/debug/app-debug.apk` (about 58 MB in debug).
 
 ## Relay
 
-Node 20+ is required. It was not available here, so the relay is unexecuted.
+Node 20+ is required; Node 26.14.0 / npm 11.21.3 are installed here. The `ws`
+dependency is installed under `relay/node_modules` (ignored by git), and
+`relay/package-lock.json` is tracked.
 
 ```bash
 cd relay
@@ -83,16 +91,49 @@ npm run start:env
 Health: `http://localhost:8787/health`. Android emulator host: `10.0.2.2`.
 Cleartext HTTP is accepted only in debug builds for loopback/emulator hosts.
 
+Runtime checks performed on 2026-12-05 (mock mode, no upstream key):
+
+- `npm run check` — **passed**.
+- `GET /health` — **200**, mode `mock`.
+- `POST /v1/chat` — **200** mock reply; invalid request — **400**.
+- `/v1/live` WebSocket handshake, start and stop — **passed**.
+- A unique prompt marker was absent from relay logs; request bodies are not
+  logged.
+
+## Device testing
+
+A physical Android 16 (SDK 36), `arm64-v8a`, 720×1570 @ 320 dpi device was
+connected over ADB Wi-Fi and used for the 2026-12-05 smoke test. The debug APK
+installs, launches and stays running.
+
+Commands used:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb shell am start -W -n com.lucent.assistant.debug/com.lucent.assistant.MainActivity
+```
+
+The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
+but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
+emulation Android system services ANR and the emulator segfaults during app
+launch. The emulator is therefore **not usable** here; use the physical device or
+a host with nested virtualization. A custom 2 GB `userdata-test.img` and AVD
+`lucent_api35` remain in the user's Android config directory but are not needed
+for normal development.
+
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-04 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 17 tests: 8 router, 4 local-engine,
-  5 relay-URL-policy.
-- `lintDebug`: **passed**, 0 errors (remaining warnings are dependency updates,
-  a Compose modifier-order style warning, and a frequently-changing-state
-  performance warning).
-- Device/emulator UI and permission flows: **not verified** (no device).
-- Relay runtime: **not verified** (Node absent).
+- `assembleDebug`: **passed** on 2026-12-05 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 20 tests: 8 router, 4 local-engine,
+  5 relay-URL-policy, 3 retention-cutoff.
+- `lintDebug`: **passed** on 2026-12-05 with 0 errors and 27 warnings (dependency
+  updates, Compose style, and a frequently-changing-state performance warning).
+  Re-run after UI changes.
+- Device UI: **verified** on 2026-12-05 — onboarding, local chat reply, Privacy
+  Hub and Settings navigation; no crash. Consent scopes, deletion, screen
+  capture from a third-party app and Live audio were not exercised.
+- Relay runtime: **verified** on 2026-12-05 as listed above, independently of
+  the Android client. The app-to-relay cloud path was not exercised end-to-end.
 
 ## Constraints and gotchas
 
@@ -103,3 +144,7 @@ Cleartext HTTP is accepted only in debug builds for loopback/emulator hosts.
 - Android SDK licenses were accepted only for the temporary SDK.
 - If the wrapper distribution has not been cached, the first `./gradlew` run
   downloads Gradle 8.10.2.
+- `Instant.minus(..., ChronoUnit.MONTHS)` throws `UnsupportedTemporalTypeException`
+  on Android. Retention must use the tested `retentionCutoffMillis` helper.
+- The emulator's default userdata creation needs ~7.2 GB free; do not retry it on
+  this host without KVM and more disk. Prefer the physical device.

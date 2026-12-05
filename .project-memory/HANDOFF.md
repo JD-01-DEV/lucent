@@ -9,8 +9,8 @@
    `python3 scripts/check_project_memory.py`.
 4. Inspect `LucentApp.kt` (`AppContainer`), `AssistantOrchestrator.kt` and
    `InferenceRouter.kt` before touching routing or cloud behavior.
-5. Check `git status`; the repository is initialized on `main` with an initial
-   commit. Keep privacy-sensitive changes reviewable.
+5. Check `git status`; the repository is initialized on `main` with commits for
+   the alpha and runtime verification. Keep privacy-sensitive changes reviewable.
 
 ## Where things live
 
@@ -30,14 +30,21 @@
 
 ## Current risks / must-know
 
-- **Build verified on 2026-12-04:** `assembleDebug`, 17 unit tests and
-  `lintDebug` passed with the checked-in wrapper. Re-run after changes; device
-  behavior is still unverified.
+- **Build and limited device test verified on 2026-12-05:** `assembleDebug`,
+  20 unit tests and `lintDebug` passed with the checked-in wrapper. A physical
+  Android 16 device installed and ran the app through onboarding, local chat,
+  Privacy Hub and Settings. Re-run after changes; do not generalize the smoke
+  test into full feature verification.
+- **Retention uses calendar months:** `Instant.minus(..., ChronoUnit.MONTHS)`
+  crashes on Android with `UnsupportedTemporalTypeException`. Keep using
+  `retentionCutoffMillis` and `RetentionCutoffTest`.
 - **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
   foreground; the service excludes its own package, so the target app is not read.
   Fix the trigger, not the redaction/bounds.
 - **Live is mock-only:** audio is discarded by the relay. Do not describe it as a
-  working Gemini Live conversation.
+  working Gemini Live conversation. No device audio test has been run.
+- **Cloud path:** the relay runs in mock mode, but the Android client has not
+  completed an end-to-end request. Do not claim cloud chat is device-verified.
 - **Nano is unavailable:** do not flip `isAvailable()` without a pinned, tested
   SDK and a device-support check.
 - **Image data has no cloud path:** do not add vision upload without a privacy
@@ -52,12 +59,12 @@
 1. Add a screen-context trigger that captures only on explicit user action while
    another app is foreground (e.g., notification action or accessibility
    shortcut), with tests.
-2. Run the relay with Node 20+ and verify the HTTP/WebSocket limits, errors and
-   no-body-logging behavior.
-3. Add instrumented tests for consent/encryption/retention.
+2. Add instrumented tests for consent/encryption/retention/deletion and verify
+   once/session/always plus Settings revocation on the physical device.
+3. Exercise cloud chat end-to-end from the device against the relay, then verify
+   Live audio on Android 13+/16 including notification denial and STOP.
 4. Add relay auth and a deployment example.
-5. Verify Live on Android 13/14/15, including notification denial and STOP.
-6. Keep privacy invariants intact when changing routing or storage.
+5. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette
 

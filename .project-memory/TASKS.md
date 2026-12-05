@@ -16,21 +16,26 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Make screen context invocation usable while a third-party app is foreground
       (accessibility shortcut, notification action, or reviewed overlay) without
       background capture.
-- [ ] Verify consent once/session/always flows on an emulator/device, including
+- [ ] Verify consent once/session/always flows on the physical device, including
       revoke-in-Android-Settings fail-closed behavior.
 - [ ] Verify deletion removes chat files, activity and attachment ciphertext, and
-      that the UI clears immediately.
-- [ ] Test Live foreground service on Android 13/14/15, including notification
-      permission denial and STOP.
-- [ ] Run the Node relay (20+) and verify health, mock chat, live framing, size
-      limits and absence of request-body logging.
+      that the UI clears immediately on the physical device.
+- [ ] Test Live foreground service on Android 13+/16, including notification
+      permission denial, audio framing and STOP.
+- [x] (2026-12-05) Run the Node relay (26.14.0) and verify health, mock chat,
+      invalid-request 400, live framing and absence of prompt-body logging.
+      Size-limit behavior is covered by code review, not an explicit test.
+- [x] (2026-12-05) Install and launch the debug APK on a physical Android 16
+      device; complete onboarding and verify a local chat reply, Privacy Hub and
+      Settings navigation with no crash.
+- [x] (2026-12-05) Fix the startup crash in retention
+      (`Instant.minus(..., MONTHS)`) with a UTC calendar-month helper and 3
+      regression tests; 20 unit tests pass.
 
 ## P1 — alpha hardening
 
 - [ ] Add instrumented tests for consent ledger, encryption round-trip, retention,
-      and ViewModel cloud-consent flows.
-- [ ] Add a `ScreenContext` trigger flow and tests for password redaction, node
-      cap, byte cap, and own-package exclusion.
+      deletion, and ViewModel cloud-consent flows on the physical device.
 - [ ] Add relay authentication (signed install token or attestation), rate
       limiting, HSTS/TLS deployment example, and health/readiness monitoring.
 - [ ] Add an explicit cloud disclosure screen before the first optional request,
@@ -43,6 +48,8 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Handle configuration changes for the Live UI and active session state.
 - [x] (2026-12-04) Add notification permission handling to the Live start flow
       (request at first use, continue with OS-only FGS indicator if denied).
+- [x] (2026-12-05) Exercise cloud relay mock mode and document that the Android
+      client-to-relay path is still unexercised.
 
 ## P1 — product gaps
 
