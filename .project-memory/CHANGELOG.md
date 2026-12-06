@@ -115,3 +115,11 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   repository with description, topics and a dedicated SSH push key.
 - Updated the README alpha status to the latest verified build and device pass.
 - No application source, privacy behavior or test result changed in this entry.
+
+## 2026-12-06 — Apache-2.0 license and AI authorship
+
+- Added the Apache License 2.0 and a NOTICE with copyright and AI-authorship
+  attribution.
+- Added a prominent README disclosure that Lucent is developed by an AI coding
+  agent (OpenCode) under human direction.
+- No application source, privacy behavior or test result changed in this entry.

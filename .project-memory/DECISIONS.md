@@ -191,3 +191,17 @@ date, status, context, decision and consequences.
 - Why: a control with that label must not leave configuration or consent behind.
 - Consequence: full wipe is a first-run reset, not merely a history clear; the
   confirmation dialog states this explicitly.
+
+## D-019 — Apache-2.0 license and explicit AI authorship
+
+- Date: 2026-12-06
+- Status: accepted
+- Context: the project is intended to be completely open source and is developed
+  by an AI coding agent under human direction.
+- Decision: license Lucent under Apache-2.0, include the license and NOTICE files,
+  and state the AI authorship prominently in the README and repository metadata.
+- Why: Apache-2.0 is a permissive OSI-approved license with an explicit patent
+  grant, and the disclosure avoids ambiguity about how the code was produced.
+- Consequence: redistributions must retain the license and NOTICE text; human
+  maintainers remain accountable for releases, security reviews and privacy
+  decisions.

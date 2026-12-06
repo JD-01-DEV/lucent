@@ -4,6 +4,10 @@ A privacy-first Android assistant built in Kotlin and Jetpack Compose. Lucent
 keeps sensitive work on-device, exposes every data path, and makes cloud use an
 explicit, revocable exception.
 
+> **Developed by AI:** Lucent is built by an AI coding agent (OpenCode) under
+> human direction and review. Human maintainers remain responsible for releases,
+> security reviews and privacy decisions.
+
 > **Alpha status:** the debug APK builds, 22 JVM tests pass, and a broad feature
 > pass has run on a physical Android 16 device as of 2026-12-05. Feature parity
 > with Gemini is not claimed. Real model output, Live upstream, Gemini Nano,
@@ -81,4 +85,8 @@ both before exposing it.
 
 ## License
 
-`[Add license before distribution.]`
+Lucent is completely open source under the
+[Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for copyright and authorship
+attribution.
+
+Copyright 2026 JD-01-DEV and Lucent contributors.

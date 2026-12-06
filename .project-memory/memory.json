@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-05",
+  "updatedAt": "2026-12-06",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -8,6 +8,8 @@
     "stage": "alpha",
     "language": "Kotlin",
     "ui": "Jetpack Compose Material 3",
+    "license": "Apache-2.0",
+    "developedBy": "AI coding agent (OpenCode) under human direction",
     "minSdk": 29,
     "targetSdk": 35
   },
@@ -45,7 +47,8 @@
     "retention load-before-purge ordering with 2 regression tests",
     "routing, local-engine, relay-URL and 5 retention unit tests (22 passing)",
     "Gradle 8.10.2 wrapper",
-    "git repository and commits",
+    "git repository and commits, public origin on GitHub",
+    "Apache-2.0 license, NOTICE and explicit AI-authorship disclosure",
     "technical spec, privacy outline, project memory"
   ],
   "scaffoldedOrMissing": [
