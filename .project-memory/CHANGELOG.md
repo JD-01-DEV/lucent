@@ -108,3 +108,10 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   notification-permission denial, camera capture/return, third-party screen
   capture, password redaction on a real third-party screen, relay auth/TLS,
   Nano/vision/OAuth/AISeal, release signing and instrumented tests.
+
+## 2026-12-06 — Public repository published
+
+- Published the full history to `https://github.com/JD-01-DEV/lucent` as a public
+  repository with description, topics and a dedicated SSH push key.
+- Updated the README alpha status to the latest verified build and device pass.
+- No application source, privacy behavior or test result changed in this entry.

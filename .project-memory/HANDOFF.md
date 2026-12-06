@@ -10,7 +10,8 @@
 4. Inspect `LucentApp.kt` (`AppContainer`), `AssistantOrchestrator.kt` and
    `InferenceRouter.kt` before touching routing or cloud behavior.
 5. Check `git status`; the repository is initialized on `main` with commits for
-   the alpha and runtime verification. Keep privacy-sensitive changes reviewable.
+   the alpha and runtime verification, and the public origin is
+   `https://github.com/JD-01-DEV/lucent`. Keep privacy-sensitive changes reviewable.
 
 ## Where things live
 

@@ -4,18 +4,21 @@ A privacy-first Android assistant built in Kotlin and Jetpack Compose. Lucent
 keeps sensitive work on-device, exposes every data path, and makes cloud use an
 explicit, revocable exception.
 
-> **Alpha status:** the debug APK builds and the JVM unit tests pass as of
-> 2026-12-04. Feature parity with Gemini is not claimed. Live upstream, Gemini
-> Nano, cloud vision, AISeal and app integrations are scaffolded or documented
-> only. See `.project-memory/PROJECT_STATE.md` before relying on anything.
+> **Alpha status:** the debug APK builds, 22 JVM tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-05. Feature parity
+> with Gemini is not claimed. Real model output, Live upstream, Gemini Nano,
+> cloud vision, AISeal and app integrations are scaffolded or documented only.
+> See `.project-memory/PROJECT_STATE.md` before relying on anything.
 
 ## What works
 
 - Encrypted text chat with rich local replies (summary, quiz, screen cards).
 - On-device extractive summarizer and quiz generator (no network).
 - Cloud answers through a self-hosted relay, off by default, with per-request
-  consent for sensitive categories.
+  consent for sensitive categories. The reference relay is mock-only until a
+  server-side API key is configured.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
+  Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).
 - Live voice transport to a relay mock, with a foreground microphone indicator.
 - Privacy Hub: per-use scopes, permission revocation, activity receipts, retention

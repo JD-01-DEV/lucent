@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## Workspace
 
@@ -9,6 +9,8 @@ Last updated: 2026-12-05
 - Repository: git initialized 2026-12-04 on branch `main`; the initial alpha
   commit contains the source, docs and memory. A portability fix and runtime
   verification follow in later commits.
+- Public origin: `https://github.com/JD-01-DEV/lucent` (SSH push key configured
+  on the build host). Push with `git push origin main`.
 - OS: Linux, x86_64.
 - Disk: ~25 GB root filesystem, roughly 3.1 GB free after SDK/emulator installs
   and cleanup (87% used).
