@@ -17,6 +17,8 @@
 - Cloud processing is off until you turn it on.
 - Sensitive requests ask for fresh permission before leaving the device.
 - Screen content, images and attachments are not sent to cloud in this version.
+- You can use a self-hosted relay or optionally store a provider API key encrypted
+  on this device.
 - We do not sell data, show ads, use an advertising ID, or train models on your
   content.
 - You can delete chats, activity metadata and attachments at any time.
@@ -33,15 +35,18 @@
   does not record or store it.
 - Live audio, streamed only during a session and not saved by Lucent.
 - Activity metadata (event type, route, coarse category, time), if history is on.
-- App settings, consent scopes and relay URL.
+- App settings, consent scopes, relay URL and, if you opt in, an encrypted
+  direct-provider API key.
 
-### 3.2 Sent to your relay (only with consent)
+### 3.2 Sent to your relay or chosen provider (only with consent)
 
 - The current prompt and selected cloud-safe conversation history.
 - Coarse data categories (for example `HEALTH`), used for policy enforcement.
 - Client version.
 - Network metadata inherent to any request (IP address, TLS termination logs at
-  the relay or its provider).
+  the relay or provider).
+- In direct mode, the API key itself is sent as an authentication header to the
+  selected provider only. It is not sent to the relay or any other destination.
 
 ### 3.3 Not collected
 
@@ -87,8 +92,11 @@ local requirements.]`
 
 ## 7. Sharing and subprocessors
 
-- Cloud requests go to the self-hosted relay you configure. The relay operator may
-  forward the request to `[Gemini API / other model provider]`.
+- By default, cloud requests go to the self-hosted relay you configure. The relay
+  operator may forward the request to `[Gemini API / other model provider]`.
+- If you opt into a direct provider, requests go straight to that provider
+  (OpenRouter, Google Gemini, OpenAI, or a custom compatible endpoint) and the
+  relay is bypassed.
 - Categories of recipients: hosting provider, model provider, TLS/CDN provider,
   security/abuse providers. `[List names, locations, safeguards.]`
 - We do not sell or share personal information for cross-context behavioral
@@ -101,7 +109,9 @@ local requirements.]`
 - AES-256-GCM at rest with Android Keystore keys.
 - Backups and device transfer disabled.
 - `FLAG_SECURE` for screenshots and recents.
-- No secrets in the app; model keys live on the relay.
+- No keys are bundled in the APK. Relay model keys live on the server; optional
+  direct-provider keys are encrypted with Android Keystore, never logged, and
+  cleared when the provider is changed or the key is removed.
 - Relay: no body logging, body-size limits, request timeouts, generic errors.
 - Residual risks: compromised device, malicious accessibility abuse, relay
   operator logs, upstream model-provider retention, and network metadata.

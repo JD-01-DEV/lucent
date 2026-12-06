@@ -1,46 +1,54 @@
 # Project State
 
-Last updated: 2026-12-05
+Last updated: 2026-12-06
 
 ## One-line status
 
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
-cloud relay path, and a mock Live voice transport. The debug app builds, 22 JVM
-tests pass, lint is clean, and a broad feature pass has run on a physical Android
-16 device, including app-to-relay cloud requests in mock mode, consent scopes,
-encrypted persistence, deletion and Live start/stop. Real Gemini Live, Gemini
-Nano, cloud vision, AISeal, app integrations, screen actions and a third-party
-screen-context trigger are not implemented.
+cloud path (self-hosted relay or optional direct provider), and a mock Live voice
+transport. The debug app builds, 39 JVM tests pass, lint is clean, and a broad
+feature pass has run on a physical Android 16 device, including real Gemini
+output through an encrypted direct API key, consent scopes, encrypted
+persistence, deletion and Live start/stop. The relay remains mock-only until a
+server key is configured. Real Gemini Live, Gemini Nano, cloud vision, AISeal,
+app integrations, screen actions and a third-party screen-context trigger are not
+implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-05 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-06 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 22 tests:
-  8 router, 4 local-engine, 5 relay-URL-policy, 3 retention-cutoff,
-  2 retention-load-order.
-- `./gradlew lintDebug` — **passed** on 2026-12-05 with 0 errors and 27 warnings
+- `./gradlew testDebugUnitTest` — **passed**, 39 tests:
+  8 router, 15 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
+  3 retention-cutoff, 2 retention-load-order.
+- `./gradlew lintDebug` — **passed** on 2026-12-06 with 0 errors and 27 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Device UI — verified** on 2026-12-05 on a physical Android 16 (SDK 36),
-  arm64-v8a device over ADB Wi-Fi. Onboarding, local chat, local summary/quiz,
-  cloud disclosure, general and sensitive cloud consent, settings relay
-  validation/clear, encrypted photo attachment, history persistence, activity,
+- **Device UI — verified** on 2026-12-05 and 2026-12-06 on a physical Android 16
+  (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding, local chat, local
+  summary/quiz, cloud disclosure, general and sensitive cloud consent, relay
+  validation/clear, direct-provider selection and key entry, real Gemini output,
+  encrypted photo attachment, history persistence, activity,
   chats/activity/all-data deletion, Live start/stop with a microphone foreground
-  notification, and the screen-context own-package exclusion were exercised with
-  no crash-buffer entries after the fixes below.
+  notification, and screen-context own-package exclusion were exercised with no
+  crash-buffer entries after the fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
-  content did not appear in logs. **App-to-relay requests now verified** in mock
-  mode through the debug loopback relay; no real model was called.
-- **Not verified:** real cloud model output (no server key), Live audio quality
-  or upstream Gemini Live, notification-permission denial, camera capture/return,
-  screen capture while a third-party app is foreground, password-redaction on a
-  real third-party screen, relay auth/TLS/rate limiting, real Nano/vision/OAuth/
-  AISeal, and release signing.
+  content did not appear in logs. **App-to-relay requests verified** in mock mode
+  through the debug loopback relay; no real relay upstream was called.
+- **Direct provider — verified** on 2026-12-06 with a real Google Gemini API key:
+  encrypted key save, cloud opt-in, real replies, route badge, per-request
+  sensitive consent (approve and decline), model change, and a local-only image
+  attachment. No plaintext key appeared in app-private files or logcat.
+- **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
+  real relay upstream, Live audio quality or upstream Gemini Live,
+  notification-permission denial, camera capture/return, screen capture while a
+  third-party app is foreground, password-redaction on a real third-party screen,
+  relay auth/TLS/rate limiting, real Nano/vision/OAuth/AISeal, and release
+  signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -59,6 +67,11 @@ green JVM build.
   onboarding. Dialog copy is now specific to chats, activity or all data.
   Verified on device; the file store is preferentially deleted and then recreated
   on first onboarding finish.
+- **Sensitivity classifier gap:** a medication question was initially treated as
+  general during the direct-provider test. Added common medication-name suffixes
+  and health terms, plus word-boundary handling so “Spain”/“pillow” do not become
+  false health matches. Covered by 6 classifier tests; the device now shows the
+  one-time consent dialog before that category is sent.
 - A failed encrypted-store read now logs only the filename and exception class,
   never plaintext, to make future key/envelope mismatches diagnosable.
 
@@ -70,11 +83,15 @@ green JVM build.
   AtomicFile), chat/settings/activity repositories, encrypted attachments,
   retention worker, `AppContainer`, `LucentApp`, `MainActivity` with `FLAG_SECURE`.
 - Consent ledger/manager with once/session/always scopes and persisted
-  always-grants; relay URL policy (HTTPS, debug loopback exception) now pure
-  `java.net.URI` and covered by tests.
+  always-grants; relay and direct-provider URL policy (HTTPS, debug loopback
+  exception) pure and covered by tests.
 - Sensitivity classifier, pure inference router, extractive on-device engine,
-  Gemini Nano adapter seam (honestly unavailable), relay cloud gateway,
-  orchestrator, safety-gated action proposals.
+  Gemini Nano adapter seam (honestly unavailable), cloud gateway with relay and
+  direct-provider clients, orchestrator, safety-gated action proposals.
+- Direct providers: OpenRouter, Google Gemini, OpenAI, custom OpenAI-compatible
+  and custom Claude-compatible; encrypted key storage, provider-switch clearing,
+  provider-specific auth/request/parse logic, redacted errors and pure target
+  resolution.
 - Accessibility screen provider/service with password redaction and strict
   node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
 - Live foreground service streaming PCM16 to a relay WebSocket, in-memory
@@ -136,6 +153,39 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
   device.
 - No crash-buffer entries appeared during the final pass.
 
+## Direct-provider device test (2026-12-06)
+
+Physical Android 16, same device, final debug build lineage:
+
+- Selected Google Gemini in Settings and saved a real API key. The UI reported
+  “Saved” and showed the saved-key state; the key field is masked by default.
+- Confirmed `privacy-settings.enc` began with the `LCNT` version-1 envelope and
+  that app-private files contained no plaintext key or prompt. A logcat search
+  found no app entry containing the key, prompt, model output or auth header; the
+  only match was `adbd` echoing the test command itself.
+- Enabled cloud assistance through the Privacy Hub disclosure, which named Google
+  Gemini and the HTTPS host and restated that screen content, images and
+  attachments are excluded.
+- A general astronomy question returned a real Gemini reply with a
+  `Cloud • Google Gemini` badge and a direct-provider detail line.
+- An initial health/medication request was declined in the one-time consent
+  dialog: nothing was sent, the reply said so, and the badge read
+  `Cloud • declined by you`.
+- A later health request was approved and sent; Gemini returned a real answer.
+  The same turn initially hit a transient HTTP 503, which the app surfaced
+  without retrying or leaking the key. Switching the model to
+  `gemini-3.5-flash-lite` made subsequent requests reliable; the source default
+  was updated to that model.
+- Sensitive requests continued to ask for fresh one-time approval after a prior
+  approval, and the consent copy named the health category and provider.
+- An encrypted photo-picker attachment produced a local-only explanation, no
+  cloud-consent prompt and no network request; no image bytes were sent.
+- Provider switching was exercised before a key was saved. The code clears a
+  stored key on switch, but clearing a *saved* key by switching providers still
+  needs an explicit device test.
+- The final build (default model and classifier changes) was reinstalled and
+  launched; see the final build verification above.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -147,8 +197,10 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
 - **Screen context:** local snapshot engine works and excludes Lucent, but the
   chat invocation reads the active window (Lucent itself), so a production
   trigger that captures while another app is foreground is still needed.
-- **Cloud:** app-to-relay mock path verified, including sensitive consent; no real
-  model upstream, OAuth, user auth or production hardening.
+- **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
+  consent and encrypted key storage. The relay path is mock-verified only. Direct
+  OpenRouter/OpenAI/Anthropic real-key calls, OAuth, user auth and production
+  relay hardening are not done.
 - **Integrations/actions:** proposal UI and confirmation gate; execution is
   deliberately refused because no connector exists.
 - **AISeal:** documented integration point only.
@@ -169,18 +221,21 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
    password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent scopes, encryption, retention and deletion;
    test Android-permission denial and notification denial.
-3. Complete camera capture/return and Live audio-framing tests; verify Live on
+3. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys, then
+   test clearing a saved key by switching providers and by rotating the key.
+4. Complete camera capture/return and Live audio-framing tests; verify Live on
    Android 13+/16 with notification permission denied.
-4. Exercise a real relay upstream only after the missing server key and privacy
+5. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
-5. Harden the relay with authentication, rate limiting and a TLS deployment
+6. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-6. Pin a Gemini Nano preview SDK only when terms and device support are verified.
+7. Pin a Gemini Nano preview SDK only when terms and device support are verified.
 
 ## Defaults
 
 - Cloud off, history on, auto-delete 3 months, training off, no telemetry.
 - Sensitive cloud requests ask every time; screen/images never use cloud.
-- Relay keys server-side only; release requires HTTPS (debug loopback exception).
+- Relay keys server-side; optional direct keys encrypted on-device and cleared on
+  provider switch. All cloud endpoints require HTTPS (debug loopback exception).
 - “Delete all local data” removes content, consent and relay settings and returns
   to onboarding.

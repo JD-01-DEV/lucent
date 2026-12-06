@@ -123,3 +123,43 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Added a prominent README disclosure that Lucent is developed by an AI coding
   agent (OpenCode) under human direction.
 - No application source, privacy behavior or test result changed in this entry.
+
+## 2026-12-06 — Optional direct cloud providers; real Gemini device test
+
+- Added `CloudProvider` and an encrypted `Secret` API key to privacy settings, with
+  provider specs and HTTPS base-URL policy for OpenRouter, Google Gemini, OpenAI,
+  custom OpenAI-compatible and custom Claude-compatible endpoints. The relay
+  remains the default destination.
+- Rewrote the cloud gateway with relay and direct clients: OpenAI-style
+  `/chat/completions`, Anthropic `/messages`, and Gemini
+  `/models/<model>:generateContent`; per-call timeouts, cancellation, response
+  parsing, provider-specific auth headers, redacted error text and a
+  cloud-enabled guard.
+- Replaced the relay-only Settings card with a provider/key/model/base-URL editor.
+  Keys are masked, stored only in the encrypted settings envelope and cleared when
+  the provider changes. Cloud stays off until enabled in Privacy Hub; sensitive
+  requests still require a fresh approval.
+- Updated routing, route badges, consent disclosures, Privacy Hub/onboarding copy
+  and technical docs for direct providers. Screen content, images and attachments
+  remain local-only.
+- Updated the Gemini default to `gemini-3.5-flash-lite` after confirming
+  `gemini-2.5-flash` is deprecated and `gemini-4-hydrogen` was intermittently
+  returning HTTP 503. Gemini 3/4 requests use `thinkingLevel` with a 4,096-token
+  output cap. Relay defaults and examples now use the same current model.
+- Tightened the sensitivity classifier for medication names and health terms, with
+  word-boundary handling to avoid “Spain”/“pillow” false positives; 6 classifier
+  tests now cover it.
+- Added 15 provider tests (target resolution, URL policy, request building,
+  response parsing, key redaction including truncation boundaries, cloud-off
+  refusal). `assembleDebug`, `testDebugUnitTest` (39 tests) and `lintDebug`
+  (0 errors, 27 warnings) pass.
+- Verified on the physical Android 16 device with a real Gemini key: encrypted
+  key save, cloud opt-in, real replies, `Cloud • Google Gemini` badge, one-time
+  health consent approve/decline, transient 503 surfaced without a key leak,
+  model switch to 3.5 Flash-Lite, and a photo attachment staying local with no
+  consent prompt or network request. App-private files and app logs contained no
+  plaintext key, prompt or model output.
+- Not verified: direct OpenRouter/OpenAI/Anthropic calls with real keys, clearing a
+  saved key by switching providers, real relay upstream, Live upstream/audio,
+  camera return, third-party screen capture, notification denial and instrumented
+  tests.

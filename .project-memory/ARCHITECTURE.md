@@ -19,7 +19,9 @@ AssistantOrchestrator ── InferenceRouter (pure policy)
   ├── ExtractiveOnDeviceEngine (local summaries/quizzes)
   ├── GeminiNanoEngine (seam, unavailable)
   ├── ScreenContextProvider ← ScreenContextService (Accessibility)
-  └── RelayCloudGateway → self-hosted relay → optional Gemini API
+  └── CloudGateway
+      ├── self-hosted relay → optional Gemini API
+      └── optional direct provider (OpenAI-compatible / Anthropic / Gemini)
         │
         ▼
 Encrypted stores (settings, chats, activity, attachments)
@@ -35,6 +37,9 @@ Encrypted stores (settings, chats, activity, attachments)
   availability and network state; it returns Local / Cloud / CloudConsentRequired
   / Blocked. It never performs I/O.
 - **ConsentManager** intersects the app ledger with Android runtime permissions.
+- **CloudGateway** is the only network client. It chooses the relay or a direct
+  provider from `PrivacySettings`, builds provider-specific requests, parses
+  responses, redacts errors and refuses to run when cloud is off.
 - **Repositories/stores** encrypt at rest and expose StateFlows.
 - **Services** own OS integration: Accessibility snapshots and Live foreground
   audio. They publish only in-memory state.
@@ -44,13 +49,15 @@ Encrypted stores (settings, chats, activity, attachments)
 1. Screen content and attachments never have a cloud path in this build.
 2. Sensitive categories never auto-escalate to cloud. If cloud is disabled or
    unconfigured, they are blocked, not silently downgraded.
-3. Cloud is off by default and requires a valid HTTPS relay (loopback HTTP only in
-   debug builds).
+3. Cloud is off by default and requires a valid HTTPS relay or a configured
+   direct provider (loopback HTTP only in debug builds).
 4. Only `cloudSafe` history is sent; local-only replies and screen data are
    structurally excluded.
 5. Prompts, screen text, captions, model output and attachments are never logged.
 6. Activity records metadata only.
-7. No secret is stored on the device; the relay holds the model key.
+7. Relay keys stay server-side. An optional direct-provider key may be stored on
+   the device only inside the encrypted settings envelope, is sent only to that
+   provider, and is never logged or placed in a URL.
 8. Retention and content deletion apply to encrypted files and attachment
    ciphertext; an all-data wipe also removes encrypted settings and consent.
 
@@ -83,6 +90,18 @@ conversation to Gemini only when `GEMINI_API_KEY` is server-side; otherwise it
 returns a labeled mock. `/v1/live` accepts the handshake and discards audio. No
 request-body logging. TLS/auth/rate limiting are deployment responsibilities and
 are not included.
+
+## Direct providers
+
+`CloudProviders.kt` defines the selectable destinations and their wire protocols:
+OpenRouter and OpenAI-compatible use `/chat/completions`, Anthropic-compatible
+uses `/messages`, and Gemini uses
+`/models/<model>:generateContent`. `CloudGateway` builds each request, adds the
+provider-specific auth header, parses the response, and redacts provider errors.
+`ApiUrlPolicy` requires HTTPS (debug loopback only) and rejects credentials in
+base URLs. The key is a `Secret` inside `PrivacySettings`, so the existing AES-GCM
+settings envelope protects it at rest. Selecting another provider clears the key.
+The relay remains the default destination; direct mode is opt-in.
 
 ## Known architectural gap
 

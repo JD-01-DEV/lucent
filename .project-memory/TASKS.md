@@ -43,6 +43,12 @@ future. Keep this list ordered. Mark done with a date.
 - [x] (2026-12-05) Fix “Delete all local data” to wipe encrypted settings and the
       in-memory consent ledger as well as chats, activity and attachments; the app
       returns to onboarding. Verified on device.
+- [x] (2026-12-06) Add optional direct providers (OpenRouter, Gemini, OpenAI,
+      custom OpenAI-compatible, custom Claude-compatible) with encrypted on-device
+      keys, provider-switch key clearing, URL policy, redacted errors and 14
+      provider tests. Verified real Gemini output and sensitive consent on device.
+- [x] (2026-12-06) Tighten the sensitivity classifier for medication names and
+      common health terms without flagging “Spain”/“pillow”; 6 classifier tests.
 
 ## P1 — alpha hardening
 
@@ -63,6 +69,12 @@ future. Keep this list ordered. Mark done with a date.
       (request at first use, continue with OS-only FGS indicator if denied).
 - [x] (2026-12-05) Exercise app-to-relay cloud requests from the device in mock
       mode, including the general path and sensitive approve/decline consent.
+- [x] (2026-12-06) Exercise a direct Gemini request on device with a real key,
+      including the sensitive one-time consent and an attachment staying local.
+- [ ] Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys; only
+      Gemini and the shared request/parse paths are device-verified so far.
+- [ ] Exercise a real relay upstream only after a server key and privacy review;
+      keep mock-mode claims explicit.
 - [ ] Complete camera capture/return verification (system camera launched; shutter
       review did not return a bitmap during the test).
 

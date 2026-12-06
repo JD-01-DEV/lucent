@@ -139,7 +139,7 @@ fun LiveScreen(
     val startLive: () -> Unit = {
         when {
             !relayReady -> {
-                notice = "Add an HTTPS relay in Settings first. The app never holds a model API key."
+                notice = "Live requires a relay. Direct API providers are used for chat only; add an HTTPS relay in Settings."
             }
             container.consentManager.canUse(Capability.MICROPHONE) -> {
                 beginSession()
@@ -196,7 +196,7 @@ fun LiveScreen(
                     )
                     Spacer(Modifier.height(7.dp))
                     Text(
-                        "Live streams ephemeral PCM audio to your self-hosted relay. Lucent never stores the audio or transcript on disk.",
+                        "Live streams ephemeral PCM audio to your self-hosted relay. Lucent never stores the audio or transcript on disk. Direct API providers in Settings are not used for Live.",
                         style = MaterialTheme.typography.bodySmall,
                         color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
                     )
@@ -345,7 +345,7 @@ private fun SetupCard(onOpenSettings: () -> Unit) {
         subtitle = "Keys stay on the server. The app only knows the HTTPS endpoint."
     ) {
         Text(
-            "Lucent does not ship an API key. Run the relay in /relay with your own server-side secret, expose it over TLS, and paste its HTTPS origin in Settings. Until then, cloud and Live remain disabled.",
+            "Lucent does not ship an API key. Run the relay in /relay with your own server-side secret, expose it over TLS, and paste its HTTPS origin in Settings. Live always uses the relay; direct chat providers are configured separately. Until then, Live remains disabled.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

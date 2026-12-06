@@ -66,12 +66,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.live.LiveSessionBus
 import com.lucent.assistant.core.live.LiveStatus
+import com.lucent.assistant.core.inference.CloudTarget
+import com.lucent.assistant.core.inference.resolveCloudTarget
+import com.lucent.assistant.core.inference.spec
 import com.lucent.assistant.core.model.ActivityEntry
 import com.lucent.assistant.core.model.ActivityEventType
 import com.lucent.assistant.core.model.RetentionOptions
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
-import com.lucent.assistant.core.privacy.RelayUrlPolicy
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.ui.components.BrandMark
@@ -141,7 +143,21 @@ fun PrivacyHubScreen(
 
     val screenEnabled = ScreenAccess.isEnabled(context) || ScreenContextProvider.isAvailable()
     val micLive = liveState.status == LiveStatus.CONNECTED && liveState.microphoneActive
-    val cloudHost = runCatching { Uri.parse(settings.relayBaseUrl).host }.getOrNull()
+    val cloudTarget = resolveCloudTarget(settings)
+    val cloudDestination = when (cloudTarget) {
+        is CloudTarget.Relay -> "Relay: ${cloudTarget.host}"
+        is CloudTarget.Direct -> "${cloudTarget.provider.spec.label}: ${cloudTarget.host}"
+        null -> if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
+            "No relay configured"
+        } else {
+            "${settings.cloudProvider.spec.label}: not ready"
+        }
+    }
+    val cloudKeyDetail = if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
+        "API keys live on the server, never in this app. TLS is required."
+    } else {
+        "Key encrypted on this device, sent only to this provider. TLS is required."
+    }
 
     Column(Modifier.fillMaxSize()) {
         SimpleTopBar(
@@ -375,7 +391,7 @@ fun PrivacyHubScreen(
                 SettingRow(
                     title = "Cloud assistance",
                     description = if (settings.cloudAssistantEnabled) {
-                        "On. General requests may use your relay. Sensitive requests ask again, every time."
+                        "On. General requests may use ${if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) "your relay" else "a direct provider"}. Sensitive requests ask again, every time."
                     } else {
                         "Off. Requests stay local, or are declined if no local model can handle them."
                     },
@@ -398,12 +414,12 @@ fun PrivacyHubScreen(
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (settings.relayBaseUrl.isBlank()) "No relay configured" else "Relay: ${cloudHost ?: "invalid URL"}",
+                            cloudDestination,
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            "API keys live on the server, never in this app. TLS is required.",
+                            cloudKeyDetail,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -412,8 +428,8 @@ fun PrivacyHubScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 DisclosureLine("Transport", "TLS; cleartext only for loopback in debug builds.")
-                DisclosureLine("At rest", "Chat copies are encrypted locally. Relay retention is server-controlled and should be zero-log.")
-                DisclosureLine("Training", "No training use. The relay must forward an explicit no-training policy upstream.")
+                DisclosureLine("At rest", "Chat copies are encrypted locally. Direct keys are encrypted on this device; relay retention is server-controlled and should be zero-log.")
+                DisclosureLine("Training", "Lucent has no training pipeline. Relay retention and the upstream provider's terms apply; a production relay should forward an explicit no-training policy.")
                 DisclosureLine("Escalation", "Sensitive categories require a one-time approval each time; declining sends nothing.")
             }
 
@@ -572,20 +588,20 @@ fun PrivacyHubScreen(
             text = {
                 Column {
                     Text(
-                        "General requests can then leave this device over TLS through your relay. Sensitive requests still require a " +
+                        "General requests can then leave this device over TLS through your relay or a direct provider. Sensitive requests still require a " +
                             "separate per-request approval. Screen content, images and attachments are never sent in this build.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        "Relay: ${cloudHost ?: "not configured"}. Cloud is off by default, cloud output is marked in every reply, and you can turn this off at any time.",
+                        "$cloudDestination. Cloud is off by default, cloud output is marked in every reply, and you can turn this off at any time.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (settings.relayBaseUrl.isBlank()) {
+                    if (cloudTarget == null) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "No relay URL is configured yet, so requests will be declined until you add one in Settings.",
+                            "Cloud is not ready yet, so requests will be declined until you finish the configuration in Settings.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error
                         )

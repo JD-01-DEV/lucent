@@ -2,8 +2,6 @@ package com.lucent.assistant.core.inference
 
 import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.PrivacySettings
-import com.lucent.assistant.core.privacy.RelayUrlPolicy
-import java.net.URI
 
 sealed interface RoutingDecision {
     data class Local(val reason: String, val task: LocalTask? = null) : RoutingDecision
@@ -62,18 +60,15 @@ class InferenceRouter(
             if (onDeviceGenerativeAvailable()) {
                 return RoutingDecision.Local("Sensitive request handled on-device by Gemini Nano.", localTask)
             }
-            val relay = settings.relayBaseUrl
-            val relayReady = relay.isNotBlank() && RelayUrlPolicy.normalizeBase(relay).isSuccess
             if (!settings.cloudAssistantEnabled) {
                 return RoutingDecision.Blocked(
                     "This looks sensitive (${categories.joinToString { it.label }}). Cloud assistance is off and no on-device generative model is available, so nothing was sent."
                 )
             }
-            if (!relayReady) {
-                return RoutingDecision.Blocked(
-                    "This is sensitive, and cloud assistance is enabled but no valid relay is configured. Nothing was sent. Add an HTTPS relay in Settings or turn cloud off."
+            val target = resolveCloudTarget(settings)
+                ?: return RoutingDecision.Blocked(
+                    "This is sensitive, and cloud assistance is enabled but not ready. Nothing was sent. ${cloudTargetProblem(settings)}"
                 )
-            }
             if (!networkOnline()) {
                 return RoutingDecision.Blocked(
                     "This is sensitive and the device is offline. Nothing was sent; sensitive data was not queued."
@@ -81,7 +76,7 @@ class InferenceRouter(
             }
             return RoutingDecision.CloudConsentRequired(
                 categories = categories,
-                disclosure = cloudDisclosure(settings, categories)
+                disclosure = cloudDisclosure(target, categories)
             )
         }
 
@@ -95,22 +90,28 @@ class InferenceRouter(
             )
         }
 
-        if (settings.relayBaseUrl.isBlank() || RelayUrlPolicy.normalizeBase(settings.relayBaseUrl).isFailure) {
-            return RoutingDecision.Blocked(
-                "Cloud assistance is on, but no valid relay URL is configured. Add an HTTPS relay in Settings."
-            )
-        }
+        val target = resolveCloudTarget(settings)
+            ?: return RoutingDecision.Blocked(cloudTargetProblem(settings))
         if (!networkOnline()) {
             return RoutingDecision.Blocked("You are offline. This request was not queued for cloud processing.")
         }
-        return RoutingDecision.Cloud(cloudDisclosure(settings, categories))
+        return RoutingDecision.Cloud(cloudDisclosure(target, categories))
     }
 
-    private fun cloudDisclosure(settings: PrivacySettings, categories: Set<DataCategory>): String {
-        val host = runCatching { URI(settings.relayBaseUrl).host }.getOrNull() ?: "your relay"
+    private fun cloudDisclosure(target: CloudTarget, categories: Set<DataCategory>): String {
         val categoryText = categories.joinToString { it.label }.ifBlank { "no special categories" }
-        return "This request ($categoryText) will be sent over TLS to $host for cloud processing. " +
-            "It is not used for training. Screen content, images and attachments are excluded. " +
-            "You can decline and nothing will be sent."
+        val destination = when (target) {
+            is CloudTarget.Relay -> "your relay at ${target.host}"
+            is CloudTarget.Direct -> "${target.provider.spec.label} at ${target.host}"
+        }
+        val directNote = if (target is CloudTarget.Direct) {
+            " The provider key is stored encrypted on this device and is sent only to this provider."
+        } else {
+            ""
+        }
+        return "This request ($categoryText) will be sent over TLS to $destination for cloud processing." +
+            directNote +
+            " Lucent does not train on your data; server-side retention and the model provider's terms apply. " +
+            "Screen content, images and attachments are excluded. You can decline and nothing will be sent."
     }
 }

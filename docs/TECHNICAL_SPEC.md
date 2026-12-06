@@ -26,7 +26,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Area | Alpha status | Notes |
 |---|---|---|
 | Text chat | Implemented | Local demo/extractive replies; encrypted history. |
-| Cloud answers | Implemented via relay | Requires user opt-in, HTTPS relay and per-request consent for sensitive content. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Real Gemini output is device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented | Android `SpeechRecognizer`; prefers on-device recognizer on API 31+. |
 | Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
@@ -61,12 +61,17 @@ flowchart LR
         GEMINI["Gemini API<br/>(optional)"]
     end
 
+    subgraph Provider["Optional direct provider"]
+        DIRECT["OpenAI-compatible · Anthropic · Gemini<br/>HTTPS API"]
+    end
+
     UI --> VM --> ORCH
     ORCH --> ROUTER
     ORCH --> LOCAL
     ORCH --> NANO
     ORCH --> SCREEN
     ORCH -->|"cloud only after policy + consent"| RELAY
+    ORCH -->|"direct HTTPS after policy + consent"| DIRECT
     RELAY -->|"server-side key"| GEMINI
     UI --> CONSENT
     VM --> STORE
@@ -84,7 +89,7 @@ com.lucent.assistant
 ├── core/
 │   ├── crypto/               Keystore AES-GCM stores, AtomicFile writes
 │   ├── data/                 Repositories, attachments, retention lifecycle
-│   ├── inference/            Router, orchestrator, local engine, Nano seam, relay client
+│   ├── inference/            Router, orchestrator, local engine, Nano seam, cloud gateway
 │   ├── live/                 In-memory Live bus and state
 │   ├── model/                Serializable domain models
 │   ├── privacy/              Consent ledger/manager, relay URL policy
@@ -132,15 +137,15 @@ sequenceDiagram
     participant O as Orchestrator
     participant R as Router
     participant UI as Consent dialog
-    participant G as Relay gateway
+    participant G as Cloud gateway
 
     U->>O: "Summarize my medical results"
-    O->>R: classify -> HEALTH, cloud on, relay valid
+    O->>R: classify -> HEALTH, cloud target valid
     R-->>O: CloudConsentRequired(disclosure)
     O-->>UI: pending consent (nothing sent)
     alt User approves once
         U->>G: Explicit approval
-        G->>G: TLS POST /v1/chat (cloud-safe history only)
+        G->>G: TLS POST to relay or provider (cloud-safe history only)
         G-->>U: Cloud reply, route badge
     else User declines
         UI-->>U: "Nothing was sent"
@@ -234,10 +239,10 @@ also fails closed because `canUse()` checks both.
 | Image/attachment | any | any | **Local only** (no vision) |
 | Sensitive category | available | any | Local |
 | Sensitive category | unavailable | off | Blocked |
-| Sensitive category | unavailable | on + valid relay | One-time consent dialog |
+| Sensitive category | unavailable | on + valid cloud target | One-time consent dialog |
 | General | any | off | Local demo |
-| General | any | on + valid relay | Cloud |
-| Any | any | on, no/invalid relay | Blocked (never silent downgrade) |
+| General | any | on + valid cloud target | Cloud |
+| Any | any | on, no/invalid relay or missing key | Blocked (never silent downgrade) |
 | Offline cloud request | any | on | Blocked, not queued |
 
 ### 5.3 Cloud context filtering
@@ -258,6 +263,9 @@ attachment answers and error messages are excluded.
 - Activity log stores metadata only: event type, label, route, coarse category,
   timestamp. Never prompt text, screen text, captions or model output.
 - `FLAG_SECURE` blocks screenshots and recents thumbnails.
+- Direct-provider API keys are stored inside the encrypted settings envelope; the
+  key is never written to logs, URLs, activity metadata, chat history or the
+  repository. Switching providers clears it.
 
 ## 6. Relay protocol
 
@@ -281,12 +289,13 @@ attachment answers and error messages are excluded.
 Response:
 
 ```json
-{"text": "...", "model": "gemini-2.5-flash", "mock": false}
+{"text": "...", "model": "gemini-3.5-flash-lite", "mock": false}
 ```
 
 Rules: 512 KB body cap, 24 messages max, 8,000 chars per message, no request-body
 logging, `Cache-Control: no-store`, generic errors, 75 s upstream timeout, no
-automatic retry. The API key exists only in the server environment.
+automatic retry. In relay mode the Gemini API key exists only in the server
+environment; the client knows only the HTTPS origin.
 
 ### 6.2 WebSocket
 
@@ -296,6 +305,24 @@ automatic retry. The API key exists only in the server environment.
 - Client sends binary PCM16 frames (~100 ms).
 - Server sends `{"type":"status"|"transcript"|"error", ...}`.
 - Reference relay discards audio and only emits mock status.
+
+### 6.3 Direct provider protocol (optional)
+
+When a direct provider is selected, the app calls the provider over HTTPS and
+bypasses the relay:
+
+- **OpenAI-compatible:** `POST <base>/chat/completions` with
+  `Authorization: Bearer <key>`.
+- **Anthropic:** `POST <base>/messages` with `x-api-key` and
+  `anthropic-version`.
+- **Gemini:** `POST <base>/models/<model>:generateContent` with
+  `x-goog-api-key`.
+
+Base URLs must use HTTPS; only loopback HTTP is allowed in debug builds. Request
+bodies contain the consented prompt plus cloud-safe history, never screen
+content, images or attachments. The API key is stored encrypted on-device and is
+never placed in a URL, logged or echoed in error text. Provider errors are
+redacted before display. Switching providers clears the saved key.
 
 ## 7. Permissions and manifest justifications
 
@@ -391,12 +418,15 @@ A workstation with JDK 17 and Android SDK 35 can run:
 ./gradlew lintDebug
 ```
 
-Unit tests cover routing invariants, sensitivity classification, local summaries,
-quiz generation and relay-URL policy. On 2026-12-04 all three commands passed on
-JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK, 17 JVM unit tests
-passed, and lint reported no errors. Instrumented UI/permission tests and device
-runs are not included. Re-check `PROJECT_STATE.md` before assuming a later change
-still builds.
+Unit tests cover routing invariants, direct-provider target resolution, request
+building/parsing and key redaction, sensitivity classification, local summaries,
+quiz generation, relay-URL policy and retention. On 2026-12-06 all three commands
+passed on JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK, 39 JVM
+unit tests passed, and lint reported 0 errors and 27 warnings. The same build was
+installed on a physical Android 16 device; real Gemini output, per-request
+consent, attachment-local-only behavior and absence of key/prompt leakage were
+verified. Instrumented UI/permission tests are still not included. Re-check
+`PROJECT_STATE.md` before assuming a later change still builds.
 
 ## 11. Acceptance criteria for the alpha
 
@@ -405,7 +435,8 @@ still builds.
   configuration (covered by unit tests).
 - Sensitive categories require a fresh confirmation each time; declining sends
   nothing.
-- Cloud is off by default; no API key exists in the APK or repository.
+- Cloud is off by default; no key is bundled in the APK or committed. Optional
+  direct keys are encrypted at rest and never logged or placed in a URL.
 - History, training and cloud are three separate controls.
 - Retention can be set to 3 months, 36 months, or manual; deletion removes
   encrypted files and attachment ciphertext.

@@ -205,3 +205,25 @@ date, status, context, decision and consequences.
 - Consequence: redistributions must retain the license and NOTICE text; human
   maintainers remain accountable for releases, security reviews and privacy
   decisions.
+
+## D-020 — Optional direct providers with encrypted on-device keys
+
+- Date: 2026-12-06
+- Status: accepted
+- Context: D-004 required a relay and no on-device model key. Device testing and
+  an explicit user request showed the need to test and use cloud models without
+  standing up a relay, including OpenRouter, Gemini, OpenAI and custom compatible
+  endpoints.
+- Decision: keep the self-hosted relay as the default, but allow an opt-in direct
+  mode. Store the provider key only inside the AES-256-GCM encrypted settings
+  envelope; send it only to the selected provider; clear it when the provider
+  changes; never log it, place it in a URL, or write it to chat/activity records.
+  Direct mode remains gated by the cloud opt-in and per-request sensitive consent,
+  and screen content, images and attachments still never take a cloud path.
+- Why: in-app key entry makes cloud models testable without a relay. Encrypting
+  the key and scoping it to one provider preserves the intent of D-004.
+- Consequence: D-004's "no key on device" now applies to relay mode only. Device
+  compromise can expose a direct key, provider terms and retention apply directly,
+  and the app cannot enforce relay-style server-side rate limiting in direct mode.
+  Key rotation/clearing must be tested, and any future export or backup must
+  exclude the key.

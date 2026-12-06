@@ -55,7 +55,7 @@ class AssistantOrchestrator(
     private val router: InferenceRouter,
     private val nano: OnDeviceEngine,
     private val local: OnDeviceEngine,
-    private val cloud: RelayCloudGateway,
+    private val cloud: CloudGateway,
     private val screen: ScreenContextSource
 ) {
 
@@ -248,7 +248,7 @@ class AssistantOrchestrator(
                 RichBlock(
                     kind = RichBlockKind.NOTE,
                     title = "What works right now",
-                    body = "Screen context (local), on-device extractive summaries, local quizzes, encrypted chat history, and the privacy controls. Cloud answers need an opt-in relay; Gemini Nano needs the AICore adapter to be built.",
+                    body = "Screen context (local), on-device extractive summaries, local quizzes, encrypted chat history, and the privacy controls. Cloud answers need an opt-in relay or a direct API key in Settings; Gemini Nano needs the AICore adapter to be built.",
                     items = listOf(
                         RichItem("Summarize notes", "Paste the text, then ask to summarize."),
                         RichItem("Create a quiz", "Paste study material and ask for a quiz."),
@@ -361,7 +361,7 @@ class AssistantOrchestrator(
         val settingsValue = settings.settings.value
         val messages = buildCloudMessages(request)
         val result = cloud.complete(
-            relayBase = settingsValue.relayBaseUrl,
+            settings = settingsValue,
             messages = messages,
             categories = categories
         )
@@ -370,10 +370,17 @@ class AssistantOrchestrator(
                 text = result.text,
                 route = RouteInfo(
                     ProcessingKind.CLOUD,
-                    if (result.mock) "Cloud relay • mock upstream" else "Cloud via relay",
+                    when {
+                        result.mock -> "Cloud relay • mock upstream"
+                        result.providerLabel != null -> "Cloud • ${result.providerLabel}"
+                        else -> "Cloud via relay"
+                    },
                     buildString {
-                        append(result.model ?: "Relay model")
+                        append(result.model ?: "Cloud model")
                         if (result.mock) append(" • mock response, no real model configured")
+                        if (!result.mock && result.providerLabel != null) {
+                            append(" • direct provider; key stored encrypted on-device")
+                        }
                     }
                 ),
                 blocks = if (result.mock) {
@@ -381,7 +388,7 @@ class AssistantOrchestrator(
                         RichBlock(
                             kind = RichBlockKind.NOTE,
                             title = "Relay mock mode",
-                            body = "The self-hosted relay is running without an upstream API key, so this text is a placeholder. Configure the relay secret on the server, never in the app."
+                            body = "The self-hosted relay is running without an upstream API key, so this text is a placeholder. Configure the relay secret on the server, or choose a direct API provider in Settings."
                         )
                     )
                 } else {

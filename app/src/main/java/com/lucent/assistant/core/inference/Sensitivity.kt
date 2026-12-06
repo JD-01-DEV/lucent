@@ -14,7 +14,23 @@ enum class LocalTask { SUMMARIZE, QUIZ }
 object SensitivityClassifier {
     private val health = listOf(
         "health", "medical", "symptom", "medication", "prescription", "doctor",
-        "diagnosis", "therapy", "mental health", "blood test", "hospital"
+        "diagnosis", "therapy", "mental health", "blood test", "hospital",
+        "side effect", "dose", "dosage", "medicine", "pharmacy", "pharmacist",
+        "surgery", "allergy", "blood pressure", "diabetes", "insulin", "fever",
+        "cancer", "pregnan", "anxiety", "depress"
+    )
+    /**
+     * Short health words need word boundaries: substring matching made
+     * "Spain" a pain symptom and "pillow" a medication.
+     */
+    private val ambiguousHealth = Regex("""\b(?:pain|pill)\b""")
+    /**
+     * Conservative catch for common prescription-drug name endings, so a prompt
+     * like "I take metformin" cannot slip through as general. It is a heuristic,
+     * not a medical classifier; false positives simply ask for consent.
+     */
+    private val medicationName = Regex(
+        """\b\w+(?:olol|pril|sartan|statin|formin|cillin|mycin|azepam|prazole|dipine|triptan|gliptin|gliflozin)\b"""
     )
     private val finance = listOf(
         "bank", "payment", "pay ", "salary", "invoice", "credit card", "debit card",
@@ -38,7 +54,13 @@ object SensitivityClassifier {
     fun classify(text: String): Set<DataCategory> {
         val lower = text.lowercase()
         val categories = mutableSetOf<DataCategory>()
-        if (health.any { lower.contains(it) }) categories += DataCategory.HEALTH
+        if (
+            health.any { lower.contains(it) } ||
+            ambiguousHealth.containsMatchIn(lower) ||
+            medicationName.containsMatchIn(lower)
+        ) {
+            categories += DataCategory.HEALTH
+        }
         if (finance.any { lower.contains(it) }) categories += DataCategory.FINANCE
         if (messages.any { lower.contains(it) }) categories += DataCategory.MESSAGES
         if (contacts.any { lower.contains(it) }) categories += DataCategory.CONTACTS

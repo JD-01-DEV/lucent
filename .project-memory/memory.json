@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Closing the remaining device gaps: a third-party screen-context trigger, Android-permission/notification denial, camera capture/return, Live audio framing, and instrumented tests.",
+  "currentFocus": "Direct Gemini is device-verified. Next: real-key tests for OpenRouter/OpenAI/Anthropic, saved-key clearing on provider switch, then the remaining device gaps (third-party screen trigger, permission/notification denial, camera return, Live audio framing) and instrumented tests.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-05",
-    "unitTestCount": 22,
+    "verifiedAt": "2026-12-06",
+    "unitTestCount": 38,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug and testDebugUnitTest passed on 2026-12-05 with Gradle 8.10.2, JDK 17 and Android SDK 35 (22 tests). The debug APK ran an extensive feature pass on a physical Android 16 device: onboarding, local chat/summary/quiz, cloud mock + sensitive consent, consent once/session/always, encrypted photo attachment, history persistence, activity and deletion, Live start/stop with FGS notification, and screen own-package exclusion. Two real bugs were fixed: cold-start retention data loss and an incomplete 'delete all local data'. Live upstream, third-party screen capture, notification denial, camera capture/return and real model output remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (39 tests) and lintDebug (0 errors, 27 warnings) passed on 2026-12-06 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, and a real direct Gemini request with an encrypted key. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. OpenAI/Anthropic/OpenRouter real keys, saved-key clearing on provider switch, relay upstream, Live upstream, third-party screen capture, notification denial and camera capture/return remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -38,6 +38,9 @@
     "relay runtime smoke test (Node 26.14.0): health, chat, 400, Live start/stop",
     "physical-device feature pass: onboarding, local chat/summary/quiz, Privacy Hub, Settings",
     "app-to-relay cloud requests in mock mode, including sensitive approve/decline consent",
+    "optional direct providers: OpenRouter, Gemini, OpenAI and custom OpenAI-compatible/Claude-compatible protocols",
+    "encrypted direct-provider key storage, masked entry, provider-switch clearing and redacted errors",
+    "real Gemini direct request on device with encrypted key, route badge and sensitive consent",
     "consent once/session/always scopes exercised on device; session ended on new chat",
     "encrypted photo-picker attachment and honest no-vision response",
     "history persistence across restart after fixing cold-start retention data loss",
@@ -45,7 +48,8 @@
     "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
-    "routing, local-engine, relay-URL and 5 retention unit tests (22 passing)",
+    "routing, cloud-provider, local-engine/classifier, URL-policy and retention unit tests (39 passing)",
+    "sensitivity classifier hardening for medication names and health terms",
     "Gradle 8.10.2 wrapper",
     "git repository and commits, public origin on GitHub",
     "Apache-2.0 license, NOTICE and explicit AI-authorship disclosure",
@@ -61,6 +65,8 @@
     "usable screen-context trigger from another app",
     "relay authentication, rate limiting and TLS termination",
     "real model output through the relay (mock only so far)",
+    "real-key OpenRouter, OpenAI and Anthropic direct calls",
+    "clearing a saved direct key by switching providers (code path exists, device test pending)",
     "Live upstream Gemini audio and audio-framing verification",
     "notification-permission denial and revoke-in-Android-Settings fail-closed tests",
     "camera capture/return (system camera launched)",
@@ -70,11 +76,11 @@
   "privacyInvariants": [
     "screen content and attachments never go to cloud",
     "sensitive categories never auto-escalate",
-    "cloud is off by default and requires a valid HTTPS relay",
+    "cloud is off by default and requires a valid HTTPS relay or configured direct provider",
     "only cloud-safe history is sent",
     "no prompt/screen/output logging",
     "activity metadata only",
-    "no secrets on device",
+    "relay keys stay server-side; optional direct keys are encrypted on-device and sent only to the selected provider",
     "no training pipeline",
     "deletion removes encrypted files and attachment ciphertext; all-data wipe also clears consent and relay settings"
   ],
@@ -89,6 +95,9 @@
     "app/src/main/java/com/lucent/assistant/LucentApp.kt",
     "app/src/main/java/com/lucent/assistant/core/inference/InferenceRouter.kt",
     "app/src/main/java/com/lucent/assistant/core/inference/AssistantOrchestrator.kt",
+    "app/src/main/java/com/lucent/assistant/core/inference/CloudProviders.kt",
+    "app/src/main/java/com/lucent/assistant/core/inference/CloudGateway.kt",
+    "app/src/main/java/com/lucent/assistant/ui/settings/CloudProviderCard.kt",
     "app/src/main/java/com/lucent/assistant/core/privacy/Consent.kt",
     "app/src/main/java/com/lucent/assistant/core/data/Repositories.kt",
     "app/src/main/java/com/lucent/assistant/core/crypto/EncryptedStores.kt",
@@ -101,6 +110,8 @@
     ".project-memory/README.md"
   ],
   "nextTasks": [
+    "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys",
+    "test clearing a saved key by switching providers and key rotation",
     "make screen-context invocation work while another app is foreground",
     "test Android-permission/notification denial and revoke-in-Settings fail-closed",
     "complete camera capture/return and independently validate Live audio framing",

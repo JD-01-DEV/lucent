@@ -74,7 +74,7 @@ fun OnboardingScreen(
             OnboardingPage(
                 eyebrow = "TWO PATHS",
                 title = "On-device by default.\nCloud on purpose.",
-                body = "Screen context, attachments and sensitive summaries have a local-only path. General cloud answers are opt-in, sent over TLS through a relay that holds the API key. Every reply says where it came from."
+                body = "Screen context, attachments and sensitive summaries have a local-only path. General cloud answers are opt-in, sent over TLS through your relay or directly to a provider you configure. Every reply says where it came from."
             ),
             OnboardingPage(
                 eyebrow = "GRANULAR CONSENT",
@@ -174,7 +174,7 @@ fun OnboardingScreen(
                         PathCard(
                             icon = Icons.Outlined.Cloud,
                             title = "Cloud",
-                            body = "Opt-in general answers via your relay",
+                            body = "Opt-in general answers via your relay or a direct API provider",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )

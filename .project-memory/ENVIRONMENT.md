@@ -87,7 +87,7 @@ cd relay
 npm install
 cp .env.example .env    # fill server-side key locally; never commit
 npm run start:env
-# or: GEMINI_API_KEY=... GEMINI_MODEL=gemini-2.5-flash npm start
+# or: GEMINI_API_KEY=... GEMINI_MODEL=gemini-3.5-flash-lite npm start
 ```
 
 Health: `http://localhost:8787/health`. Android emulator host: `10.0.2.2`.
@@ -105,8 +105,9 @@ Runtime checks performed on 2026-12-05 (mock mode, no upstream key):
 ## Device testing
 
 A physical Android 16 (SDK 36), `arm64-v8a`, 720×1570 @ 320 dpi device was
-connected over ADB Wi-Fi and used for the 2026-12-05 smoke test. The debug APK
-installs, launches and stays running.
+connected over ADB Wi-Fi and used for the 2026-12-05 feature pass and the
+2026-12-06 direct-provider test. The debug APK installs, launches and stays
+running.
 
 Commands used:
 
@@ -125,22 +126,27 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-05 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 22 tests: 8 router, 4 local-engine,
-  5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order.
-- `lintDebug`: **passed** on 2026-12-05 with 0 errors and 27 warnings (dependency
+- `assembleDebug`: **passed** on 2026-12-06 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 39 tests: 8 router, 15 cloud-provider,
+  6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
+  2 retention-load-order.
+- `lintDebug`: **passed** on 2026-12-06 with 0 errors and 27 warnings (dependency
   updates, Compose style, and a frequently-changing-state performance warning).
   Re-run after UI changes.
-- Device UI: **verified** on 2026-12-05 — onboarding (including after a full
-  wipe), local chat/summary/quiz, cloud mock + consent, consent scopes, relay
-  validation/clear, encrypted photo attachment, history persistence, activity and
-  deletion, Live start/stop with microphone FGS notification, screen own-package
-  exclusion and FLAG_SECURE. No crash-buffer entries in the final pass.
-  Third-party screen capture, notification denial, camera capture/return and Live
-  audio quality remain unverified.
+- Device UI: **verified** on 2026-12-05 and 2026-12-06 — onboarding (including
+  after a full wipe), local chat/summary/quiz, relay mock + consent, consent
+  scopes, relay validation/clear, encrypted photo attachment, history
+  persistence, activity and deletion, Live start/stop with microphone FGS
+  notification, screen own-package exclusion and FLAG_SECURE. The 2026-12-06 pass
+  added a real direct Gemini key, real replies, sensitive approve/decline, a
+  transient 503 surfaced without a key leak, and a local-only attachment. No
+  crash-buffer entries in the final pass. Third-party screen capture,
+  notification denial, camera capture/return and Live audio quality remain
+  unverified; direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on
+  provider switch also remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
-  requests; no real model key was configured.
+  requests; no real relay upstream key was configured.
 
 ## Constraints and gotchas
 

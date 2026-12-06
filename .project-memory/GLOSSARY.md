@@ -15,7 +15,9 @@
 | **Nano seam** | `GeminiNanoEngine` adapter interface; returns unavailable until a real SDK is pinned. |
 | **AISeal** | Google's Android 17+/OEM hardware-isolated processing concept; documented integration point, not implemented. |
 | **Relay** | Self-hosted Node server holding the model API key. The app knows only its HTTPS origin. |
-| **Cloud disclosure** | Human-readable statement of host, categories, training/retention posture, shown before sending. |
+| **Direct provider** | Optional mode that calls OpenRouter, Gemini, OpenAI or a custom compatible API over HTTPS, bypassing the relay. |
+| **API key (direct)** | Provider credential stored only inside the encrypted settings envelope; sent only to the selected provider and cleared on provider switch. |
+| **Cloud disclosure** | Human-readable statement of relay or provider host, categories, training/retention posture, shown before sending. |
 | **Pending cloud consent** | `PendingCloudConsent`; a request paused until the user approves once or declines. |
 | **Safety gate** | Confirmation requirement before an action; in this alpha the action is then refused because no connector exists. |
 | **Screen snapshot** | Bounded, redacted, in-memory JSON of visible accessibility nodes. |

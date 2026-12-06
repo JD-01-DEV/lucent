@@ -12,11 +12,11 @@ import com.lucent.assistant.core.data.DataLifecycleManager
 import com.lucent.assistant.core.data.PrivacySettingsRepository
 import com.lucent.assistant.core.crypto.EncryptedAttachmentStore
 import com.lucent.assistant.core.inference.AssistantOrchestrator
+import com.lucent.assistant.core.inference.CloudGateway
 import com.lucent.assistant.core.inference.ExtractiveOnDeviceEngine
 import com.lucent.assistant.core.inference.GeminiNanoEngine
 import com.lucent.assistant.core.inference.InferenceRouter
 import com.lucent.assistant.core.inference.NetworkMonitor
-import com.lucent.assistant.core.inference.RelayCloudGateway
 import com.lucent.assistant.core.privacy.ConsentManager
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.worker.RetentionWorker
@@ -89,7 +89,7 @@ class AppContainer(context: Context) {
         router = router,
         nano = nano,
         local = local,
-        cloud = RelayCloudGateway(),
+        cloud = CloudGateway(),
         screen = ScreenContextProvider
     )
 

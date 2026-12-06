@@ -43,7 +43,8 @@ If any answer is missing or stale, fix this memory before continuing.
 ## Rules
 
 - Never store API keys, tokens, signing material, `.env` contents, personal data,
-  raw prompts, screen captures or URLs containing credentials.
+  raw prompts, screen captures or URLs containing credentials. Direct-provider
+  keys belong only in the app's encrypted settings, never in this memory.
 - Record facts, not aspirations. Use `implemented`, `scaffolded`, `blocked`, or
   `not implemented` deliberately.
 - `DECISIONS.md` and `CHANGELOG.md` are append-only. Add entries; do not rewrite
@@ -68,7 +69,7 @@ python3 scripts/check_project_memory.py
 
 A fresh agent should be given only the six files above and asked the five
 questions. Passing means it can name: privacy-first Android assistant; chat,
-local screen context, summaries/quizzes, relay cloud path, consent controls, and
-the honest gaps; the next task; the local-only/consent rules; and the build/test
-commands. The validator checks the presence of the key sections that support
+local screen context, summaries/quizzes, relay/direct cloud path, consent
+controls, and the honest gaps; the next task; the local-only/consent rules; and
+the build/test commands. The validator checks the presence of the key sections that support
 these answers.

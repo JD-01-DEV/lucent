@@ -8,19 +8,23 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 22 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-05. Feature parity
-> with Gemini is not claimed. Real model output, Live upstream, Gemini Nano,
-> cloud vision, AISeal and app integrations are scaffolded or documented only.
-> See `.project-memory/PROJECT_STATE.md` before relying on anything.
+> **Alpha status:** the debug APK builds, 39 JVM tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-06, including real
+> Gemini output through an optional direct API key. Feature parity with Gemini is
+> not claimed. The reference relay is still mock-only until a server key is set;
+> Live upstream, Gemini Nano, cloud vision, AISeal and app integrations are
+> scaffolded or documented only. See `.project-memory/PROJECT_STATE.md` before
+> relying on anything.
 
 ## What works
 
 - Encrypted text chat with rich local replies (summary, quiz, screen cards).
 - On-device extractive summarizer and quiz generator (no network).
-- Cloud answers through a self-hosted relay, off by default, with per-request
-  consent for sensitive categories. The reference relay is mock-only until a
-  server-side API key is configured.
+- Cloud answers through a self-hosted relay or an optional direct provider
+  (OpenRouter, Google Gemini, OpenAI, custom OpenAI-compatible and custom
+  Claude-compatible endpoints), off by default, with per-request consent for
+  sensitive categories. Direct Gemini output is device-verified; the reference
+  relay is mock-only until a server-side API key is configured.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).
@@ -68,9 +72,33 @@ cp .env.example .env    # set GEMINI_API_KEY server-side only
 npm run start:env
 ```
 
-Never put a model API key in the Android app, this repository, or project memory.
-The reference relay intentionally has no authentication or TLS termination; add
-both before exposing it.
+Never commit a model API key to this repository or project memory. The relay keeps
+its key in the server environment. The app can optionally store a direct-provider
+key encrypted with Android Keystore; that key is sent only to the selected
+provider, is never placed in a URL or log, and is cleared when you switch
+providers or tap “Clear key”. The reference relay intentionally has no
+authentication or TLS termination; add both before exposing it.
+
+The relay remains the default cloud destination. Direct providers are opt-in per
+device and are not used for screen content, images or attachments.
+
+## Direct providers
+
+Settings → Cloud AI can bypass the relay with a key stored on the device:
+
+| Provider | Default model |
+|---|---|
+| OpenRouter | `openrouter/free` |
+| Google Gemini | `gemini-3.5-flash-lite` |
+| OpenAI | `gpt-4o-mini` |
+| Custom OpenAI-compatible | user-supplied base URL and model |
+| Custom Claude-compatible | user-supplied base URL and model |
+
+The key is encrypted in `privacy-settings.enc` with AES-256-GCM and an Android
+Keystore key. It is never logged, never placed in a URL, and is cleared when the
+provider is switched. Cloud assistance stays off until enabled in Privacy Hub;
+sensitive prompts still require a fresh approval every time. Screen content,
+images and attachments never take this path.
 
 ## Privacy rules for contributors
 

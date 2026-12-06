@@ -1,7 +1,9 @@
 # Lucent Relay
 
-Minimal, self-hosted server that keeps Gemini API keys off the Android client. It
-provides `/v1/chat` for opt-in cloud answers and a `/v1/live` WebSocket mock.
+Minimal, self-hosted server that keeps Gemini API keys off the Android client in
+relay mode. It provides `/v1/chat` for opt-in cloud answers and a `/v1/live`
+WebSocket mock. The app also has an optional direct-provider mode with an
+encrypted on-device key; that path bypasses this relay.
 
 > This is a reference scaffold, not a production gateway. Add authentication,
 > rate limiting, abuse controls and TLS termination before exposing it publicly.
@@ -29,7 +31,7 @@ npm run start:env
 Or export the secret in the shell:
 
 ```bash
-GEMINI_API_KEY=... GEMINI_MODEL=gemini-2.5-flash npm start
+GEMINI_API_KEY=... GEMINI_MODEL=gemini-3.5-flash-lite npm start
 ```
 
 Health check:
@@ -44,8 +46,10 @@ at an HTTPS origin for device or production testing.
 
 ## Privacy and security checklist
 
-- Keep `GEMINI_API_KEY` in a secret manager or server environment. Never put it
-  in the app, `gradle.properties`, `.project-memory/`, or a commit.
+- Keep the relay's `GEMINI_API_KEY` in a secret manager or server environment.
+  Never put the relay key in the app, `gradle.properties`, `.project-memory/`, or
+  a commit. Direct-provider keys typed into the app are a separate opt-in path:
+  they are encrypted on-device and are never written into this relay's config.
 - Request and response bodies are not logged. Do not add request-body logging;
   it would duplicate sensitive content.
 - Set `Cache-Control: no-store` (already applied). Do not enable a CDN cache on

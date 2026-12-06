@@ -17,7 +17,7 @@ import { WebSocketServer } from "ws";
 
 const PORT = Number(process.env.PORT || 8787);
 const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
-const MODEL = (process.env.GEMINI_MODEL || "gemini-2.5-flash").trim();
+const MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
 const MAX_BODY_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 75_000;
 

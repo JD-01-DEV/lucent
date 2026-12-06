@@ -8,13 +8,17 @@
    cloud in this build.
 3. **Sensitive categories never auto-escalate.** With cloud off or unconfigured,
    the request is blocked; with cloud on, a fresh per-request dialog is required.
-4. **Cloud is off by default.** Two independent controls: cloud enabled + valid
-   HTTPS relay. Debug loopback HTTP is the only exception.
+4. **Cloud is off by default.** Two independent controls: cloud enabled + a valid
+   HTTPS relay or configured direct provider. Debug loopback HTTP is the only
+   exception.
 5. **Only cloud-safe history is sent.** Local-only replies, screen answers,
    attachment answers, stopped/error messages are excluded.
 6. **No prompt, screen text, caption, model output or attachment is logged.**
 7. **Activity is metadata only.** Type, label, route, coarse category, timestamp.
-8. **No secrets on device.** Relay keys live only in server environment variables.
+8. **Keys are scoped to one destination.** Relay keys live only in server
+   environment variables. An optional direct-provider key lives only inside the
+   encrypted settings envelope, is sent only to that provider, is never logged or
+   placed in a URL, and is cleared when the provider changes.
 9. **No training pipeline.** `trainingOptIn` is reserved and always false.
 10. **Deletion means deletion.** Content deletion removes encrypted chats,
     activity and attachment ciphertext and refreshes in-memory UI. “Delete all
@@ -48,7 +52,9 @@ fails closed.
 
 ## Storage map
 
-- `privacy-settings.enc` — settings, always-grants, relay origin. No secrets.
+- `privacy-settings.enc` — settings, always-grants, relay origin, and an optional
+  direct-provider key. The whole envelope is AES-256-GCM encrypted; no plaintext
+  key is written.
 - `chats.enc` — threads/messages, encrypted, only if history is enabled.
 - `activity.enc` — metadata archive, encrypted, capped 500 entries.
 - `attachments/<id>.enc` — per-image AES-GCM ciphertext.
@@ -60,21 +66,25 @@ fails closed.
 
 - `POST https://<relay>/v1/chat` — only after policy + explicit consent.
 - `WSS wss://<relay>/v1/live` — microphone session; relay mock discards audio.
+- Direct mode (opt-in): `POST https://<provider>/...` to the selected
+  OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules.
 - No other network destinations. No analytics, ads, crash reporting, fonts or
-  remote config.
+  remote config. Screen content, images and attachments never use any of these.
 
 ## User controls
 
 - Privacy Hub: active indicators, permission scopes, revoke, screen access,
   history toggle, training status (locked off), auto-delete, clear activity,
   delete chats, delete all, cloud toggle/disclosure.
-- Settings: relay origin, end session, build/status disclosure.
+- Settings: relay origin or direct provider, encrypted key entry/clear, model and
+  base URL, end session, build/status disclosure.
 - Onboarding: local/cloud explanation and initial defaults.
 
 ## Known privacy gaps
 
 - Relay operator logs and upstream model-provider retention are outside app
-  control; disclosure says so.
+  control; disclosure says so. In direct mode the selected provider's terms and
+  retention apply, and the provider sees the device's network address.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
 - Screen capture trigger currently runs from Lucent's foreground UI, so the
@@ -88,5 +98,6 @@ fails closed.
 - [ ] Does this change add a new network destination? If yes, stop and review.
 - [ ] Does it include screen/image data in cloud context? If yes, reject.
 - [ ] Does it log prompt/output/screen/audio? If yes, reject.
-- [ ] Does it store a secret or personal identifier? If yes, reject.
+- [ ] Does it store a secret or personal identifier? Reject, except the reviewed
+      encrypted direct-provider key path; never log or URL-encode the key.
 - [ ] Does it update the consent UI and memory? If not, incomplete.

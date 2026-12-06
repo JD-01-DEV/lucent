@@ -1,6 +1,5 @@
 package com.lucent.assistant.ui.settings
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CalendarMonth
-import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mail
@@ -27,8 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,14 +44,12 @@ import com.lucent.assistant.AppContainer
 import com.lucent.assistant.BuildConfig
 import com.lucent.assistant.core.live.LiveSessionBus
 import com.lucent.assistant.core.live.LiveStatus
-import com.lucent.assistant.core.privacy.RelayUrlPolicy
 import com.lucent.assistant.service.LiveSessionService
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ClickableInfoRow
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.SectionCard
 import com.lucent.assistant.ui.components.SimpleTopBar
-import com.lucent.assistant.ui.theme.PrivacyGreen
 import kotlinx.coroutines.launch
 
 @Composable
@@ -69,8 +63,6 @@ fun SettingsScreen(
     val liveState by LiveSessionBus.state.collectAsStateWithLifecycle()
     val micLive = liveState.status == LiveStatus.CONNECTED && liveState.microphoneActive
 
-    var relayInput by remember(settings.relayBaseUrl) { mutableStateOf(settings.relayBaseUrl) }
-    var relayError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var showPrivacySummary by remember { mutableStateOf(false) }
     var showOnboardingAgain by remember { mutableStateOf(false) }
@@ -80,7 +72,7 @@ fun SettingsScreen(
     Column(Modifier.fillMaxSize()) {
         SimpleTopBar(
             title = "Settings",
-            subtitle = "Relay, capabilities, and build details",
+            subtitle = "Cloud AI, capabilities, and build details",
             leading = { BrandMark(36.dp) }
         )
 
@@ -101,81 +93,12 @@ fun SettingsScreen(
                 Spacer(Modifier.height(12.dp))
             }
 
-            SectionCard(
-                title = "Cloud relay",
-                subtitle = "The only network destination for model requests. No API keys on this device."
-            ) {
-                OutlinedTextField(
-                    value = relayInput,
-                    onValueChange = {
-                        relayInput = it
-                        relayError = null
-                    },
-                    label = { Text("HTTPS relay origin") },
-                    placeholder = { Text("https://relay.example.com") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    isError = relayError != null,
-                    supportingText = {
-                        Text(
-                            relayError ?: "TLS required. Localhost HTTP is allowed in debug builds only.",
-                            color = if (relayError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = {
-                            if (relayInput.isBlank()) {
-                                scope.launch {
-                                    container.settingsRepository.update { it.copy(relayBaseUrl = "") }
-                                    notice = "Relay cleared. Cloud requests and Live are unavailable until a relay is set."
-                                }
-                            } else {
-                                RelayUrlPolicy.normalizeBase(relayInput)
-                                    .onSuccess { normalized ->
-                                        scope.launch {
-                                            container.settingsRepository.update { it.copy(relayBaseUrl = normalized) }
-                                            relayInput = normalized
-                                            relayError = null
-                                            notice = "Relay saved locally. The app stores only the HTTPS origin, never credentials."
-                                        }
-                                    }
-                                    .onFailure { relayError = it.message ?: "Invalid relay URL." }
-                            }
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text("Save relay")
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            relayInput = ""
-                            scope.launch {
-                                container.settingsRepository.update { it.copy(relayBaseUrl = "") }
-                                notice = "Relay removed."
-                            }
-                        }
-                    ) {
-                        Text("Clear")
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                ClickableInfoRow(
-                    title = "API keys stay server-side",
-                    detail = "Run /relay with a server environment secret. The client only knows this origin.",
-                    icon = Icons.Outlined.Cloud,
-                    onClick = null
-                )
-                ClickableInfoRow(
-                    title = "Cloud is a separate control",
-                    detail = if (settings.cloudAssistantEnabled) "Enabled in Privacy Hub; sensitive requests ask each time." else "Disabled by default. Turn it on only in Privacy Hub.",
-                    icon = Icons.Outlined.Lock,
-                    tint = PrivacyGreen,
-                    onClick = onOpenPrivacy
-                )
-            }
+            CloudProviderCard(
+                container = container,
+                settings = settings,
+                onNotice = { notice = it },
+                onOpenPrivacy = onOpenPrivacy
+            )
 
             Spacer(Modifier.height(12.dp))
 
@@ -240,8 +163,16 @@ fun SettingsScreen(
                 StatusLine("Screen context", "Accessibility service · local-only, in-memory")
                 StatusLine("AISeal", "Integration point · requires Android 17+ / OEM support")
                 StatusLine("At-rest encryption", "AES-256-GCM · Android Keystore")
-                StatusLine("Cloud relay", if (settings.relayBaseUrl.isBlank()) "Not configured" else "Configured · ${runCatching { java.net.URI(settings.relayBaseUrl).host }.getOrNull() ?: "unknown"}")
-                StatusLine("Relay transport", "TLS enforced in release; live requires WSS")
+                StatusLine(
+                    "Cloud provider",
+                    if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
+                        if (settings.relayBaseUrl.isBlank()) "Relay · not configured" else "Relay · ${runCatching { java.net.URI(settings.relayBaseUrl).host }.getOrNull() ?: "unknown"}"
+                    } else {
+                        val label = com.lucent.assistant.core.inference.CloudProviders.spec(settings.cloudProvider).label
+                        if (settings.apiKey.isBlank()) "$label · no key saved" else "$label · key saved"
+                    }
+                )
+                StatusLine("Cloud transport", "TLS only · direct keys encrypted at rest")
                 StatusLine("Telemetry", "None")
                 StatusLine("Training use", "None · locked off")
             }

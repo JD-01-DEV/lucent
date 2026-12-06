@@ -19,6 +19,9 @@
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
 - Routing: `core/inference/InferenceRouter.kt` (pure, tested).
+- Provider specs/URL policy: `core/inference/CloudProviders.kt`.
+- Cloud transport: `core/inference/CloudGateway.kt` (relay + direct providers).
+- Provider/key UI: `ui/settings/CloudProviderCard.kt`.
 - Engine coordination: `core/inference/AssistantOrchestrator.kt`.
 - Local engine: `core/inference/OnDeviceEngine.kt`.
 - Nano seam: `GeminiNanoEngine` in the same file.
@@ -31,12 +34,13 @@
 
 ## Current risks / must-know
 
-- **Build and broad device pass verified on 2026-12-05:** `assembleDebug`,
-  22 unit tests and `lintDebug` passed with the checked-in wrapper. A physical
-  Android 16 device exercised onboarding, local chat/summary/quiz, cloud mock +
-  consent, consent scopes, history persistence, activity/deletion, Live
-  start/stop and screen own-package exclusion. Re-run after changes; do not
-  generalize this into real-model or third-party capture verification.
+- **Build and device pass verified on 2026-12-06:** `assembleDebug`, 39 unit
+  tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
+  device exercised onboarding, local chat/summary/quiz, relay mock + consent,
+  consent scopes, history persistence, activity/deletion, Live start/stop, screen
+  own-package exclusion, and a real direct Gemini request with an encrypted key.
+  Re-run after changes; do not generalize this into OpenAI/Anthropic or
+  third-party capture verification.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -49,8 +53,11 @@
   Fix the trigger, not the redaction/bounds.
 - **Live is mock-only:** audio is discarded by the relay. Start/STOP and the FGS
   notification are device-verified; upstream Gemini Live and audio quality are not.
-- **Cloud path is mock-verified only:** app-to-relay requests and sensitive consent
-  worked, but no real model key/upstream was used. Do not claim real cloud answers.
+- **Cloud path:** relay requests are still mock-only without a server key. Direct
+  Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key; OpenRouter,
+  OpenAI and Anthropic are covered by request/parse tests, not real accounts.
+  Direct keys are encrypted on-device and cleared on provider switch. Never log
+  or URL-encode a key.
 - **Nano is unavailable:** do not flip `isAvailable()` without a pinned, tested
   SDK and a device-support check.
 - **Image data has no cloud path:** photo-picker persistence is verified; do not
@@ -72,8 +79,10 @@
    Android-permission/notification denial plus Settings revocation fail-closed.
 3. Complete camera capture/return and independently validate Live audio framing;
    verify Live on Android 13+/16 with notification permission denied.
-4. Add relay auth and a deployment example; only then test a real upstream model.
-5. Keep privacy invariants intact when changing routing or storage.
+4. Add relay auth and a deployment example; only then test a real relay upstream.
+5. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, and add
+   instrumented tests for the key-encryption and provider-switch paths.
+6. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette
 

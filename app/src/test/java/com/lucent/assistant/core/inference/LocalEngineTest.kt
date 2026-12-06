@@ -19,6 +19,20 @@ class LocalEngineTest {
     }
 
     @Test
+    fun `medication prompts are classified as health`() {
+        assertTrue(DataCategory.HEALTH in SensitivityClassifier.classify("I take metformin. What side effects should I watch for?"))
+        assertTrue(DataCategory.HEALTH in SensitivityClassifier.classify("What dose of ibuprofen is safe?"))
+        assertTrue(DataCategory.HEALTH in SensitivityClassifier.classify("My blood pressure is high"))
+    }
+
+    @Test
+    fun `general prompt stays non-sensitive`() {
+        assertTrue(SensitivityClassifier.classify("Explain photosynthesis").isEmpty())
+        assertTrue(SensitivityClassifier.classify("Explain why Spain is sunny").isEmpty())
+        assertTrue(SensitivityClassifier.classify("Describe my pillow").isEmpty())
+    }
+
+    @Test
     fun `screen content is never considered cloud safe`() {
         val categories = SensitivityClassifier.classify("Explain this button") + DataCategory.SCREEN_CONTENT
         assertTrue(SensitivityClassifier.isSensitive(categories))

@@ -1,0 +1,415 @@
+package com.lucent.assistant.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import com.lucent.assistant.AppContainer
+import com.lucent.assistant.core.inference.ApiUrlPolicy
+import com.lucent.assistant.core.inference.CloudProviders
+import com.lucent.assistant.core.inference.spec
+import com.lucent.assistant.core.model.CloudProvider
+import com.lucent.assistant.core.model.PrivacySettings
+import com.lucent.assistant.core.model.Secret
+import com.lucent.assistant.core.privacy.RelayUrlPolicy
+import com.lucent.assistant.ui.components.ClickableInfoRow
+import com.lucent.assistant.ui.components.SectionCard
+import com.lucent.assistant.ui.theme.PrivacyGreen
+import kotlinx.coroutines.launch
+
+/**
+ * Provider selection plus the encrypted on-device key editor. Direct mode is
+ * intentionally explicit: switching providers clears the previous key so a key
+ * can never be silently sent to a different company.
+ */
+@Composable
+fun CloudProviderCard(
+    container: AppContainer,
+    settings: PrivacySettings,
+    onNotice: (String) -> Unit,
+    onOpenPrivacy: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val spec = settings.cloudProvider.spec
+    val direct = settings.cloudProvider != CloudProvider.RELAY
+
+    var menuOpen by remember { mutableStateOf(false) }
+    var relayInput by remember(settings.relayBaseUrl) { mutableStateOf(settings.relayBaseUrl) }
+    var relayError by remember { mutableStateOf<String?>(null) }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var showKey by remember { mutableStateOf(false) }
+    var modelInput by remember(settings.cloudProvider, settings.apiModel) {
+        mutableStateOf(settings.apiModel.ifBlank { settings.cloudProvider.spec.defaultModel })
+    }
+    var baseUrlInput by remember(settings.cloudProvider, settings.apiBaseUrl) {
+        mutableStateOf(
+            settings.apiBaseUrl.ifBlank {
+                if (settings.cloudProvider == CloudProvider.CUSTOM_ANTHROPIC) {
+                    "https://api.anthropic.com/v1"
+                } else if (settings.cloudProvider == CloudProvider.CUSTOM_OPENAI) {
+                    "https://api.openai.com/v1"
+                } else {
+                    ""
+                }
+            }
+        )
+    }
+    var fieldError by remember { mutableStateOf<String?>(null) }
+
+    fun selectProvider(provider: CloudProvider) {
+        menuOpen = false
+        if (provider == settings.cloudProvider) return
+        scope.launch {
+            container.settingsRepository.update { current ->
+                current.copy(
+                    cloudProvider = provider,
+                    // Never carry a key across providers.
+                    apiKey = Secret(),
+                    apiModel = provider.spec.defaultModel,
+                    apiBaseUrl = if (provider.spec.custom) {
+                        if (provider == CloudProvider.CUSTOM_ANTHROPIC) {
+                            "https://api.anthropic.com/v1"
+                        } else {
+                            "https://api.openai.com/v1"
+                        }
+                    } else {
+                        ""
+                    }
+                )
+            }
+            apiKeyInput = ""
+            fieldError = null
+            onNotice(
+                if (provider == CloudProvider.RELAY) {
+                    "Relay mode selected. The relay keeps the model key server-side."
+                } else {
+                    "${provider.spec.label} selected. The previous key, if any, was cleared; add a key below."
+                }
+            )
+        }
+    }
+
+    SectionCard(
+        title = "Cloud AI",
+        subtitle = "Choose a self-hosted relay or a direct provider. Direct keys are encrypted on this device."
+    ) {
+        Text(
+            "Provider",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Box {
+            OutlinedButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(spec.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    if (spec.defaultModel.isNotBlank()) {
+                        Text(
+                            spec.defaultModel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Choose provider", modifier = Modifier.size(20.dp))
+            }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false }
+            ) {
+                CloudProviders.all().forEach { item ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    when {
+                                        item.provider == CloudProvider.RELAY -> "Server-side key · no key on this device"
+                                        item.defaultModel.isNotBlank() -> "Default: ${item.defaultModel}"
+                                        else -> "Custom endpoint · bring your own model ID"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        onClick = { selectProvider(item.provider) }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        if (!direct) {
+            OutlinedTextField(
+                value = relayInput,
+                onValueChange = {
+                    relayInput = it
+                    relayError = null
+                },
+                label = { Text("HTTPS relay origin") },
+                placeholder = { Text("https://relay.example.com") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = relayError != null,
+                supportingText = {
+                    Text(
+                        relayError ?: "TLS required. Localhost HTTP is allowed in debug builds only.",
+                        color = if (relayError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        if (relayInput.isBlank()) {
+                            scope.launch {
+                                container.settingsRepository.update { it.copy(relayBaseUrl = "") }
+                                onNotice("Relay cleared. Cloud requests and Live are unavailable until a relay is set.")
+                            }
+                        } else {
+                            RelayUrlPolicy.normalizeBase(relayInput)
+                                .onSuccess { normalized ->
+                                    scope.launch {
+                                        container.settingsRepository.update { it.copy(relayBaseUrl = normalized) }
+                                        relayInput = normalized
+                                        relayError = null
+                                        onNotice("Relay saved locally. The app stores only the HTTPS origin, never credentials.")
+                                    }
+                                }
+                                .onFailure { relayError = it.message ?: "Invalid relay URL." }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save relay")
+                }
+                OutlinedButton(
+                    onClick = {
+                        relayInput = ""
+                        scope.launch {
+                            container.settingsRepository.update { it.copy(relayBaseUrl = "") }
+                            onNotice("Relay removed.")
+                        }
+                    }
+                ) {
+                    Text("Clear")
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            ClickableInfoRow(
+                title = "API keys stay server-side",
+                detail = "Run /relay with a server environment secret. The client only knows this origin.",
+                icon = Icons.Outlined.Cloud,
+                onClick = null
+            )
+        } else {
+            OutlinedTextField(
+                value = apiKeyInput,
+                onValueChange = {
+                    apiKeyInput = it
+                    fieldError = null
+                },
+                label = { Text("API key") },
+                placeholder = {
+                    Text(if (settings.apiKey.isBlank()) "Paste key" else "Saved key • enter a new key to replace")
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = fieldError != null,
+                visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showKey = !showKey }) {
+                        Icon(
+                            if (showKey) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (showKey) "Hide API key" else "Show API key"
+                        )
+                    }
+                },
+                supportingText = {
+                    Text(
+                        fieldError ?: if (settings.apiKey.isBlank()) {
+                            "Stored AES-256-GCM encrypted. Never sent in a URL or log."
+                        } else {
+                            "A key is saved for ${spec.label}. Enter a new value only to replace it."
+                        },
+                        color = if (fieldError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = modelInput,
+                onValueChange = {
+                    modelInput = it
+                    fieldError = null
+                },
+                label = { Text("Model ID") },
+                placeholder = {
+                    Text(spec.defaultModel.ifBlank { "e.g. your-model-id" })
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                supportingText = {
+                    Text("Use the provider's exact model identifier.")
+                }
+            )
+            if (spec.requiresBaseUrl) {
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = baseUrlInput,
+                    onValueChange = {
+                        baseUrlInput = it
+                        fieldError = null
+                    },
+                    label = { Text("API base URL") },
+                    placeholder = { Text("https://api.example.com/v1") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = fieldError != null,
+                    supportingText = {
+                        Text("HTTPS required. The app appends /chat/completions or /messages.")
+                    }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val key = apiKeyInput.trim()
+                        if (key.isBlank() && settings.apiKey.isBlank()) {
+                            fieldError = "Enter an API key."
+                            return@Button
+                        }
+                        val model = modelInput.trim().ifBlank { spec.defaultModel }
+                        if (model.isBlank()) {
+                            fieldError = "Enter a model ID."
+                            return@Button
+                        }
+                        val normalizedBase = if (spec.requiresBaseUrl) {
+                            val result = ApiUrlPolicy.normalizeBase(baseUrlInput)
+                            val error = result.exceptionOrNull()
+                            if (error != null) {
+                                fieldError = error.message ?: "Invalid API base URL."
+                                return@Button
+                            }
+                            result.getOrThrow()
+                        } else {
+                            ""
+                        }
+                        scope.launch {
+                            container.settingsRepository.update {
+                                it.copy(
+                                    apiKey = if (key.isNotBlank()) Secret(key) else it.apiKey,
+                                    apiModel = model,
+                                    apiBaseUrl = normalizedBase
+                                )
+                            }
+                            apiKeyInput = ""
+                            fieldError = null
+                            onNotice("Saved. The key is encrypted on this device and is sent only to ${spec.label}.")
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save API settings")
+                }
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            container.settingsRepository.update { it.copy(apiKey = Secret()) }
+                            apiKeyInput = ""
+                            fieldError = null
+                            onNotice("API key removed. Direct cloud requests are disabled until you save a key.")
+                        }
+                    }
+                ) {
+                    Text("Clear key")
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            when (settings.cloudProvider) {
+                CloudProvider.OPENROUTER -> Text(
+                    "OpenRouter tip: free models use a :free suffix. The default openrouter/free router selects free models.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                CloudProvider.GOOGLE_GEMINI -> Text(
+                    "Create a Gemini API key in Google AI Studio. Free-tier limits depend on your account and model.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                else -> Unit
+            }
+            Spacer(Modifier.height(4.dp))
+            ClickableInfoRow(
+                title = "Direct key on this device",
+                detail = "Encrypted at rest with Android Keystore. Requests go directly to ${spec.label}; the relay is bypassed.",
+                icon = Icons.Outlined.Key,
+                tint = PrivacyGreen,
+                onClick = null
+            )
+        }
+
+        ClickableInfoRow(
+            title = "Cloud is a separate control",
+            detail = if (settings.cloudAssistantEnabled) {
+                "Enabled in Privacy Hub. Sensitive requests still ask each time."
+            } else {
+                "Disabled by default. Turn it on only in Privacy Hub."
+            },
+            icon = Icons.Outlined.Lock,
+            tint = PrivacyGreen,
+            onClick = onOpenPrivacy
+        )
+    }
+}

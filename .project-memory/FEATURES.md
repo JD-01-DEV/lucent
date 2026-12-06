@@ -6,13 +6,14 @@ dependency or environment), **not implemented**.
 
 | Feature | Status | Evidence / limits |
 |---|---|---|
-| Debug build | Verified 2026-12-05 | Wrapper + `assembleDebug` pass; APK ~58 MB; installed and launched on a physical Android 16 device. |
+| Debug build | Verified 2026-12-06 | Wrapper + `assembleDebug` pass; APK ~58 MB; installed and launched on a physical Android 16 device. |
+| Direct provider cloud chat | Implemented, device-verified | OpenRouter, Gemini, OpenAI, custom OpenAI-compatible and custom Claude-compatible protocols; encrypted key, provider switch clears it, errors redacted. Real Gemini (`gemini-3.5-flash-lite`) output verified on device. |
 | Text chat with rich replies | Implemented, device-verified | `ChatScreen`, `ChatViewModel`, rich summary/quiz/screen blocks; local reply verified on device. |
 | Encrypted chat history | Implemented, device-verified | AES-GCM store; persistence across force-stop/relaunch verified after fixing a retention startup data-loss bug. |
 | Local extractive summary | Implemented, device-verified | `ExtractiveOnDeviceEngine.summarize`; labeled non-generative; reply stated no text left the device. |
 | Local quiz generation | Implemented, device-verified | Three-question cloze quiz rendered; correct answer selection showed “Correct.” |
-| Cloud chat via relay | Implemented, device-verified in mock mode | Opt-in, HTTPS validation, no retries, route badge; app-to-relay requests returned mock replies with no model call. |
-| Per-request cloud consent | Implemented, device-verified | Health request showed the one-time dialog; “Keep local” sent nothing and “Send once” used the relay. |
+| Cloud chat via relay | Implemented, device-verified in mock mode | Opt-in, HTTPS validation, no retries, route badge; app-to-relay requests returned mock replies with no model call. Relay real upstream still unverified. |
+| Per-request cloud consent | Implemented, device-verified | Health request showed the one-time dialog; “Keep local” sent nothing and “Send once” used the relay, then a direct Gemini request. |
 | On-device defaults / sensitive blocking | Implemented | Router tests for screen, image, health, finance, messages. |
 | Encrypted image attachment | Implemented, photo-picker verified | Photo picker → encrypted file → preview; no cloud bytes. Camera launched, capture/return not completed. |
 | Image understanding | Not implemented | No on-device vision, no cloud image path; UI says so explicitly. |
@@ -35,10 +36,10 @@ dependency or environment), **not implemented**.
 | Screenshot protection | Implemented, verified | `FLAG_SECURE` produced a black frame except the status bar. |
 | Relay reference server | Verified 2026-12-05 | Node 26.14.0, health/chat/live mock passed, no prompt logging, limits; no auth/TLS. |
 | Relay production hardening | Not implemented | Auth, rate limiting, TLS termination, monitoring needed. |
-| Unit tests | Implemented, passing | 22 JVM tests: router, local engine, relay URL policy, retention cutoff, retention load order. |
+| Unit tests | Implemented, passing | 39 JVM tests: router (8), cloud providers (15), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2). |
 | Instrumented tests | Not implemented | Manual device pass only; emulator unusable without KVM. |
-| Device feature test | Verified 2026-12-05 | Physical Android 16: onboarding, local chat/summary/quiz, cloud mock + consent, consent scopes, photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; no crashes. |
-| Lint | Passing, 0 errors | `lintDebug` on 2026-12-05; 27 warnings remain (dependencies, Compose style). |
+| Device feature test | Verified 2026-12-06 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; plus direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. No crashes. |
+| Lint | Passing, 0 errors | `lintDebug` on 2026-12-06; 27 warnings remain (dependencies, Compose style). |
 | CI/CD | Not implemented | No pipeline. |
 | Version control | Initialized + commits | Git repository with the alpha source, runtime verification and memory. |
 
@@ -48,7 +49,8 @@ dependency or environment), **not implemented**.
 - Local-only guarantees: tests assert screen/attachment never route to cloud.
 - Consent: app-level scopes + Android permission; screen has separate enablement.
 - Retention: 3, 36, or manual; deletion cascades to attachments.
-- Cloud: off by default; keys server-side; screen/images excluded.
+- Cloud: off by default; relay keys server-side; optional direct keys encrypted
+  on-device and scoped to the selected provider; screen/images excluded.
 - Deletion: chats/activity/all verified; “all” also removes consent and relay
   configuration and returns to onboarding.
 - Honesty: no fake Nano/Live/vision/integration claims; mock-mode cloud is

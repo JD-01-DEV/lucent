@@ -175,6 +175,30 @@ data class ActivityArchive(
 )
 
 @Serializable
+enum class CloudProvider {
+    /** Self-hosted relay: model keys stay on the server. */
+    RELAY,
+    OPENROUTER,
+    GOOGLE_GEMINI,
+    OPENAI,
+    ANTHROPIC,
+    /** OpenAI-compatible endpoint such as Groq, Together, Ollama or a proxy. */
+    CUSTOM_OPENAI,
+    /** Anthropic-compatible endpoint or proxy. */
+    CUSTOM_ANTHROPIC
+}
+
+/**
+ * Wrapper that keeps an API key out of accidental logs and data-class dumps.
+ * The value is still encrypted at rest by [PrivacySettings]'s encrypted store.
+ */
+@Serializable
+data class Secret(val value: String = "") {
+    fun isBlank(): Boolean = value.isBlank()
+    override fun toString(): String = "Secret(redacted)"
+}
+
+@Serializable
 data class PrivacySettings(
     val onboardingComplete: Boolean = false,
     val historyEnabled: Boolean = true,
@@ -186,6 +210,14 @@ data class PrivacySettings(
     val cloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */
     val relayBaseUrl: String = "",
+    /** Which transport the cloud router should use. Relay remains the default. */
+    val cloudProvider: CloudProvider = CloudProvider.RELAY,
+    /** Optional direct-provider key, encrypted at rest. Empty for relay mode. */
+    val apiKey: Secret = Secret(),
+    /** Model ID; blank means use the provider's default. */
+    val apiModel: String = "",
+    /** Custom endpoint base URL; only used by CUSTOM_OPENAI/CUSTOM_ANTHROPIC. */
+    val apiBaseUrl: String = "",
     val alwaysGrantedCapabilities: Set<String> = emptySet(),
     val integrationToggles: Map<String, Boolean> = emptyMap()
 )
