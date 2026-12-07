@@ -266,3 +266,35 @@ date, status, context, decision and consequences.
 - Consequence: catalogs are app-side metadata and will need periodic updates;
   unknown/custom models remain usable. A saved model is never changed implicitly,
   and adding a provider still requires both catalog and request/parse tests.
+
+## D-023 — On-device Digital Assistant with confirmation-gated actions
+
+- Date: 2026-12-07
+- Status: accepted
+- Context: the requested Gemini-like capabilities include opening apps and
+  setting reminders, and Android's assistant role can invoke Lucent through a
+  corner swipe or a system intent. A cloud model would add latency, cost and a new
+  data path for command text, and would make device actions non-deterministic.
+- Decision: implement a deterministic on-device `AssistantCommandParser` and
+  `AssistantActionExecutor` behind a full-screen assistant surface. Parse command
+  text locally; never send it to a cloud model. Execute low-risk actions (open
+  app, Settings section, camera, web search) directly. Require a confirmation card
+  for reminders, alarms, timers, navigation and the dialer. Store reminders in
+  `reminders.enc` under the existing AES-256-GCM/Keystore envelope, pass only an
+  opaque id to WorkManager, and do not request `SCHEDULE_EXACT_ALARM`. Request
+  `ROLE_ASSISTANT` through the system dialog and also expose in-app, intent and
+  notification invocation; treat power-button/corner gestures as OEM/system
+  behavior. Do not request `QUERY_ALL_PACKAGES`; resolve launcher activities via
+  manifest `<queries>`. Pass `AlarmClock.EXTRA_SKIP_UI=true` only after Lucent's
+  own confirmation, because the clock app would otherwise ignore the requested
+  hour/minute. Include reminders in the all-data wipe and exclude local assistant
+  turns from cloud context unless the parser falls through to `AskAssistant`.
+- Why: device actions need predictable, auditable behavior and must work offline.
+  A deterministic grammar keeps the privacy posture intact, makes the command set
+  testable, and avoids giving a cloud model implicit control of the device.
+- Consequence: the assistant understands only its documented grammar; other
+  phrasing falls back to the normal assistant. Reminders can be delayed under
+  Doze, alarm/timer behavior depends on the installed clock app, and the power
+  button may remain reserved by the manufacturer. Expanding the grammar or adding
+  third-party actions requires parser/executor tests, a confirmation review and
+  updated privacy docs.

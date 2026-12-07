@@ -11,6 +11,10 @@ import com.lucent.assistant.core.data.ChatRepository
 import com.lucent.assistant.core.data.DataLifecycleManager
 import com.lucent.assistant.core.data.PrivacySettingsRepository
 import com.lucent.assistant.core.crypto.EncryptedAttachmentStore
+import com.lucent.assistant.core.assistant.AssistantInvocationBus
+import com.lucent.assistant.core.assistant.ReminderNotifier
+import com.lucent.assistant.core.assistant.ReminderRepository
+import com.lucent.assistant.core.assistant.ReminderScheduler
 import com.lucent.assistant.core.inference.AssistantOrchestrator
 import com.lucent.assistant.core.inference.CloudGateway
 import com.lucent.assistant.core.inference.ExtractiveOnDeviceEngine
@@ -56,8 +60,9 @@ class LucentApp : Application() {
  * to audit.
  */
 class AppContainer(context: Context) {
-    private val appContext = context.applicationContext
+    val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    val assistantInvocation = AssistantInvocationBus()
 
     private val _dataDeletionEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val dataDeletionEvents = _dataDeletionEvents.asSharedFlow()
@@ -69,6 +74,8 @@ class AppContainer(context: Context) {
     val settingsRepository = PrivacySettingsRepository(appContext)
     val chatRepository = ChatRepository(appContext)
     val activityRepository = ActivityRepository(appContext)
+    val reminderRepository = ReminderRepository(appContext)
+    val reminderScheduler = ReminderScheduler(appContext)
 
     private val attachmentStore = EncryptedAttachmentStore(appContext)
     val attachmentManager = AttachmentManager(appContext, attachmentStore)
@@ -98,14 +105,18 @@ class AppContainer(context: Context) {
         activity = activityRepository,
         settings = settingsRepository,
         attachments = attachmentStore,
-        resetConsent = consentManager::reset
+        resetConsent = consentManager::reset,
+        cancelReminders = reminderScheduler::cancelAll,
+        clearReminders = reminderRepository::clear
     )
 
     init {
+        ReminderNotifier.ensureChannel(appContext)
         appScope.launch {
             settingsRepository.load()
             consentManager.initialize()
             activityRepository.load()
+            reminderRepository.load()
             dataLifecycle.applyRetentionPolicy()
         }
     }

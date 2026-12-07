@@ -7,6 +7,8 @@ dependency or environment), **not implemented**.
 | Feature | Status | Evidence / limits |
 |---|---|---|
 | Debug build | Verified 2026-12-07 | Wrapper + `assembleDebug` pass; APK ~58 MB; installed and launched on a physical Android 16 device. |
+| Digital Assistant | Implemented, device-verified | Full-screen surface, deterministic on-device parser, assistant role, Settings/Chat/notification invocation, app/Settings/camera/web-search launch, confirmed reminders/alarms/timers/navigation/dialer. Power-button hold is OEM-controlled on the test device; corner swipe works with the role. |
+| Reminders | Implemented, device-verified | Encrypted `reminders.enc`, WorkManager scheduling with opaque id, notification permission handling, list/delete, fired-reminder purge, all-data wipe cancellation. Delivery can be delayed under Doze; no exact-alarm permission. |
 | Direct provider cloud chat | Implemented, device-verified | OpenRouter, Gemini, OpenAI, Anthropic, custom OpenAI-compatible and custom Claude-compatible protocols; encrypted key, provider switch clears it, errors redacted. Built-in providers show a curated model dropdown; custom endpoints keep manual model entry. Real Gemini (`gemini-3.5-flash-lite`) output and the model picker verified on device. |
 | Text chat with rich replies | Implemented, device-verified | `ChatScreen`, `ChatViewModel`, rich summary/quiz/screen blocks; local reply verified on device. |
 | Markdown-rendered replies | Implemented, device-verified | `MarkdownParser`/`MarkdownText` render headings, lists, tables, fenced code, quotes, rules, emphasis, inline code and HTTPS links; images render as alt text and are never fetched. Device test showed no raw `**`/fence markers. |
@@ -22,11 +24,11 @@ dependency or environment), **not implemented**.
 | Live voice transport | Scaffolded, lifecycle device-verified | PCM16 WebSocket + FGS notification and STOP verified against the mock relay; audio is discarded upstream, no device audio-quality test. |
 | Gemini Live bidirectional model | Not implemented | No upstream bridge, no 45+ language translation. |
 | Screen context snapshot | Implemented but trigger-limited | Accessibility, redaction, bounds; own-package exclusion verified. Chat invocation cannot capture a third-party app yet. |
-| Screen actions/automation | Not implemented | Documented only; requires reviewed executor. |
+| Screen actions/automation | Not implemented | The assistant launches standard intents but cannot tap, type into, or automate another app's UI. |
 | Gemini Nano | Scaffolded | AICore detection; `isAvailable()` false. |
 | AISeal | Scaffolded/documented | Android 17+ integration point; no code. |
-| App integrations (Gmail, Calendar, Photos, YouTube, Search) | Not implemented | Listed as “not connected”; no OAuth/tokens. |
-| Action proposals + confirmation | Implemented as safety gate | Executor refuses because no connector. |
+| App integrations (Gmail, Calendar, Photos, YouTube, Search) | Not implemented | No OAuth/tokens; “not connected” in the UI. |
+| Action proposals + confirmation | Implemented | The Digital Assistant executes a reviewed local command set; side-effecting actions show a confirmation card. Third-party content actions still have no connector. |
 | Privacy Hub | Implemented, device-verified | Permission scopes, revocation, activity, retention, deletion, cloud disclosure. |
 | Activity dashboard | Implemented, device-verified | Metadata only; capped at 500; entries and “Clear activity” verified. |
 | Auto-delete 3/36/manual | Implemented, startup regression fixed | Daily worker + immediate purge; UTC calendar-month cutoff + 5 retention tests; archives now load before purge. |
@@ -37,9 +39,9 @@ dependency or environment), **not implemented**.
 | Screenshot protection | Implemented, verified | `FLAG_SECURE` produced a black frame except the status bar. |
 | Relay reference server | Verified 2026-12-05 | Node 26.14.0, health/chat/live mock passed, no prompt logging, limits; no auth/TLS. |
 | Relay production hardening | Not implemented | Auth, rate limiting, TLS termination, monitoring needed. |
-| Unit tests | Implemented, passing | 54 JVM tests: router (8), cloud providers (19), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2), Markdown parser (7), Markdown inline (4). |
+| Unit tests | Implemented, passing | 70 JVM tests: router (8), cloud providers (19), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2), Markdown parser (7), Markdown inline (4), Digital Assistant parser/action (16). |
 | Instrumented tests | Not implemented | Manual device pass only; emulator unusable without KVM. |
-| Device feature test | Verified 2026-12-07 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. The 2026-12-07 pass verified the Gemini model dropdown and Markdown table/lists/inline-code/fenced-code rendering with no raw markers. No crashes. |
+| Device feature test | Verified 2026-12-07 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. The 2026-12-07 pass also verified the Gemini model dropdown, Markdown rendering with no raw markers, and the Digital Assistant: assistant-role/in-app/notification invocation, “open calculator”, confirmed encrypted reminder creation/list/delete/delivery, alarm and timer handoff to Fossify Clock, and a past-time refusal. Power-button hold stayed OEM-reserved. No crashes. |
 | Lint | Passing, 0 errors | `lintDebug` on 2026-12-07; 27 warnings remain (dependencies, Compose style). |
 | CI/CD | Not implemented | No pipeline. |
 | Version control | Initialized + commits | Git repository with the alpha source, runtime verification and memory. |
@@ -54,7 +56,9 @@ dependency or environment), **not implemented**.
   on-device and scoped to the selected provider; screen/images excluded.
 - Markdown: assistant replies render common formatting; remote images are never
   fetched and only HTTPS links are clickable.
-- Deletion: chats/activity/all verified; “all” also removes consent and relay
-  configuration and returns to onboarding.
+- Deletion: chats/activity/all verified; “all” also removes reminders, consent and
+  relay configuration and returns to onboarding.
+- Assistant: commands parse on-device; side-effecting actions require confirmation;
+  reminders are encrypted and scheduled without exact-alarm permission.
 - Honesty: no fake Nano/Live/vision/integration claims; mock-mode cloud is
   labeled as such.

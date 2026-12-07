@@ -1,5 +1,10 @@
 package com.lucent.assistant.ui.settings
 
+import android.app.role.RoleManager
+import android.content.Intent
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
@@ -29,7 +35,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,8 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.BuildConfig
@@ -50,6 +61,7 @@ import com.lucent.assistant.ui.components.ClickableInfoRow
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.SectionCard
 import com.lucent.assistant.ui.components.SimpleTopBar
+import com.lucent.assistant.ui.theme.PrivacyAmber
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,6 +80,28 @@ fun SettingsScreen(
     var showOnboardingAgain by remember { mutableStateOf(false) }
 
     val active = liveState.status == LiveStatus.CONNECTED || liveState.status == LiveStatus.CONNECTING
+
+    val roleManager = remember { context.getSystemService(RoleManager::class.java) }
+    var roleRefresh by remember { mutableIntStateOf(0) }
+    val roleAvailable = remember(roleRefresh) {
+        roleManager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true
+    }
+    val roleHeld = remember(roleRefresh) {
+        roleManager?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+    }
+    val roleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        roleRefresh++
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) roleRefresh++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     Column(Modifier.fillMaxSize()) {
         SimpleTopBar(
@@ -99,6 +133,100 @@ fun SettingsScreen(
                 onNotice = { notice = it },
                 onOpenPrivacy = onOpenPrivacy
             )
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard(
+                title = "Digital assistant",
+                subtitle = "System entry point and on-device actions."
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                roleHeld -> "Lucent is your default assistant"
+                                roleAvailable -> "Assistant role is available"
+                                else -> "Assistant role is unavailable"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            when {
+                                roleHeld -> "Android will route the assistant gesture here."
+                                roleAvailable -> "Set the role to use the system gesture instead of opening Lucent manually."
+                                else -> "This device does not expose the Android assistant role."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PrivacyPill(
+                        text = when {
+                            roleHeld -> "Default"
+                            roleAvailable -> "Not set"
+                            else -> "Unavailable"
+                        },
+                        icon = Icons.Outlined.AutoAwesome,
+                        tint = if (roleHeld) MaterialTheme.colorScheme.primary else PrivacyAmber
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Open apps, set encrypted reminders, launch alarms and timers, search the web, navigate, " +
+                        "and prefill the dialer. Calls, messages, and payments still require your confirmation in the target app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = { container.assistantInvocation.request() },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text("Open assistant")
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(
+                        onClick = {
+                            if (roleHeld) {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }.onFailure {
+                                    notice = "Android did not open default-app settings."
+                                }
+                            } else if (roleManager != null && roleAvailable) {
+                                runCatching {
+                                    roleLauncher.launch(
+                                        roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT)
+                                    )
+                                }.onFailure {
+                                    notice = "Android did not open the assistant role prompt."
+                                }
+                            } else {
+                                notice = "This device does not expose the Android assistant role."
+                            }
+                        },
+                        enabled = roleHeld || (roleAvailable && roleManager != null)
+                    ) {
+                        Text(if (roleHeld) "Change" else "Set default")
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Android owns the power-button hold and the corner swipe. They open whichever app holds the " +
+                        "assistant role; some manufacturers reserve the gesture for their own assistant. In that case " +
+                        "use the Lucent icon in Chat or the button above.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(Modifier.height(12.dp))
 
@@ -161,6 +289,11 @@ fun SettingsScreen(
                 StatusLine("On-device LLM", "Not compiled · AICore ${if (container.aicoreDetected) "detected" else "not detected"}")
                 StatusLine("Local extractive engine", "Available · summaries, quizzes, smart fallback")
                 StatusLine("Screen context", "Accessibility service · local-only, in-memory")
+                StatusLine(
+                    "Digital assistant",
+                    if (roleHeld) "Default assistant · system gesture" else "In-app only · assistant role not set"
+                )
+                StatusLine("Local actions", "Apps, reminders, alarms, timers, search, maps, dialer")
                 StatusLine("AISeal", "Integration point · requires Android 17+ / OEM support")
                 StatusLine("At-rest encryption", "AES-256-GCM · Android Keystore")
                 StatusLine(

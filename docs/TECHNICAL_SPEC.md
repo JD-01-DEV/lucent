@@ -12,6 +12,8 @@ Lucent is a privacy-first Android assistant. It combines:
 - local screen understanding through an AccessibilityService;
 - a Gemini Live–style voice session over a self-hosted relay;
 - on-device content tasks (extractive summaries and quizzes);
+- an on-device Digital Assistant for common device actions, reminders, alarms and
+  timers, exposed through Android's assistant role and an in-app surface;
 - a privacy hub with per-use consent, activity receipts, retention and deletion;
 - a router that decides local vs. cloud before any network call.
 
@@ -31,10 +33,11 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
 | Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
+| Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, app/Settings/camera/search launch, confirmed reminders/alarms/timers/navigation/dialer. See §4.6. |
 | Gemini Nano | Adapter seam only | `GeminiNanoEngine.isAvailable()` is intentionally `false`; no preview SDK pinned. |
 | AISeal | Documented integration point | Requires Android 17+/OEM support; not compiled. |
 | App integrations | Not connected | No OAuth, no fake toggles. |
-| Screen actions | Not implemented | Only local reading; actions require a reviewed executor. |
+| Screen actions/automation | Not implemented | The assistant launches standard intents; it cannot tap, type into, or automate another app's UI. |
 | Training | Never | No pipeline exists; control is locked off. |
 | Telemetry | None | No analytics SDK, no ad ID. |
 
@@ -43,7 +46,11 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 ```mermaid
 flowchart LR
     subgraph Device["Android device"]
-        UI["Compose UI<br/>Chat · Live · Privacy · Settings"]
+        UI["Compose UI<br/>Chat · Assistant · Live · Privacy · Settings"]
+        ASST["AssistantScreen + ViewModel"]
+        ACT["Command parser + executor<br/>(on-device, deterministic)"]
+        REM["Reminders<br/>encrypted + WorkManager"]
+        APPS["Apps · Settings · Clock<br/>Maps · Dialer"]
         VM["ChatViewModel"]
         ORCH["AssistantOrchestrator"]
         ROUTER["InferenceRouter<br/>(pure policy)"]
@@ -66,6 +73,11 @@ flowchart LR
     end
 
     UI --> VM --> ORCH
+    UI --> ASST --> ACT
+    ASST -->|"unrecognized command"| ORCH
+    ACT -->|"local intents"| APPS
+    ACT --> REM
+    REM --> STORE
     ORCH --> ROUTER
     ORCH --> LOCAL
     ORCH --> NANO
@@ -87,6 +99,7 @@ com.lucent.assistant
 ├── LucentApp.kt              Application + explicit AppContainer (manual DI)
 ├── MainActivity.kt           Edge-to-edge entry point, FLAG_SECURE
 ├── core/
+│   ├── assistant/            Command parser, action executor, reminders, invocation bus
 │   ├── crypto/               Keystore AES-GCM stores, AtomicFile writes
 │   ├── data/                 Repositories, attachments, retention lifecycle
 │   ├── inference/            Router, orchestrator, local engine, Nano seam, cloud gateway
@@ -96,7 +109,7 @@ com.lucent.assistant
 │   ├── screen/               Screen provider, accessibility helpers
 │   └── worker/               Daily retention worker
 ├── service/                  LiveSessionService, ScreenContextService
-└── ui/                       Chat, Live, Privacy Hub, Settings, onboarding, components
+└── ui/                       Chat, Live, Privacy Hub, Settings, onboarding, assistant, components
 ```
 
 There is **no DI framework**. `AppContainer` constructs the graph explicitly so
@@ -206,7 +219,7 @@ flowchart TD
     A["Privacy Hub action"] --> B{"Target"}
     B -->|Chats| C["Delete encrypted chat file + attachment ciphertext"]
     B -->|Activity| D["Delete metadata archive"]
-    B -->|All| E["Chats + activity + attachments"]
+    B -->|All| E["Chats + activity + attachments<br/>reminders + settings + consent"]
     F["Daily RetentionWorker"] --> G["Apply 3 / 36 / never policy"]
     G --> C
     G --> D
@@ -214,6 +227,57 @@ flowchart TD
     D --> H
     E --> H
 ```
+
+### 4.6 Digital Assistant and reminders
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant A as AssistantScreen
+    participant P as Command parser
+    participant E as Action executor
+    participant W as WorkManager
+
+    U->>A: "remind me to call Sam at 6 pm"
+    A->>P: parse (local, no network)
+    P-->>A: SetReminder(text, triggerAt)
+    A-->>U: Confirmation card
+    U->>A: Run
+    A->>E: execute(confirmed action)
+    E->>W: schedule one-time work (opaque id)
+    E-->>A: Reminder set
+    Note over W: At trigger time, ReminderWorker reads the<br/>encrypted text and posts a notification.<br/>Doze may delay delivery.
+```
+
+`AssistantCommandParser` is a deterministic, unit-tested parser. It recognizes a
+small command set and returns a typed action; unrecognized prompts go to the
+normal privacy router and are never sent to a model just because the assistant
+was opened. The executor launches standard Android intents and makes no network
+call.
+
+- **Direct actions:** open an installed app (resolved from launcher activities),
+  open a Settings section, open the camera, open a web search, and read the local
+  time, date or battery level.
+- **Confirmed actions:** reminders, alarms, timers, navigation and the dialer show
+  a confirmation card first. The dialer is prefilled but no call is placed; maps
+  opens with the destination but Lucent does not request location permission.
+- **Alarms and timers** use `AlarmClock.ACTION_SET_ALARM` /
+  `ACTION_SET_TIMER` with `EXTRA_SKIP_UI=true` because Lucent has already
+  confirmed the action. The clock app owns the alarm/timer; Lucent runs no
+  background alarm service.
+- **Reminders** are stored in `reminders.enc` under the same AES-256-GCM +
+  Keystore envelope as chats. Only an opaque reminder id is passed to
+  WorkManager, which reads the text from the encrypted store when the work runs.
+  Lucent does not request `SCHEDULE_EXACT_ALARM`, so delivery can be delayed
+  under Doze. Notification content follows the device's lock-screen visibility
+  settings. Fired reminders are purged on the next load; “Delete all local data”
+  cancels scheduled work and removes the archive.
+- **Invocation:** Lucent requests Android's `ROLE_ASSISTANT` through the system
+  role dialog and handles `ACTION_ASSIST` / `ACTION_VOICE_COMMAND`. The
+  power-button hold and corner swipe are system/OEM gestures: the corner swipe
+  works when Lucent holds the role, while the power-button hold on the test device
+  is reserved by the manufacturer. The same surface is available from Settings,
+  the Chat top bar, and reminder notifications.
 
 ## 5. Privacy and consent model
 
@@ -250,7 +314,9 @@ also fails closed because `canUse()` checks both.
 `buildCloudMessages()` includes only messages with `cloudSafe == true` and
 non-blank text, capped at 12 history messages / 16 wire messages. The current
 prompt is explicitly added after consent. Local-only replies, screen answers,
-attachment answers and error messages are excluded.
+attachment answers and error messages are excluded. Digital-assistant commands
+and action results are local-only; only an unrecognized `AskAssistant` turn can
+enter the cloud path, with the same per-request consent.
 
 ### 5.4 Storage
 
@@ -262,6 +328,9 @@ attachment answers and error messages are excluded.
 - Attachments are individual encrypted files; no plaintext thumbnail cache.
 - Activity log stores metadata only: event type, label, route, coarse category,
   timestamp. Never prompt text, screen text, captions or model output.
+- Reminder text and trigger times live in `reminders.enc`, encrypted with the
+  same envelope. WorkManager receives only an opaque id. Fired reminders are
+  purged on load; the all-data wipe cancels pending work and deletes the archive.
 - `FLAG_SECURE` blocks screenshots and recents thumbnails.
 - Direct-provider API keys are stored inside the encrypted settings envelope; the
   key is never written to logs, URLs, activity metadata, chat history or the
@@ -356,12 +425,17 @@ model-listing endpoint or add a network destination.
 | `ACCESS_NETWORK_STATE` | Refuse cloud requests offline; no queuing. |
 | `RECORD_AUDIO` | Dictation and Live; requested at first use. |
 | `CAMERA` | Take a photo on explicit tap only. |
-| `POST_NOTIFICATIONS` | Persistent Live microphone indicator. |
+| `POST_NOTIFICATIONS` | Persistent Live microphone indicator and reminder delivery. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | Live session while backgrounded. |
 | `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
+| `RoleManager.ROLE_ASSISTANT` | Opt-in system role request; enables assistant invocation. |
 | Photo picker | Scoped selection; no `READ_MEDIA_IMAGES`. |
 
-Not requested: location, contacts, SMS, call log, broad storage, ad ID.
+Not requested: location, contacts, SMS, call log, broad storage, ad ID,
+`QUERY_ALL_PACKAGES` or `SCHEDULE_EXACT_ALARM`. Manifest `<queries>` covers
+launcher activities and the intent types the assistant opens; reminders use
+WorkManager and may be delayed under Doze. Alarm and timer intents are handed to
+the user's clock app, which owns their scheduling.
 
 ## 8. Sample code
 
@@ -424,13 +498,22 @@ fun `screen context can never route to cloud`() {
 2. **No Nano model:** adapter is a seam only.
 3. **No cloud vision:** images stay local and cannot be described.
 4. **No real Live upstream:** relay is mock-only; no 45+ language translation.
-5. **No app integrations or action execution:** proposals are gated and then
-   explicitly refused because no connector exists.
+5. **No third-party app integrations:** OAuth connectors (Gmail, Calendar,
+   Photos) do not exist. The Digital Assistant can launch apps and use standard
+   Android intents, but it cannot read or modify another app's content or automate
+   its UI.
 6. **AISeal is documentation-only.**
 7. **Compromise of the device or relay operator** remains out of scope of app
    controls; the relay must add authentication, rate limiting and TLS termination.
 8. **Accessibility is powerful:** only enabled by the user, bounded, redacted, and
    never used for automation in this build.
+9. **Digital Assistant scope is intentionally small:** the deterministic parser
+   covers the documented commands; other phrasing falls back to the normal
+   assistant. It is not a general natural-language device agent.
+10. **Assistant triggers are platform-controlled:** power-button hold and corner
+    swipe belong to Android/OEM; Lucent only receives the assistant role.
+    Reminders can be delayed under Doze, and alarm/timer behavior depends on the
+    installed clock app.
 
 ## 10. Verification
 
@@ -445,15 +528,25 @@ A workstation with JDK 17 and Android SDK 35 can run:
 Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
 quiz generation, relay-URL policy, retention, Markdown block parsing and inline
-styling. On 2026-12-07 all three commands passed on JDK 17 / Android SDK 35:
-`assembleDebug` produced a debug APK, 54 JVM unit tests passed, and lint reported
-0 errors and 27 warnings. The same build was installed on a physical Android 16
-device; real Gemini output, per-request consent, attachment-local-only behavior,
-the provider model dropdown and Markdown rendering of a table, lists, inline
-code and a fenced block were verified without raw markers. Absence of
-key/prompt leakage was rechecked. Instrumented UI/permission tests are still not
-included. Re-check `PROJECT_STATE.md` before assuming a later change still
-builds.
+styling, plus the Digital Assistant command/time parser. On 2026-12-07 all three
+commands passed on JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK,
+70 JVM unit tests passed, and lint reported 0 errors and 27 warnings. The same
+build was installed on a physical Android 16 device; real Gemini output,
+per-request consent, attachment-local-only behavior, the provider model dropdown
+and Markdown rendering of a table, lists, inline code and a fenced block were
+verified without raw markers.
+
+The Digital Assistant was device-verified separately: invocation through
+`ACTION_ASSIST`, `ACTION_VOICE_COMMAND`, the Settings button, the Chat top-bar
+button and the assistant-role corner swipe; “open calculator” launched the
+installed app; a confirmed reminder was stored encrypted, listed, deleted and
+delivered by WorkManager with a notification that reopened Lucent; a 7:30 AM
+alarm appeared in Fossify Clock; and a one-minute timer started there. A
+compound reminder phrase kept “meet in the office” as its text, and a past time
+was refused without saving. Power-button hold is OEM-controlled on the realme
+test device and did not open Lucent. Absence of key/prompt leakage was rechecked.
+Instrumented UI/permission tests are still not included. Re-check
+`PROJECT_STATE.md` before assuming a later change still builds.
 
 ## 11. Acceptance criteria for the alpha
 
@@ -472,4 +565,10 @@ builds.
 - Assistant Markdown never shows raw emphasis/fence markers and never triggers a
   remote image fetch; only HTTPS links are clickable.
 - Live has a persistent foreground notification while the microphone is active.
+- Digital-assistant commands are parsed on-device; only unrecognized prompts can
+  enter the existing cloud path with consent.
+- Side-effecting assistant actions require confirmation, and reminders are
+  encrypted and removed by the all-data wipe.
+- The app does not request `QUERY_ALL_PACKAGES`; app lookup uses launcher-visible
+  activities.
 - Relay rejects malformed/oversized bodies and never logs prompt bodies.

@@ -24,6 +24,9 @@ Last updated: 2026-12-07
 - **Not present on the default PATH:** JDK, Android SDK, Gradle wrapper
   distribution cache, Node.js, npm, or system git. These were provisioned
   outside the repository where noted below.
+- Portable **git 2.55.0** is available at
+  `$HOME/.local/share/lucent-toolchain/git/usr/bin/git`; it is not on the default
+  PATH. Set `GIT_EXEC_PATH` as shown below before committing or pushing.
 
 ## Toolchain used for verification
 
@@ -114,7 +117,21 @@ Commands used:
 ```bash
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell am start -W -n com.lucent.assistant.debug/com.lucent.assistant.MainActivity
+# Assistant-role testing (restore the previous holder afterward):
+adb shell cmd role add-role-holder android.app.role.ASSISTANT com.lucent.assistant.debug
+adb shell cmd role remove-role-holder android.app.role.ASSISTANT com.lucent.assistant.debug
 ```
+
+Device-testing notes:
+
+- `FLAG_SECURE` blocks `screencap`; read Lucent's UI with
+  `adb shell uiautomator dump /sdcard/ui.xml` and pull the XML instead.
+- Fossify Clock's animated screen can keep `uiautomator` from reaching idle; use
+  `adb exec-out screencap -p > /tmp/clock.png` and inspect the image.
+- Power-button long-press is OEM-reserved on the realme RMX5250 and does not
+  invoke Lucent. Corner swipe works only while Lucent holds `ROLE_ASSISTANT`.
+- Reminder notifications need `POST_NOTIFICATIONS` on API 33+; WorkManager can
+  delay delivery under Doze.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -127,9 +144,10 @@ for normal development.
 ## Verification results
 
 - `assembleDebug`: **passed** on 2026-12-07 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 54 tests: 8 router, 19 cloud-provider,
+- `testDebugUnitTest`: **passed**, 70 tests: 8 router, 19 cloud-provider,
   6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
-  2 retention-load-order, 7 Markdown parser, 4 Markdown inline.
+  2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 16 Digital
+  Assistant parser/action.
 - `lintDebug`: **passed** on 2026-12-07 with 0 errors and 27 warnings (dependency
   updates, Compose style, and a frequently-changing-state performance warning).
   Re-run after UI changes.
@@ -141,11 +159,14 @@ for normal development.
   added a real direct Gemini key, real replies, sensitive approve/decline, a
   transient 503 surfaced without a key leak, and a local-only attachment. The
   2026-12-07 pass added the Gemini model dropdown and Markdown rendering of a
-  table, lists, inline code and a fenced block with no raw markers. No
-  crash-buffer entries in the final pass. Third-party screen capture,
-  notification denial, camera capture/return and Live audio quality remain
-  unverified; direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on
-  provider switch also remain unverified.
+  table, lists, inline code and a fenced block with no raw markers. The same day's
+  Digital Assistant pass verified assistant-role/in-app/notification invocation,
+  “open calculator”, encrypted reminder creation/list/delete/delivery, a 7:30 AM
+  alarm and a one-minute timer in Fossify Clock, and a past-time refusal. No
+  crash-buffer entries in the final pass. Third-party screen capture, notification
+  denial, Doze-delayed reminders, power-button invocation, camera capture/return
+  and Live audio quality remain unverified; direct OpenAI/Anthropic/OpenRouter
+  keys and saved-key clearing on provider switch also remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

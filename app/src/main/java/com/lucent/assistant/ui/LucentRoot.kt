@@ -20,8 +20,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
+import com.lucent.assistant.ui.assistant.AssistantScreen
 import com.lucent.assistant.ui.chat.ChatScreen
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.LucentGradient
@@ -94,6 +97,24 @@ private fun SplashScreen() {
 @Composable
 private fun MainShell(container: AppContainer) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var handledAssistantRequest by rememberSaveable { mutableStateOf(0L) }
+    val assistantRequests by container.assistantInvocation.requests.collectAsStateWithLifecycle()
+
+    LaunchedEffect(assistantRequests) {
+        if (assistantRequests > handledAssistantRequest) {
+            handledAssistantRequest = assistantRequests
+            showAssistant = true
+        }
+    }
+
+    if (showAssistant) {
+        AssistantScreen(
+            container = container,
+            onClose = { showAssistant = false }
+        )
+        return
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -128,7 +149,11 @@ private fun MainShell(container: AppContainer) {
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             when (selectedTab) {
-                0 -> ChatScreen(container = container, onOpenPrivacy = { selectedTab = 2 })
+                0 -> ChatScreen(
+                    container = container,
+                    onOpenPrivacy = { selectedTab = 2 },
+                    onOpenAssistant = { container.assistantInvocation.request() }
+                )
                 1 -> LiveScreen(container = container, onOpenSettings = { selectedTab = 3 })
                 2 -> PrivacyHubScreen(container = container, onOpenSettings = { selectedTab = 3 })
                 else -> SettingsScreen(container = container, onOpenPrivacy = { selectedTab = 2 })

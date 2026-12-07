@@ -193,3 +193,39 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Not verified: real-key OpenRouter/OpenAI/Anthropic requests or their dropdowns
   on device, and clearing a saved key by switching providers. The catalog is
   app-side metadata and adds no model-listing network call.
+
+## 2026-12-07 — On-device Digital Assistant, reminders and assistant role
+
+- Added a full-screen, Gemini-style Digital Assistant invoked by Android's
+  assistant role, `ACTION_ASSIST` / `ACTION_VOICE_COMMAND`, the Settings “Open
+  assistant” button, the Chat top bar, and reminder notifications.
+  `AssistantCommandParser` is a deterministic on-device grammar; unrecognized
+  prompts fall through to the existing local/cloud router.
+- Added `AssistantActionExecutor`: open an installed app (launcher activities
+  only; no `QUERY_ALL_PACKAGES`), Settings sections, camera, web search,
+  navigation, dialer, time/date/battery, reminders, alarms, timers and reminder
+  listing. Low-risk actions run directly; reminders, alarms, timers, navigation
+  and the dialer show a confirmation card first. Alarms/timers pass
+  `AlarmClock.EXTRA_SKIP_UI=true` only after Lucent's own confirmation.
+- Added encrypted reminders (`reminders.enc`) scheduled with WorkManager using an
+  opaque id, a reminder notification channel with permission-aware delivery,
+  list/delete, fired-record purge on load, and cancellation/removal in “Delete all
+  local data”. No exact-alarm permission is requested, so Doze may delay delivery.
+- Fixed an assistant cloud-context bug: the current turn was duplicated in history
+  and stayed eligible after a declined consent. It is now excluded until a cloud
+  reply succeeds. Fixed compound reminder text such as “meet in the office in 20
+  minutes” being over-cleaned.
+- Added `AssistantCommandParserTest` (16 tests). `assembleDebug`,
+  `testDebugUnitTest` (70 tests) and `lintDebug` (0 errors, 27 warnings) pass.
+- Verified on the physical Android 16 device: assistant-role corner swipe,
+  `ACTION_ASSIST`, `ACTION_VOICE_COMMAND`, Settings and Chat invocation; “open
+  calculator” launched the installed app; a confirmed reminder was stored
+  encrypted, listed, deleted and delivered by WorkManager, and its notification
+  reopened Lucent; a 7:30 AM alarm and a one-minute timer were handed to Fossify
+  Clock; a past-time reminder was refused without saving. The role was restored to
+  its original holder. Power-button hold remained OEM-reserved and did not invoke
+  Lucent.
+- Not verified: assistant behavior with notification permission denied or under
+  Doze-delayed WorkManager, real-key OpenRouter/OpenAI/Anthropic requests, clearing
+  a saved key on provider switch, third-party screen capture, camera return and
+  Live upstream/audio quality.

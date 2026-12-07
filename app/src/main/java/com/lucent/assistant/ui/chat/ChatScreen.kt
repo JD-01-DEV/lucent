@@ -125,7 +125,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ChatScreen(
     container: AppContainer,
-    onOpenPrivacy: () -> Unit
+    onOpenPrivacy: () -> Unit,
+    onOpenAssistant: () -> Unit = {}
 ) {
     val viewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(container))
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -221,7 +222,8 @@ fun ChatScreen(
             cloudEnabled = settings.cloudAssistantEnabled,
             onHistory = { viewModel.setHistoryOpen(true) },
             onNewChat = viewModel::startNewChat,
-            onPrivacy = onOpenPrivacy
+            onPrivacy = onOpenPrivacy,
+            onAssistant = onOpenAssistant
         )
 
         Box(Modifier.weight(1f)) {
@@ -444,7 +446,8 @@ private fun ChatTopBar(
     cloudEnabled: Boolean,
     onHistory: () -> Unit,
     onNewChat: () -> Unit,
-    onPrivacy: () -> Unit
+    onPrivacy: () -> Unit,
+    onAssistant: () -> Unit
 ) {
     Row(
         Modifier
@@ -465,6 +468,13 @@ private fun ChatTopBar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+        IconButton(onClick = onAssistant) {
+            Icon(
+                Icons.Outlined.AutoAwesome,
+                contentDescription = "Open digital assistant",
+                tint = MaterialTheme.colorScheme.primary
+            )
         }
         IconButton(onClick = onHistory) {
             Icon(Icons.Outlined.History, contentDescription = "Conversation history")

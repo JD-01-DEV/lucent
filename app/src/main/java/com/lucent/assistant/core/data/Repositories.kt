@@ -168,7 +168,10 @@ class DataLifecycleManager(
     private val settings: PrivacySettingsRepository,
     private val attachments: com.lucent.assistant.core.crypto.EncryptedAttachmentStore,
     /** Clears the in-memory consent ledger after the settings file is wiped. */
-    private val resetConsent: () -> Unit
+    private val resetConsent: () -> Unit,
+    /** Cancels scheduled reminder work before its encrypted store is removed. */
+    private val cancelReminders: () -> Unit,
+    private val clearReminders: suspend () -> Unit
 ) {
     suspend fun applyRetentionPolicy(): Int {
         val current = settings.awaitLoaded()
@@ -179,9 +182,11 @@ class DataLifecycleManager(
         // "All local data" includes the consent ledger and relay configuration,
         // not just conversation content. Wiping settings returns the app to
         // first-run onboarding on the next frame.
+        cancelReminders()
         chats.deleteAll()
         activity.clear()
         attachments.deleteAll()
+        clearReminders()
         settings.wipe()
         resetConsent()
     }

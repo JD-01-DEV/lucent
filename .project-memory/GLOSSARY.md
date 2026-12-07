@@ -19,7 +19,10 @@
 | **API key (direct)** | Provider credential stored only inside the encrypted settings envelope; sent only to the selected provider and cleared on provider switch. |
 | **Cloud disclosure** | Human-readable statement of relay or provider host, categories, training/retention posture, shown before sending. |
 | **Pending cloud consent** | `PendingCloudConsent`; a request paused until the user approves once or declines. |
-| **Safety gate** | Confirmation requirement before an action; in this alpha the action is then refused because no connector exists. |
+| **Safety gate** | Confirmation requirement before a side-effecting action; the Digital Assistant executes a reviewed local command set after “Run”, while third-party content actions remain unconnected. |
+| **Digital Assistant** | The full-screen assistant surface and on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation and the dialer. |
+| **Command parser** | `AssistantCommandParser`; deterministic, local-only grammar that returns a typed action or `AskAssistant`. |
+| **Reminder** | Locally stored text + trigger time, encrypted in `reminders.enc`; WorkManager posts a notification, with no exact-alarm permission. |
 | **Screen snapshot** | Bounded, redacted, in-memory JSON of visible accessibility nodes. |
 | **FLAG_SECURE** | Android window flag preventing screenshots and recents previews. |
 | **StrongBox** | Hardware-backed Keystore; used when available, with fallback. |

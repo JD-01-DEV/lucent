@@ -1,0 +1,758 @@
+package com.lucent.assistant.ui.assistant
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.lucent.assistant.AppContainer
+import com.lucent.assistant.core.assistant.AssistantAction
+import com.lucent.assistant.core.assistant.Reminder
+import com.lucent.assistant.core.assistant.formatTrigger
+import com.lucent.assistant.core.model.RichBlock
+import com.lucent.assistant.core.privacy.Capability
+import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.ui.components.BrandMark
+import com.lucent.assistant.ui.components.ConsentScopeDialog
+import com.lucent.assistant.ui.components.ExplicitCloudDialog
+import com.lucent.assistant.ui.components.LucentGradient
+import com.lucent.assistant.ui.components.MarkdownText
+import com.lucent.assistant.ui.components.PrivacyPill
+import com.lucent.assistant.ui.components.RouteBadge
+import com.lucent.assistant.ui.components.VoiceInputDialog
+import kotlinx.coroutines.launch
+
+@Composable
+fun AssistantScreen(
+    container: AppContainer,
+    onClose: () -> Unit
+) {
+    val viewModel: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val listState = rememberLazyListState()
+
+    var showVoice by remember { mutableStateOf(false) }
+    var showMicConsent by remember { mutableStateOf(false) }
+    var pendingMicScope by remember { mutableStateOf(GrantScope.SESSION) }
+    var inlineNotice by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(onBack = onClose)
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            scope.launch {
+                container.consentManager.grant(Capability.MICROPHONE, pendingMicScope)
+                if (pendingMicScope == GrantScope.ONCE) {
+                    container.consentManager.consumeOnce(Capability.MICROPHONE)
+                }
+                showVoice = true
+            }
+        } else {
+            inlineNotice = "Microphone permission was not granted. Nothing was captured."
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        // Whether or not the OS grant succeeds, the reminder is still saved and
+        // visible in Lucent. The executor reports the notification state.
+        viewModel.confirmPendingAction()
+    }
+
+    LaunchedEffect(state.turns.size, state.isWorking, state.pendingAction, state.pendingClarification) {
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0) listState.animateScrollToItem(count - 1)
+    }
+
+    fun requestVoice() {
+        if (container.consentManager.canUse(Capability.MICROPHONE)) {
+            showVoice = true
+        } else {
+            showMicConsent = true
+        }
+    }
+
+    fun submitText(text: String) {
+        focusManager.clearFocus()
+        viewModel.submit(text)
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.background
+                    )
+                )
+            )
+    ) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            AssistantTopBar(
+                onClose = onClose,
+                onNew = viewModel::clearConversation
+            )
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = 4.dp,
+                    bottom = 18.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (state.turns.isEmpty()) {
+                    item("welcome") {
+                        AssistantWelcome(onSuggestion = ::submitText)
+                    }
+                }
+                items(state.turns, key = { it.id }) { turn ->
+                    AssistantTurnCard(
+                        turn = turn,
+                        onDeleteReminder = viewModel::deleteReminder
+                    )
+                }
+                state.pendingAction?.let { action ->
+                    item("confirm-action") {
+                        ActionConfirmationCard(
+                            action = action,
+                            onConfirm = {
+                                if (action is AssistantAction.SetReminder && needsNotificationPermission(context)) {
+                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    viewModel.confirmPendingAction()
+                                }
+                            },
+                            onCancel = viewModel::cancelPendingAction
+                        )
+                    }
+                }
+                state.pendingClarification?.let {
+                    item("clarification") {
+                        ClarificationCard(onCancel = viewModel::cancelClarification)
+                    }
+                }
+                if (state.isWorking) {
+                    item("working") { WorkingIndicator() }
+                }
+                item("tail") { Spacer(Modifier.height(2.dp)) }
+            }
+
+            inlineNotice?.let { message ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Row(
+                        Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = { inlineNotice = null }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            AssistantComposer(
+                input = state.input,
+                busy = state.isWorking,
+                onInputChange = viewModel::onInputChange,
+                onSend = { submitText(state.input) },
+                onMic = ::requestVoice
+            )
+        }
+    }
+
+    if (showMicConsent) {
+        ConsentScopeDialog(
+            capability = Capability.MICROPHONE,
+            onDismiss = { showMicConsent = false },
+            onChooseScope = { chosen ->
+                showMicConsent = false
+                pendingMicScope = chosen
+                if (container.consentManager.hasSystemPermission(Capability.MICROPHONE)) {
+                    scope.launch {
+                        container.consentManager.grant(Capability.MICROPHONE, chosen)
+                        if (chosen == GrantScope.ONCE) {
+                            container.consentManager.consumeOnce(Capability.MICROPHONE)
+                        }
+                        showVoice = true
+                    }
+                } else {
+                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            }
+        )
+    }
+
+    if (showVoice) {
+        VoiceInputDialog(
+            onDismiss = { showVoice = false },
+            onUseText = { text ->
+                viewModel.onInputChange(text)
+                viewModel.submit(text)
+            }
+        )
+    }
+
+    state.pendingCloudConsent?.let { pending ->
+        ExplicitCloudDialog(
+            disclosure = pending.disclosure,
+            categoryLabels = pending.categories.map { it.label },
+            onDecline = viewModel::declineCloudConsent,
+            onApprove = viewModel::approveCloudConsent
+        )
+    }
+}
+
+@Composable
+private fun AssistantTopBar(onClose: () -> Unit, onNew: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BrandMark(36.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Lucent", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Digital assistant · local actions",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        PrivacyPill("On-device", icon = Icons.Outlined.Shield)
+        IconButton(onClick = onNew) {
+            Icon(Icons.Outlined.AddComment, contentDescription = "New assistant session")
+        }
+        IconButton(onClick = onClose) {
+            Icon(Icons.Outlined.Close, contentDescription = "Close assistant")
+        }
+    }
+}
+
+@Composable
+private fun AssistantWelcome(onSuggestion: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp)) {
+        Box(
+            Modifier
+                .size(62.dp)
+                .clip(RoundedCornerShape(21.dp))
+                .background(LucentGradient),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(31.dp)
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Hi, I'm Lucent.", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Open apps, set reminders, start timers, and ask questions. Device actions run locally; " +
+                "cloud answers still need your explicit approval.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SuggestionTile(
+                icon = Icons.Outlined.Settings,
+                title = "Open Settings",
+                subtitle = "Jump to a setting",
+                modifier = Modifier.weight(1f),
+                onClick = { onSuggestion("Open Settings") }
+            )
+            SuggestionTile(
+                icon = Icons.Outlined.NotificationsActive,
+                title = "Remind me",
+                subtitle = "Stretch in 20 minutes",
+                modifier = Modifier.weight(1f),
+                onClick = { onSuggestion("Remind me to stretch in 20 minutes") }
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SuggestionTile(
+                icon = Icons.Outlined.Timer,
+                title = "Set a timer",
+                subtitle = "For 10 minutes",
+                modifier = Modifier.weight(1f),
+                onClick = { onSuggestion("Set a timer for 10 minutes") }
+            )
+            SuggestionTile(
+                icon = Icons.Outlined.CalendarMonth,
+                title = "What can you do?",
+                subtitle = "See local abilities",
+                modifier = Modifier.weight(1f),
+                onClick = { onSuggestion("What can you do?") }
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                Icons.Outlined.Shield,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(17.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Reminders are encrypted on this device. Calls and alarms stay in Android's own apps.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SuggestionTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(Modifier.padding(13.dp)) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantTurnCard(
+    turn: AssistantTurn,
+    onDeleteReminder: (String) -> Unit
+) {
+    if (turn.speaker == AssistantSpeaker.USER) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Column(
+                Modifier
+                    .fillMaxWidth(0.86f)
+                    .clip(MaterialTheme.shapes.large)
+                    .background(LucentGradient)
+                    .padding(14.dp)
+            ) {
+                Text(turn.text, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            }
+        }
+        return
+    }
+
+    Row(Modifier.fillMaxWidth()) {
+        BrandMark(26.dp)
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface,
+                border = if (turn.isError) {
+                    androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
+                    )
+                } else {
+                    null
+                }
+            ) {
+                Column(Modifier.padding(15.dp)) {
+                    MarkdownText(
+                        markdown = turn.text,
+                        color = if (turn.isError) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    turn.detail?.let {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    turn.blocks.forEach { block ->
+                        Spacer(Modifier.height(10.dp))
+                        AssistantBlockCard(block)
+                    }
+                    if (turn.reminders.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        turn.reminders.forEach { reminder ->
+                            ReminderRow(reminder, onDeleteReminder)
+                        }
+                    }
+                }
+            }
+            turn.route?.let {
+                Spacer(Modifier.height(6.dp))
+                RouteBadge(it)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantBlockCard(block: RichBlock) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(block.title, style = MaterialTheme.typography.titleSmall)
+            if (block.body.isNotBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    block.body,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            block.items.take(6).forEach { item ->
+                Spacer(Modifier.height(6.dp))
+                Text("• ${item.title}", style = MaterialTheme.typography.bodySmall)
+            }
+            block.footer?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReminderRow(reminder: Reminder, onDelete: (String) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Outlined.Alarm,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                reminder.text,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                formatTrigger(reminder.triggerAt),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        IconButton(onClick = { onDelete(reminder.id) }) {
+            Icon(
+                Icons.Outlined.DeleteOutline,
+                contentDescription = "Delete reminder",
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionConfirmationCard(
+    action: AssistantAction,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f)
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text("Confirm this action", style = MaterialTheme.typography.titleMedium)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                actionSummary(action),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (action is AssistantAction.SetReminder) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Saved encrypted on this device. Android may ask for notification permission next.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfirm, modifier = Modifier.weight(1f)) {
+                    Text("Run")
+                }
+                TextButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+                    Text("Cancel")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClarificationCard(onCancel: () -> Unit) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Waiting for a time or duration…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+@Composable
+private fun WorkingIndicator() {
+    Row(Modifier.fillMaxWidth()) {
+        BrandMark(26.dp)
+        Spacer(Modifier.width(9.dp))
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Row(
+                Modifier.padding(horizontal = 15.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(15.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    "Working on this device…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AssistantComposer(
+    input: String,
+    busy: Boolean,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onMic: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+        tonalElevation = 3.dp
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            OutlinedTextField(
+                value = input,
+                onValueChange = onInputChange,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Ask Lucent or give a command…") },
+                maxLines = 4,
+                shape = RoundedCornerShape(18.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { onSend() })
+            )
+            Spacer(Modifier.width(6.dp))
+            FilledTonalIconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Outlined.Mic, contentDescription = "Voice input")
+            }
+            Spacer(Modifier.width(6.dp))
+            FilledIconButton(
+                onClick = onSend,
+                enabled = input.isNotBlank() && !busy,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
+            }
+        }
+    }
+}
+
+private fun needsNotificationPermission(context: android.content.Context): Boolean =
+    Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+private fun actionSummary(action: AssistantAction): String = when (action) {
+    is AssistantAction.SetReminder ->
+        "Remind you to \"${action.text}\" at ${formatTrigger(action.triggerAt)}."
+    is AssistantAction.SetAlarm ->
+        "Set an alarm for ${formatTime(action.hour, action.minute)} in your clock app."
+    is AssistantAction.SetTimer ->
+        "Start a timer for ${formatDuration(action.seconds)} in your clock app."
+    is AssistantAction.Dial ->
+        "Open the dialer with ${action.query}. Lucent will not place the call."
+    is AssistantAction.Navigate ->
+        "Open maps with directions to \"${action.query}\". Lucent will not request your location."
+    else -> "Run this action locally on your device."
+}
+
+private fun formatTime(hour: Int, minute: Int): String =
+    java.time.LocalTime.of(hour, minute)
+        .format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT))
+
+private fun formatDuration(seconds: Int): String {
+    val hours = seconds / 3600
+    val minutes = (seconds % 3600) / 60
+    val remaining = seconds % 60
+    return buildList {
+        if (hours > 0) add("$hours hour${if (hours == 1) "" else "s"}")
+        if (minutes > 0) add("$minutes minute${if (minutes == 1) "" else "s"}")
+        if (remaining > 0) add("$remaining second${if (remaining == 1) "" else "s"}")
+    }.joinToString(" ").ifBlank { "$seconds seconds" }
+}

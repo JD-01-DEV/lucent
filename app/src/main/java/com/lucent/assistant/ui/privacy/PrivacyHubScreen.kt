@@ -645,7 +645,7 @@ fun PrivacyHubScreen(
                         DeleteTarget.ACTIVITY ->
                             "This permanently clears activity metadata on this device. It cannot be undone."
                         DeleteTarget.ALL ->
-                            "This permanently deletes encrypted chats, attachments, activity, consent choices and relay settings " +
+                            "This permanently deletes encrypted chats, attachments, activity, reminders, consent choices and relay settings " +
                                 "on this device, then returns to onboarding. It cannot recall anything already processed by a cloud relay."
                     },
                     style = MaterialTheme.typography.bodyMedium

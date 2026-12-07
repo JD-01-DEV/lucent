@@ -7,14 +7,15 @@ Last updated: 2026-12-07
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), Markdown-rendered
-replies, a curated model picker, and a mock Live voice transport. The debug app
-builds, 54 JVM tests pass, lint is clean, and a broad feature pass has run on a
-physical Android 16 device, including real Gemini output through an encrypted
-direct API key, Markdown rendering, the Gemini model dropdown, consent scopes,
-encrypted persistence, deletion and Live start/stop. The relay remains mock-only
-until a server key is configured. Real Gemini Live, Gemini Nano, cloud vision,
-AISeal, app integrations, screen actions and a third-party screen-context trigger
-are not implemented.
+replies, a curated model picker, an on-device Digital Assistant, and a mock Live
+voice transport. The debug app builds, 70 JVM tests pass, lint is clean, and a
+broad feature pass has run on a physical Android 16 device, including real Gemini
+output through an encrypted direct API key, Markdown rendering, the Gemini model
+dropdown, consent scopes, encrypted persistence, deletion, Live start/stop, and
+assistant app launch/reminders/alarms/timers plus the Android assistant role. The
+relay remains mock-only until a server key is configured. Real Gemini Live, Gemini
+Nano, cloud vision, AISeal, third-party OAuth integrations, screen automation and
+a third-party screen-context trigger are not implemented.
 
 ## Build and test verification
 
@@ -23,9 +24,10 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 54 tests:
+- `./gradlew testDebugUnitTest` — **passed**, 70 tests:
   8 router, 19 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
-  3 retention-cutoff, 2 retention-load-order, 7 Markdown parser, 4 Markdown inline.
+  3 retention-cutoff, 2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
+  16 Digital Assistant parser/action.
 - `./gradlew lintDebug` — **passed** on 2026-12-07 with 0 errors and 27 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05, 2026-12-06 and 2026-12-07 on a physical
@@ -34,9 +36,10 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   validation/clear, direct-provider selection and key entry, real Gemini output,
   the Gemini model dropdown, Markdown-rendered replies, encrypted photo
   attachment, history persistence, activity, chats/activity/all-data deletion,
-  Live start/stop with a microphone foreground notification, and screen-context
-  own-package exclusion were exercised with no crash-buffer entries after the
-  fixes below.
+  Live start/stop with a microphone foreground notification, screen-context
+  own-package exclusion, and the Digital Assistant (invocation, app launch,
+  reminders, alarms, timers, assistant role) were exercised with no crash-buffer
+  entries after the fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -48,10 +51,11 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   2026-12-07 build added the model dropdown and Markdown rendering (below).
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
   real relay upstream, Live audio quality or upstream Gemini Live,
-  notification-permission denial, camera capture/return, screen capture while a
-  third-party app is foreground, password-redaction on a real third-party screen,
-  relay auth/TLS/rate limiting, real Nano/vision/OAuth/AISeal, and release
-  signing.
+  notification-permission denial, reminder delivery while Doze delays work,
+  power-button assistant invocation (OEM-reserved on the test device), camera
+  capture/return, screen capture while a third-party app is foreground,
+  password-redaction on a real third-party screen, relay auth/TLS/rate limiting,
+  real Nano/vision/OAuth/AISeal, and release signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -75,6 +79,18 @@ green JVM build.
   and health terms, plus word-boundary handling so “Spain”/“pillow” do not become
   false health matches. Covered by 6 classifier tests; the device now shows the
   one-time consent dialog before that category is sent.
+- **Assistant cloud-context leak:** the current assistant turn was duplicated in
+  cloud history and stayed eligible for later cloud context after a declined
+  consent. Fixed by excluding the current turn until a cloud reply succeeds;
+  declined or failed turns never become context.
+- **“Delete all local data” left reminders:** the wipe removed chats, activity,
+  attachments, settings and consent but not the encrypted reminder archive or its
+  WorkManager jobs. Fixed by cancelling reminder work and clearing the archive as
+  part of the wipe; the dialog copy now names reminders.
+- **Compound reminder text over-cleaned:** “remind me to meet in the office in
+  20 minutes” could lose text before the duration. The parser now chooses the last
+  duration phrase and scans only a leading duration; two regression tests cover
+  “meet in the office” and “a minute 30 seconds”.
 - A failed encrypted-store read now logs only the filename and exception class,
   never plaintext, to make future key/envelope mismatches diagnosable.
 
@@ -107,6 +123,15 @@ green JVM build.
   action confirmation, cancellation, attachments, data-deletion refresh.
 - Compose UI: chat with rich cards/image attachments/history sheet, onboarding,
   Live, Privacy Hub, Settings, shared components and privacy dialogs.
+- On-device Digital Assistant: deterministic command/time parser, action executor,
+  full-screen Gemini-style surface with suggestions and confirmation cards,
+  assistant-role request/status, `ACTION_ASSIST` / `ACTION_VOICE_COMMAND`,
+  Settings/Chat invocation and reminder-notification taps. App/Settings/camera/web
+  search launch directly; reminders, alarms, timers, navigation and the dialer are
+  confirmed. No `QUERY_ALL_PACKAGES`; app lookup uses launcher activities.
+- Encrypted reminders (`reminders.enc`) scheduled with WorkManager using an opaque
+  id; notification channel, permission-aware delivery, fired-reminder purge,
+  list/delete and inclusion in the all-data wipe.
 - Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream,
   `/v1/live` mock, no prompt logging, body limits. **Executed and smoke-tested**
   on 2026-12-05 in mock mode; no auth/TLS/rate limiting yet.
@@ -217,6 +242,32 @@ Physical Android 16, same device, final debug build:
   on device (catalog and payloads are unit-tested), and clearing a saved key by
   switching providers.
 
+## Digital Assistant device test (2026-12-07)
+
+Physical Android 16, same device, final debug build:
+
+- The assistant opened through `ACTION_ASSIST`, `ACTION_VOICE_COMMAND`, Settings →
+  “Open assistant”, the Chat top-bar button, and the assistant-role corner swipe.
+  The role card correctly changed between “Lucent is your default assistant” and
+  “Assistant role is available / Not set”; the role was restored to its original
+  holder (`com.yugahashimoto.andcode`) after testing.
+- “open calculator” launched `devs.org.calculator` and Lucent reported “Opened
+  Calculator.”
+- A reminder was created through the confirmation card, stored in `reminders.enc`,
+  listed by “show my reminders”, deleted, and delivered by WorkManager at the due
+  time. The notification opened Lucent when tapped.
+- “remind me to meet in the office in 1 minute” kept the full text and fired at
+  the expected time. A reminder for a past time showed “That time has passed” and
+  saved nothing.
+- “set an alarm for 7:30 am” created a 7:30 AM alarm for the next day in Fossify
+  Clock; “set a timer for 1 minute” started a one-minute timer there. Both used
+  `EXTRA_SKIP_UI=true` after Lucent's own confirmation.
+- The device's power-button long-press did **not** open Lucent; it is reserved by
+  the OEM. Corner swipe works only while Lucent holds the assistant role.
+- The 16 parser tests cover apps, Settings, camera, relative/compound/tomorrow/
+  noon/tonight reminders, alarms, timers, search, navigation, dialer,
+  informational commands, fallback, wake prefixes and duration parsing.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -232,8 +283,13 @@ Physical Android 16, same device, final debug build:
   consent, encrypted key storage, the model dropdown and Markdown replies. The
   relay path is mock-verified only. Direct OpenRouter/OpenAI/Anthropic real-key
   calls, OAuth, user auth and production relay hardening are not done.
-- **Integrations/actions:** proposal UI and confirmation gate; execution is
-  deliberately refused because no connector exists.
+- **Third-party integrations:** no OAuth. The Digital Assistant executes standard
+  Android intents and local reminders, but it cannot read or modify another app's
+  content or automate its UI.
+- **Digital Assistant limits:** deterministic command set only; unknown phrasing
+  falls back to the normal assistant. Power-button/corner gestures are OEM/system
+  controlled. Reminders use WorkManager, so Doze can delay them; alarm/timer
+  behavior depends on the installed clock app.
 - **AISeal:** documented integration point only.
 
 ## Blocked
@@ -250,19 +306,22 @@ Physical Android 16, same device, final debug build:
 1. Make screen context invocation usable from another app (accessibility
    shortcut or notification action) without background capture, then verify
    password redaction and bounds on a real third-party screen.
-2. Add instrumented tests for consent scopes, encryption, retention and deletion;
+2. Test the Digital Assistant with notification permission denied, with WorkManager
+   delayed under Doze, and after moving the assistant role between apps; document
+   OEM power-button behavior rather than trying to override it.
+3. Add instrumented tests for consent scopes, encryption, retention and deletion;
    test Android-permission denial and notification denial.
-3. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
+4. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
    including their model dropdowns, GPT reasoning-field payloads and Claude
    sampling compatibility; then test clearing a saved key by switching providers
    and by rotating the key.
-4. Complete camera capture/return and Live audio-framing tests; verify Live on
+5. Complete camera capture/return and Live audio-framing tests; verify Live on
    Android 13+/16 with notification permission denied.
-5. Exercise a real relay upstream only after the missing server key and privacy
+6. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
-6. Harden the relay with authentication, rate limiting and a TLS deployment
+7. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-7. Pin a Gemini Nano preview SDK only when terms and device support are verified.
+8. Pin a Gemini Nano preview SDK only when terms and device support are verified.
 
 ## Defaults
 
@@ -270,5 +329,8 @@ Physical Android 16, same device, final debug build:
 - Sensitive cloud requests ask every time; screen/images never use cloud.
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
   provider switch. All cloud endpoints require HTTPS (debug loopback exception).
-- “Delete all local data” removes content, consent and relay settings and returns
-  to onboarding.
+- Assistant commands parse on-device; side-effecting actions require confirmation.
+  Reminder text is encrypted and delivered through WorkManager (possibly delayed
+  under Doze).
+- “Delete all local data” removes content, reminders, consent and relay settings
+  and returns to onboarding.

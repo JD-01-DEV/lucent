@@ -56,6 +56,15 @@ future. Keep this list ordered. Mark done with a date.
       built-in providers, preserve unknown saved models, and keep manual entry
       for custom endpoints. Updated OpenAI reasoning payloads and Anthropic
       sampling/API version; device-verified the Gemini dropdown.
+- [x] (2026-12-07) Add the on-device Digital Assistant: deterministic parser,
+      action executor, full-screen surface, assistant-role request, in-app and
+      notification invocation, confirmed side-effecting actions, and 16 parser
+      tests. Device-verified app launch, reminders, alarm, timer and corner swipe.
+- [x] (2026-12-07) Add encrypted reminders scheduled with WorkManager, a reminder
+      notification channel, list/delete, fired-record purge, and inclusion in the
+      all-data wipe. Device-verified delivery and notification tap.
+- [ ] Verify the assistant with notification permission denied and with reminders
+      delayed under Doze; document OEM power-button behavior on the test device.
 
 ## P1 — alpha hardening
 
@@ -95,8 +104,9 @@ future. Keep this list ordered. Mark done with a date.
       metadata, and audio-retention guarantees.
 - [ ] Implement OAuth-brokered integrations one at a time (Calendar read first),
       with per-scope consent and an audit trail.
-- [ ] Design screen actions behind AISeal + confirmation + dry-run preview; do not
-      ship click injection without review.
+- [ ] Design third-party screen automation behind AISeal + confirmation + dry-run
+      preview; the current assistant only launches standard intents and does not
+      click or type into another app. Do not ship click injection without review.
 - [ ] Add 45+ language metadata and localization for the UI.
 
 ## P2 — scale and operations

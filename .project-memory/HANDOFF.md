@@ -16,6 +16,11 @@
 ## Where things live
 
 - Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`.
+- Digital Assistant: `core/assistant/AssistantCommandParser.kt`,
+  `AssistantActionExecutor.kt`, `Reminders.kt`, `AssistantInvocation.kt`,
+  `ui/assistant/AssistantScreen.kt`, `AssistantViewModel.kt`.
+- Assistant role/invocation wiring: `MainActivity.kt`, `ui/LucentRoot.kt`,
+  `ui/settings/SettingsScreen.kt`, `AndroidManifest.xml`.
 - Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
@@ -35,20 +40,32 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-07:** `assembleDebug`, 54 unit
+- **Build and device pass verified on 2026-12-07:** `assembleDebug`, 70 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen
   own-package exclusion, a real direct Gemini request with an encrypted key, the
-  Gemini model dropdown, and Markdown-rendered replies. Re-run after changes; do
-  not generalize this into OpenAI/Anthropic or third-party capture verification.
+  Gemini model dropdown, Markdown-rendered replies, and the Digital Assistant
+  (role/in-app/notification invocation, app launch, reminders, alarm, timer).
+  Re-run after changes; do not generalize this into OpenAI/Anthropic or
+  third-party capture verification.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
   history. `RetentionCutoffTest` and `RetentionOrderTest` cover both.
 - **Delete-all semantics:** “Delete all local data” now wipes chats, attachments,
-  activity, encrypted settings, consent and relay configuration, then returns to
-  onboarding. Keep content-only deletion separate in `deleteChats`/`deleteActivity`.
+  activity, reminders, encrypted settings, consent and relay configuration, then
+  returns to onboarding. It also cancels reminder WorkManager jobs. Keep
+  content-only deletion separate in `deleteChats`/`deleteActivity`.
+- **Assistant is local and deliberately small:** `AssistantCommandParser` is
+  deterministic and covered by 16 tests; unknown phrasing falls through to the
+  normal router. App launch uses launcher-visible activities (no
+  `QUERY_ALL_PACKAGES`). Reminders/alarms/timers/navigation/dialer require
+  confirmation; alarms and timers use `EXTRA_SKIP_UI=true` only after Lucent's own
+  confirmation. Reminders are encrypted and use WorkManager, so Doze can delay
+  them. Power-button hold is OEM-controlled; the corner swipe works only while
+  Lucent holds `ROLE_ASSISTANT`. Do not add click injection or broad package
+  visibility without review.
 - **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
   foreground; the service excludes its own package, so the target app is not read.
   Fix the trigger, not the redaction/bounds.
@@ -71,7 +88,8 @@
   return is still unverified.
 - **Consent:** once/session/always scopes were exercised, but
   revoke-in-Android-Settings fail-closed and notification denial are not yet tested.
-- **Integrations are not connected:** confirmations do not execute actions.
+- **Third-party integrations are not connected:** the assistant executes a reviewed
+  local command set, but Gmail/Calendar/Photos actions have no connector.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.
 - **No secrets in repo/memory.** If you find one, remove it from history and
   rotate it.
@@ -83,13 +101,16 @@
    shortcut), then verify password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent/encryption/retention/deletion and verify
    Android-permission/notification denial plus Settings revocation fail-closed.
-3. Complete camera capture/return and independently validate Live audio framing;
+3. Test the Digital Assistant with notification permission denied and with
+   reminders delayed under Doze; move the assistant role between apps and document
+   OEM power-button behavior instead of overriding it.
+4. Complete camera capture/return and independently validate Live audio framing;
    verify Live on Android 13+/16 with notification permission denied.
-4. Add relay auth and a deployment example; only then test a real relay upstream.
-5. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including
+5. Add relay auth and a deployment example; only then test a real relay upstream.
+6. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including
    their model dropdowns and payload compatibility, and add instrumented tests for
    the key-encryption and provider-switch paths.
-6. Keep privacy invariants intact when changing routing or storage.
+7. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette
 

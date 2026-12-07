@@ -8,13 +8,14 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 54 JVM tests pass, and a broad feature
+> **Alpha status:** the debug APK builds, 70 JVM tests pass, and a broad feature
 > pass has run on a physical Android 16 device as of 2026-12-07, including real
-> Gemini output through an optional direct API key, Markdown-rendered replies and
-> the curated model picker. Feature parity with Gemini is not claimed. The
-> reference relay is still mock-only until a server key is set; Live upstream,
-> Gemini Nano, cloud vision, AISeal and app integrations are scaffolded or
-> documented only. See `.project-memory/PROJECT_STATE.md` before relying on
+> Gemini output through an optional direct API key, Markdown-rendered replies, the
+> curated model picker, and the on-device Digital Assistant (app launch, reminders,
+> alarms, timers and the Android assistant role). Feature parity with Gemini is not
+> claimed. The reference relay is still mock-only until a server key is set; Live
+> upstream, Gemini Nano, cloud vision, AISeal and app integrations are scaffolded
+> or documented only. See `.project-memory/PROJECT_STATE.md` before relying on
 > anything.
 
 ## What works
@@ -24,6 +25,11 @@ explicit, revocable exception.
   blockquotes, bold/italic/strikethrough, inline code and HTTPS links. Remote
   images are never fetched; image syntax appears as alt text.
 - On-device extractive summarizer and quiz generator (no network).
+- Digital Assistant: a full-screen, Gemini-style surface that runs a deterministic
+  local command parser for opening apps, Settings sections, the camera, web search,
+  navigation, the dialer, reminders, alarms and timers. Low-risk actions run
+  immediately; side-effecting actions show a confirmation card first. Unrecognized
+  requests fall through to the normal local/cloud router.
 - Cloud answers through a self-hosted relay or an optional direct provider
   (OpenRouter, Google Gemini, OpenAI, Anthropic, custom OpenAI-compatible and
   custom Claude-compatible endpoints), off by default, with per-request consent
@@ -40,12 +46,42 @@ explicit, revocable exception.
 - Onboarding with local-first explanation and separate history/cloud controls.
 - No analytics, no ad ID, no training pipeline.
 
+## Digital Assistant
+
+Lucent can act as the Android digital assistant. It opens as a full-screen,
+Gemini-style surface from:
+
+- the Android assistant role (corner swipe verified; power-button behavior is
+  controlled by the device manufacturer and did not invoke Lucent on the realme
+  test device);
+- Settings → Digital assistant → “Open assistant”, the Chat top-bar button, or an
+  `ACTION_ASSIST` / `ACTION_VOICE_COMMAND` intent;
+- a reminder notification.
+
+Commands are parsed on-device by `AssistantCommandParser`; command text is never
+sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,
+“remind me to call Sam at 6 pm”, “set an alarm for 7:30 am”, “set a timer for
+10 minutes”, “navigate to the station”, “call 555-0100”, “search for …”.
+
+- Opening an app, a Settings section, the camera or a web search runs directly.
+- Reminders, alarms, timers, navigation and the dialer require a confirmation card
+  before anything changes. The dialer is prefilled only; Lucent never places a
+  call, and navigation leaves the route choice to the maps app.
+- Reminder text is stored encrypted in `reminders.enc` and scheduled with
+  WorkManager. Lucent does not request exact-alarm permission, so a reminder can
+  be delayed under Doze. “Delete all local data” removes reminders too.
+- Unrecognized requests fall through to the existing local/cloud router. Cloud is
+  still off by default and sensitive requests still require per-request consent.
+- Lucent requests Android’s `ROLE_ASSISTANT`; it never forces the role. The app
+  does not request `QUERY_ALL_PACKAGES`; manifest `<queries>` covers launcher apps
+  and the intents the assistant uses.
+
 ## Layout
 
 ```text
 app/                 Android application
   src/main/java/     Kotlin source
-  src/test/java/     JVM unit tests for routing, providers, retention and Markdown
+  src/test/java/     JVM unit tests for routing, providers, retention, Markdown and assistant commands
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation

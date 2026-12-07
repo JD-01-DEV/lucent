@@ -1,0 +1,212 @@
+package com.lucent.assistant.core.assistant
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.work.CoroutineWorker
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.lucent.assistant.LucentApp
+import com.lucent.assistant.MainActivity
+import com.lucent.assistant.R
+import com.lucent.assistant.core.crypto.EncryptedJsonStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+@Serializable
+data class Reminder(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String,
+    val triggerAt: Long,
+    val createdAt: Long = System.currentTimeMillis(),
+    val firedAt: Long? = null
+)
+
+@Serializable
+data class ReminderArchive(
+    val reminders: List<Reminder> = emptyList()
+)
+
+/**
+ * Reminder text can contain health, relationship, or work information, so it is
+ * kept in the same AES-GCM envelope as chats. Only an opaque id is handed to
+ * WorkManager; the worker reads the text from this encrypted store.
+ */
+class ReminderRepository(context: Context) {
+    private val store = EncryptedJsonStore(
+        context = context,
+        fileName = "reminders.enc",
+        serializer = ReminderArchive.serializer()
+    )
+    private val mutex = Mutex()
+    private val _reminders = MutableStateFlow<List<Reminder>>(emptyList())
+    val reminders: StateFlow<List<Reminder>> = _reminders.asStateFlow()
+
+    suspend fun load() = mutex.withLock {
+        val stored = store.read() ?: ReminderArchive()
+        // Fired reminders have served their purpose and their text is sensitive.
+        // Keep only active reminders so the encrypted archive cannot grow forever.
+        val active = stored.reminders.filter { it.firedAt == null }
+        if (active.size != stored.reminders.size) {
+            store.write(ReminderArchive(active))
+        }
+        _reminders.value = active.sortedBy { it.triggerAt }
+    }
+
+    suspend fun add(reminder: Reminder) = mutex.withLock {
+        val updated = (_reminders.value + reminder).sortedBy { it.triggerAt }
+        store.write(ReminderArchive(updated))
+        _reminders.value = updated
+    }
+
+    suspend fun remove(id: String) = mutex.withLock {
+        val updated = _reminders.value.filterNot { it.id == id }
+        store.write(ReminderArchive(updated))
+        _reminders.value = updated
+    }
+
+    suspend fun markFired(id: String, atMillis: Long = System.currentTimeMillis()) = mutex.withLock {
+        val updated = _reminders.value.map {
+            if (it.id == id) it.copy(firedAt = atMillis) else it
+        }.sortedBy { it.triggerAt }
+        store.write(ReminderArchive(updated))
+        _reminders.value = updated
+    }
+
+    suspend fun upcoming(now: Long = System.currentTimeMillis()): List<Reminder> =
+        _reminders.value.filter { it.firedAt == null && it.triggerAt >= now }
+
+    suspend fun clear() = mutex.withLock {
+        store.delete()
+        _reminders.value = emptyList()
+    }
+}
+
+class ReminderScheduler(private val context: Context) {
+    fun schedule(reminder: Reminder) {
+        val delay = (reminder.triggerAt - System.currentTimeMillis()).coerceAtLeast(0L)
+        val request = OneTimeWorkRequestBuilder<ReminderWorker>()
+            .setInitialDelay(delay, TimeUnit.MILLISECONDS)
+            .setInputData(Data.Builder().putString(ReminderWorker.KEY_ID, reminder.id).build())
+            .addTag(TAG)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            workName(reminder.id),
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+    }
+
+    fun cancel(id: String) {
+        WorkManager.getInstance(context).cancelUniqueWork(workName(id))
+    }
+
+    fun cancelAll() {
+        WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
+    }
+
+    private fun workName(id: String) = "lucent-reminder-$id"
+
+    private companion object {
+        const val TAG = "lucent-reminder"
+    }
+}
+
+/**
+ * WorkManager is used instead of an exact alarm so Lucent does not need the
+ * SCHEDULE_EXACT_ALARM special permission. A reminder may be a few minutes late
+ * under Doze; the UI says so rather than pretending to be an alarm clock.
+ */
+class ReminderWorker(
+    appContext: Context,
+    params: WorkerParameters
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val id = inputData.getString(KEY_ID) ?: return Result.failure()
+        val app = applicationContext as? LucentApp ?: return Result.failure()
+        val repository = app.container.reminderRepository
+        repository.load()
+        val reminder = repository.reminders.value.firstOrNull { it.id == id }
+            ?: return Result.success()
+        if (reminder.firedAt != null) return Result.success()
+
+        val shown = ReminderNotifier.show(applicationContext, reminder)
+        if (shown) repository.markFired(reminder.id)
+        return Result.success()
+    }
+
+    companion object {
+        const val KEY_ID = "reminder_id"
+    }
+}
+
+object ReminderNotifier {
+    const val CHANNEL_ID = "lucent_reminders"
+    private const val NOTIFICATION_ID_BASE = 7_200
+
+    fun ensureChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "Reminders",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Reminders you create with Lucent. No marketing notifications."
+            setShowBadge(true)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    fun show(context: Context, reminder: Reminder): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        ensureChannel(context)
+
+        val open = Intent(context, MainActivity::class.java).apply {
+            action = Intent.ACTION_ASSIST
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            reminder.id.hashCode(),
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle("Reminder")
+            .setContentText(reminder.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(context)
+                .notify(NOTIFICATION_ID_BASE + (reminder.id.hashCode() and 0x0FFF), notification)
+        }.isSuccess
+    }
+}

@@ -22,8 +22,16 @@
 9. **No training pipeline.** `trainingOptIn` is reserved and always false.
 10. **Deletion means deletion.** Content deletion removes encrypted chats,
     activity and attachment ciphertext and refreshes in-memory UI. “Delete all
-    local data” also removes the encrypted settings file and consent grants and
-    returns to onboarding.
+    local data” also cancels reminder work, removes `reminders.enc`, deletes the
+    encrypted settings file and consent grants, and returns to onboarding.
+11. **Assistant commands stay local.** `AssistantCommandParser` runs on-device;
+    command text is never sent to a model unless the parser returns
+    `AskAssistant`, which then follows the normal router/consent rules. Reminder
+    text is encrypted at rest and only an opaque id is handed to WorkManager.
+12. **Assistant actions are explicit.** Low-risk intents (app, Settings, camera,
+    web search) launch directly; reminders, alarms, timers, navigation and the
+    dialer require confirmation. Alarms/timers use `EXTRA_SKIP_UI=true` only after
+    Lucent's confirmation.
 
 ## Data categories
 
@@ -37,6 +45,7 @@
 | Contacts | names, phone numbers | Sensitive: local or per-request cloud |
 | Location | address, GPS | Sensitive: local or per-request cloud |
 | Notes | journal, personal notes | Sensitive: local or per-request cloud |
+| Assistant commands | app names, reminder text, destinations, numbers | Local only; reminders encrypted at rest |
 | General | public/how-to questions | Local demo or opt-in cloud |
 
 ## Consent scopes
@@ -58,6 +67,8 @@ fails closed.
 - `chats.enc` — threads/messages, encrypted, only if history is enabled.
 - `activity.enc` — metadata archive, encrypted, capped 500 entries.
 - `attachments/<id>.enc` — per-image AES-GCM ciphertext.
+- `reminders.enc` — reminder text, trigger time and fired state; encrypted. Only
+  an opaque id goes to WorkManager. Fired records are purged on load.
 - Keystore aliases — per-file AES-256 keys; StrongBox preferred, fallback allowed.
 - Backups/device transfer — disabled.
 - Screenshots/recents — blocked by `FLAG_SECURE`.
@@ -70,6 +81,11 @@ fails closed.
   OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules.
 - No other network destinations. No analytics, ads, crash reporting, fonts or
   remote config. Screen content, images and attachments never use any of these.
+- Assistant actions leave Lucent through standard Android intents (for example a
+  browser for web search or a maps app for navigation). Those apps have their own
+  privacy policies; Lucent does not add a network path for the command itself.
+- Reminder notifications are rendered by Android and follow the device's
+  lock-screen visibility settings.
 - Markdown rendering is local: image syntax is shown as alt text and never
   fetched, and only HTTPS links are clickable.
 
@@ -77,10 +93,12 @@ fails closed.
 
 - Privacy Hub: active indicators, permission scopes, revoke, screen access,
   history toggle, training status (locked off), auto-delete, clear activity,
-  delete chats, delete all, cloud toggle/disclosure.
+  delete chats, delete all (including reminders), cloud toggle/disclosure.
 - Settings: relay origin or direct provider, encrypted key entry/clear, curated
-  model dropdown (manual model/base URL for custom endpoints), end session,
-  build/status disclosure.
+  model dropdown (manual model/base URL for custom endpoints), assistant role
+  status/request, open assistant, end session, build/status disclosure.
+- Digital Assistant: confirmation cards for reminders, alarms, timers, navigation
+  and the dialer; reminder list with per-item delete; local-only command parsing.
 - Onboarding: local/cloud explanation and initial defaults.
 
 ## Known privacy gaps
@@ -95,6 +113,9 @@ fails closed.
   background capture.
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
+- Reminder notifications can appear on the lock screen according to Android's
+  visibility settings; reminder text should be treated as potentially visible
+  there. WorkManager may deliver late under Doze.
 
 ## Contributor checklist
 
@@ -104,5 +125,8 @@ fails closed.
 - [ ] Does Markdown or rich text introduce a remote fetch? Reject; render locally
       and keep image syntax as text.
 - [ ] Does it store a secret or personal identifier? Reject, except the reviewed
-      encrypted direct-provider key path; never log or URL-encode the key.
+      encrypted direct-provider key and reminder paths; never log or URL-encode
+      the key, and keep reminder text encrypted.
+- [ ] Does an assistant action change device state without confirmation, or add a
+      broad package-visibility/alarm permission? Reject and review.
 - [ ] Does it update the consent UI and memory? If not, incomplete.
