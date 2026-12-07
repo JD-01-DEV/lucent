@@ -163,3 +163,33 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   saved key by switching providers, real relay upstream, Live upstream/audio,
   camera return, third-party screen capture, notification denial and instrumented
   tests.
+
+## 2026-12-07 — Markdown replies and provider model picker
+
+- Added a dependency-free Markdown parser/renderer (`MarkdownParser.kt`,
+  `MarkdownText.kt`) and wired assistant messages to it. Supported blocks:
+  headings, paragraphs, nested bullet/ordered lists, fenced code, blockquotes,
+  tables and rules; inline: bold, italic, strikethrough, code, HTTPS links and
+  autolinks. User messages stay plain text. Remote images render as alt text and
+  are never fetched; non-HTTPS links stay literal.
+- Added `ModelOption` plus curated, default-first catalogs for OpenRouter, Google
+  Gemini, OpenAI and Anthropic. Settings now shows an `ExposedDropdownMenuBox` for
+  built-in providers and keeps the manual Model ID field only for custom
+  OpenAI/Claude-compatible endpoints. `modelChoicesFor()` preserves an unknown
+  saved model as “Saved current model”.
+- Updated provider defaults and payload compatibility: OpenAI `gpt-6-luna` and
+  Anthropic `claude-haiku-5-5`; GPT-5/6 and o-series use
+  `max_completion_tokens` + `reasoning_effort: "low"` without `temperature`;
+  Anthropic uses the current API version header and omits sampling parameters.
+- Added 7 block-parser and 4 inline-renderer tests plus provider catalog and
+  payload tests. `assembleDebug`, `testDebugUnitTest` (54 tests) and `lintDebug`
+  (0 errors, 27 warnings) pass.
+- Verified on the physical Android 16 device: the Gemini model dropdown listed
+  the catalog with IDs and notes and saved the selection; a Markdown reply
+  rendered a table, bullet and numbered lists, inline code and a fenced code
+  block with a language label and no raw `**`/pipe/backtick/fence markers.
+  App-private files and logcat contained no plaintext key, prompt or model output;
+  no crash-buffer entries.
+- Not verified: real-key OpenRouter/OpenAI/Anthropic requests or their dropdowns
+  on device, and clearing a saved key by switching providers. The catalog is
+  app-side metadata and adds no model-listing network call.

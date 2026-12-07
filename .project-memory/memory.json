@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-06",
+  "updatedAt": "2026-12-07",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Direct Gemini is device-verified. Next: real-key tests for OpenRouter/OpenAI/Anthropic, saved-key clearing on provider switch, then the remaining device gaps (third-party screen trigger, permission/notification denial, camera return, Live audio framing) and instrumented tests.",
+  "currentFocus": "Markdown-rendered assistant replies and the curated provider model picker are device-verified. Next: real-key tests for OpenRouter/OpenAI/Anthropic (including GPT reasoning payloads and Claude sampling compatibility), saved-key clearing on provider switch, then the remaining device gaps (third-party screen trigger, permission/notification denial, camera return, Live audio framing) and instrumented tests.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-06",
-    "unitTestCount": 38,
+    "verifiedAt": "2026-12-07",
+    "unitTestCount": 54,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (39 tests) and lintDebug (0 errors, 27 warnings) passed on 2026-12-06 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, and a real direct Gemini request with an encrypted key. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. OpenAI/Anthropic/OpenRouter real keys, saved-key clearing on provider switch, relay upstream, Live upstream, third-party screen capture, notification denial and camera capture/return remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (54 tests) and lintDebug (0 errors, 27 warnings) passed on 2026-12-07 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, the Gemini model dropdown, and Markdown rendering of a table, lists, inline code and a fenced block with no raw markers. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. OpenAI/Anthropic/OpenRouter real keys, saved-key clearing on provider switch, relay upstream, Live upstream, third-party screen capture, notification denial and camera capture/return remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -38,8 +38,11 @@
     "relay runtime smoke test (Node 26.14.0): health, chat, 400, Live start/stop",
     "physical-device feature pass: onboarding, local chat/summary/quiz, Privacy Hub, Settings",
     "app-to-relay cloud requests in mock mode, including sensitive approve/decline consent",
-    "optional direct providers: OpenRouter, Gemini, OpenAI and custom OpenAI-compatible/Claude-compatible protocols",
+    "optional direct providers: OpenRouter, Gemini, OpenAI, Anthropic and custom OpenAI-compatible/Claude-compatible protocols",
     "encrypted direct-provider key storage, masked entry, provider-switch clearing and redacted errors",
+    "curated per-provider model catalogs and Settings dropdown; unknown saved models stay selectable",
+    "Markdown-rendered assistant replies (headings, lists, tables, code, quotes, emphasis, HTTPS links) with no remote image fetch",
+    "provider payload compatibility: OpenAI reasoning fields, Anthropic sampling omission and current API version",
     "real Gemini direct request on device with encrypted key, route badge and sensitive consent",
     "consent once/session/always scopes exercised on device; session ended on new chat",
     "encrypted photo-picker attachment and honest no-vision response",
@@ -48,7 +51,7 @@
     "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
-    "routing, cloud-provider, local-engine/classifier, URL-policy and retention unit tests (39 passing)",
+    "routing, cloud-provider, local-engine/classifier, URL-policy, retention and Markdown unit tests (54 passing)",
     "sensitivity classifier hardening for medication names and health terms",
     "Gradle 8.10.2 wrapper",
     "git repository and commits, public origin on GitHub",
@@ -105,12 +108,14 @@
     "app/src/main/java/com/lucent/assistant/service/LiveSessionService.kt",
     "app/src/main/java/com/lucent/assistant/ui/chat/ChatViewModel.kt",
     "app/src/main/java/com/lucent/assistant/ui/chat/ChatScreen.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/MarkdownParser.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/MarkdownText.kt",
     "relay/server.mjs",
     "docs/TECHNICAL_SPEC.md",
     ".project-memory/README.md"
   ],
   "nextTasks": [
-    "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys",
+    "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including model dropdowns and payload compatibility",
     "test clearing a saved key by switching providers and key rotation",
     "make screen-context invocation work while another app is foreground",
     "test Android-permission/notification denial and revoke-in-Settings fail-closed",

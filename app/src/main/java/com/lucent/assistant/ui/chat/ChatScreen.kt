@@ -107,6 +107,7 @@ import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
+import com.lucent.assistant.ui.components.MarkdownText
 import com.lucent.assistant.ui.components.PrivacyDot
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.RouteBadge
@@ -670,10 +671,13 @@ private fun MessageBubble(
                                 if (message.text.isNotBlank()) Spacer(Modifier.height(10.dp))
                             }
                             if (message.text.isNotBlank()) {
-                                Text(
-                                    message.text,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                                MarkdownText(
+                                    markdown = message.text,
+                                    color = if (message.isError) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
                                 )
                             }
                             message.blocks.forEach { block ->

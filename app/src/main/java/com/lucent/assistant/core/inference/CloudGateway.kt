@@ -309,7 +309,9 @@ private const val MAX_RESPONSE_CHARS = 512_000
 private const val MAX_MESSAGES = 16
 private const val MAX_MESSAGE_CHARS = 8_000
 private const val MAX_OUTPUT_TOKENS = 1_400
+private const val OPENAI_REASONING_MAX_OUTPUT_TOKENS = 4_096
 private const val GEMINI_MAX_OUTPUT_TOKENS = 4_096
+private const val ANTHROPIC_VERSION = "2026-10-21"
 
 private val SYSTEM_PROMPT = listOf(
     "You are Lucent, a privacy-first assistant.",
@@ -356,13 +358,13 @@ internal fun buildProviderRequest(
             if (request.provider == CloudProvider.OPENROUTER) {
                 headers["X-Title"] = "Lucent"
             }
-            payload = openAiPayload(request.model, safeMessages)
+            payload = openAiPayload(request.provider, request.model, safeMessages)
         }
 
         CloudProtocol.ANTHROPIC -> {
             url = if (base.endsWith("/messages")) base else "$base/messages"
             headers["x-api-key"] = request.apiKey
-            headers["anthropic-version"] = "2023-06-01"
+            headers["anthropic-version"] = ANTHROPIC_VERSION
             payload = anthropicPayload(request.model, safeMessages)
         }
 
@@ -386,11 +388,24 @@ internal fun buildProviderRequest(
     )
 }
 
-private fun openAiPayload(model: String, messages: List<CloudMessage>): JsonObject =
+private fun openAiPayload(
+    provider: CloudProvider,
+    model: String,
+    messages: List<CloudMessage>
+): JsonObject =
     buildJsonObject {
         put("model", model)
-        put("temperature", 0.6)
-        put("max_tokens", MAX_OUTPUT_TOKENS)
+        if (provider == CloudProvider.OPENAI && usesOpenAiReasoningFields(model)) {
+            // GPT-5/6 and o-series reject temperature, and max_tokens does not
+            // cover their reasoning tokens.
+            put("max_completion_tokens", OPENAI_REASONING_MAX_OUTPUT_TOKENS)
+            put("reasoning_effort", "low")
+        } else {
+            // OpenRouter and custom gateways are most widely compatible with
+            // the classic OpenAI fields.
+            put("temperature", 0.6)
+            put("max_tokens", MAX_OUTPUT_TOKENS)
+        }
         putJsonArray("messages") {
             addJsonObject {
                 put("role", "system")
@@ -405,11 +420,16 @@ private fun openAiPayload(model: String, messages: List<CloudMessage>): JsonObje
         }
     }
 
+private fun usesOpenAiReasoningFields(model: String): Boolean {
+    val normalized = model.trim().lowercase()
+    return listOf("gpt-5", "gpt-6", "gpt-7", "o1", "o3", "o4").any(normalized::startsWith)
+}
+
 private fun anthropicPayload(model: String, messages: List<CloudMessage>): JsonObject =
     buildJsonObject {
         put("model", model)
         put("max_tokens", MAX_OUTPUT_TOKENS)
-        put("temperature", 0.6)
+        // Current Claude models reject non-default sampling parameters.
         put("system", SYSTEM_PROMPT)
         putJsonArray("messages") {
             messages.filter { it.role != "system" }.forEach { message ->

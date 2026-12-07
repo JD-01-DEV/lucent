@@ -70,14 +70,17 @@ fails closed.
   OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules.
 - No other network destinations. No analytics, ads, crash reporting, fonts or
   remote config. Screen content, images and attachments never use any of these.
+- Markdown rendering is local: image syntax is shown as alt text and never
+  fetched, and only HTTPS links are clickable.
 
 ## User controls
 
 - Privacy Hub: active indicators, permission scopes, revoke, screen access,
   history toggle, training status (locked off), auto-delete, clear activity,
   delete chats, delete all, cloud toggle/disclosure.
-- Settings: relay origin or direct provider, encrypted key entry/clear, model and
-  base URL, end session, build/status disclosure.
+- Settings: relay origin or direct provider, encrypted key entry/clear, curated
+  model dropdown (manual model/base URL for custom endpoints), end session,
+  build/status disclosure.
 - Onboarding: local/cloud explanation and initial defaults.
 
 ## Known privacy gaps
@@ -98,6 +101,8 @@ fails closed.
 - [ ] Does this change add a new network destination? If yes, stop and review.
 - [ ] Does it include screen/image data in cloud context? If yes, reject.
 - [ ] Does it log prompt/output/screen/audio? If yes, reject.
+- [ ] Does Markdown or rich text introduce a remote fetch? Reject; render locally
+      and keep image syntax as text.
 - [ ] Does it store a secret or personal identifier? Reject, except the reviewed
       encrypted direct-provider key path; never log or URL-encode the key.
 - [ ] Does it update the consent UI and memory? If not, incomplete.

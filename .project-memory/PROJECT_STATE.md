@@ -1,40 +1,42 @@
 # Project State
 
-Last updated: 2026-12-06
+Last updated: 2026-12-07
 
 ## One-line status
 
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
-cloud path (self-hosted relay or optional direct provider), and a mock Live voice
-transport. The debug app builds, 39 JVM tests pass, lint is clean, and a broad
-feature pass has run on a physical Android 16 device, including real Gemini
-output through an encrypted direct API key, consent scopes, encrypted
-persistence, deletion and Live start/stop. The relay remains mock-only until a
-server key is configured. Real Gemini Live, Gemini Nano, cloud vision, AISeal,
-app integrations, screen actions and a third-party screen-context trigger are not
-implemented.
+cloud path (self-hosted relay or optional direct provider), Markdown-rendered
+replies, a curated model picker, and a mock Live voice transport. The debug app
+builds, 54 JVM tests pass, lint is clean, and a broad feature pass has run on a
+physical Android 16 device, including real Gemini output through an encrypted
+direct API key, Markdown rendering, the Gemini model dropdown, consent scopes,
+encrypted persistence, deletion and Live start/stop. The relay remains mock-only
+until a server key is configured. Real Gemini Live, Gemini Nano, cloud vision,
+AISeal, app integrations, screen actions and a third-party screen-context trigger
+are not implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-06 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-07 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 39 tests:
-  8 router, 15 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
-  3 retention-cutoff, 2 retention-load-order.
-- `./gradlew lintDebug` — **passed** on 2026-12-06 with 0 errors and 27 warnings
+- `./gradlew testDebugUnitTest` — **passed**, 54 tests:
+  8 router, 19 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
+  3 retention-cutoff, 2 retention-load-order, 7 Markdown parser, 4 Markdown inline.
+- `./gradlew lintDebug` — **passed** on 2026-12-07 with 0 errors and 27 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Device UI — verified** on 2026-12-05 and 2026-12-06 on a physical Android 16
-  (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding, local chat, local
-  summary/quiz, cloud disclosure, general and sensitive cloud consent, relay
+- **Device UI — verified** on 2026-12-05, 2026-12-06 and 2026-12-07 on a physical
+  Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding, local chat,
+  local summary/quiz, cloud disclosure, general and sensitive cloud consent, relay
   validation/clear, direct-provider selection and key entry, real Gemini output,
-  encrypted photo attachment, history persistence, activity,
-  chats/activity/all-data deletion, Live start/stop with a microphone foreground
-  notification, and screen-context own-package exclusion were exercised with no
-  crash-buffer entries after the fixes below.
+  the Gemini model dropdown, Markdown-rendered replies, encrypted photo
+  attachment, history persistence, activity, chats/activity/all-data deletion,
+  Live start/stop with a microphone foreground notification, and screen-context
+  own-package exclusion were exercised with no crash-buffer entries after the
+  fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -42,7 +44,8 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 - **Direct provider — verified** on 2026-12-06 with a real Google Gemini API key:
   encrypted key save, cloud opt-in, real replies, route badge, per-request
   sensitive consent (approve and decline), model change, and a local-only image
-  attachment. No plaintext key appeared in app-private files or logcat.
+  attachment. No plaintext key appeared in app-private files or logcat. The
+  2026-12-07 build added the model dropdown and Markdown rendering (below).
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
   real relay upstream, Live audio quality or upstream Gemini Live,
   notification-permission denial, camera capture/return, screen capture while a
@@ -88,10 +91,14 @@ green JVM build.
 - Sensitivity classifier, pure inference router, extractive on-device engine,
   Gemini Nano adapter seam (honestly unavailable), cloud gateway with relay and
   direct-provider clients, orchestrator, safety-gated action proposals.
-- Direct providers: OpenRouter, Google Gemini, OpenAI, custom OpenAI-compatible
-  and custom Claude-compatible; encrypted key storage, provider-switch clearing,
-  provider-specific auth/request/parse logic, redacted errors and pure target
-  resolution.
+- Direct providers: OpenRouter, Google Gemini, OpenAI, Anthropic, custom
+  OpenAI-compatible and custom Claude-compatible; encrypted key storage,
+  provider-switch clearing, provider-specific auth/request/parse logic, redacted
+  errors and pure target resolution. Built-in providers have curated model
+  catalogs with a dropdown; unknown saved models remain selectable.
+- Dependency-free Markdown parser/renderer for assistant replies: headings,
+  paragraphs, nested lists, fenced code, quotes, tables, rules, emphasis, inline
+  code and HTTPS links. Remote images render as alt text and are never fetched.
 - Accessibility screen provider/service with password redaction and strict
   node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
 - Live foreground service streaming PCM16 to a relay WebSocket, in-memory
@@ -186,6 +193,30 @@ Physical Android 16, same device, final debug build lineage:
 - The final build (default model and classifier changes) was reinstalled and
   launched; see the final build verification above.
 
+## Markdown and model-picker device test (2026-12-07)
+
+Physical Android 16, same device, final debug build:
+
+- Settings showed a read-only **Model** dropdown for Google Gemini instead of the
+  former free-form Model ID field. Opening it listed the curated catalog with
+  model IDs and notes; selecting `gemini-3.5-flash-lite` and saving reported
+  success and kept the saved-key state.
+- A short Markdown-format request returned a reply that rendered a two-column
+  table, bullet and numbered lists, inline code, and a fenced code block with a
+  language label. No raw `**`, pipe, backtick or fence markers appeared in the
+  UI dump; the code block sat in a horizontal scroll container.
+- The parser tests cover headings, nested lists, quotes, rules, links, images,
+  malformed input and unclosed fences; only the blocks above were exercised on
+  this device.
+- App-private files and logcat were rechecked: no plaintext key, prompt or model
+  output, and no crash-buffer entries. `privacy-settings.enc` still began with the
+  `LCNT` version-1 envelope.
+- The model catalog is app-side metadata; no model-listing network request was
+  added.
+- Not verified: OpenAI/Anthropic/OpenRouter real-key requests or their dropdowns
+  on device (catalog and payloads are unit-tested), and clearing a saved key by
+  switching providers.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -198,9 +229,9 @@ Physical Android 16, same device, final debug build lineage:
   chat invocation reads the active window (Lucent itself), so a production
   trigger that captures while another app is foreground is still needed.
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
-  consent and encrypted key storage. The relay path is mock-verified only. Direct
-  OpenRouter/OpenAI/Anthropic real-key calls, OAuth, user auth and production
-  relay hardening are not done.
+  consent, encrypted key storage, the model dropdown and Markdown replies. The
+  relay path is mock-verified only. Direct OpenRouter/OpenAI/Anthropic real-key
+  calls, OAuth, user auth and production relay hardening are not done.
 - **Integrations/actions:** proposal UI and confirmation gate; execution is
   deliberately refused because no connector exists.
 - **AISeal:** documented integration point only.
@@ -221,8 +252,10 @@ Physical Android 16, same device, final debug build lineage:
    password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent scopes, encryption, retention and deletion;
    test Android-permission denial and notification denial.
-3. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys, then
-   test clearing a saved key by switching providers and by rotating the key.
+3. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
+   including their model dropdowns, GPT reasoning-field payloads and Claude
+   sampling compatibility; then test clearing a saved key by switching providers
+   and by rotating the key.
 4. Complete camera capture/return and Live audio-framing tests; verify Live on
    Android 13+/16 with notification permission denied.
 5. Exercise a real relay upstream only after the missing server key and privacy

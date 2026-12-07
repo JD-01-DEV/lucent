@@ -25,8 +25,8 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 
 | Area | Alpha status | Notes |
 |---|---|---|
-| Text chat | Implemented | Local demo/extractive replies; encrypted history. |
-| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Real Gemini output is device-verified; the reference relay remains mock-only without a server key. |
+| Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented | Android `SpeechRecognizer`; prefers on-device recognizer on API 31+. |
 | Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
@@ -324,6 +324,30 @@ content, images or attachments. The API key is stored encrypted on-device and is
 never placed in a URL, logged or echoed in error text. Provider errors are
 redacted before display. Switching providers clears the saved key.
 
+Payload compatibility is provider-specific. OpenAI GPT-5/6 and o-series models
+use `max_completion_tokens` plus `reasoning_effort: "low"` and omit
+`temperature`; OpenRouter and custom OpenAI-compatible endpoints keep the classic
+`temperature`/`max_tokens` fields. Anthropic requests use API version
+`2026-10-21` and omit sampling parameters because current Claude models reject
+non-default values.
+
+### 6.4 Markdown rendering and model selection
+
+Assistant replies are parsed on-device by `MarkdownParser.kt` and rendered by
+`MarkdownText.kt`. The supported subset is headings, paragraphs, bullet and
+ordered lists (including nesting), fenced code, blockquotes, tables, horizontal
+rules, bold, italic, strikethrough, inline code, HTTPS links and autolinks.
+Remote images are never fetched: image syntax renders as alt text. Non-HTTPS
+links stay visible as literal text. User messages remain plain text. The parser
+is dependency-free and covered by JVM tests, including malformed/unclosed input.
+
+`CloudProviders.kt` holds a curated, default-first catalog per built-in provider.
+Settings shows an `ExposedDropdownMenuBox` for those providers and a free-form
+model field only for custom endpoints. `modelChoicesFor()` prepends an unknown
+saved model as “Saved current model” so an upgrade never silently changes the
+configured model. The catalog is app-side metadata; it does not call a provider
+model-listing endpoint or add a network destination.
+
 ## 7. Permissions and manifest justifications
 
 | Permission / component | Why |
@@ -420,13 +444,16 @@ A workstation with JDK 17 and Android SDK 35 can run:
 
 Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
-quiz generation, relay-URL policy and retention. On 2026-12-06 all three commands
-passed on JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK, 39 JVM
-unit tests passed, and lint reported 0 errors and 27 warnings. The same build was
-installed on a physical Android 16 device; real Gemini output, per-request
-consent, attachment-local-only behavior and absence of key/prompt leakage were
-verified. Instrumented UI/permission tests are still not included. Re-check
-`PROJECT_STATE.md` before assuming a later change still builds.
+quiz generation, relay-URL policy, retention, Markdown block parsing and inline
+styling. On 2026-12-07 all three commands passed on JDK 17 / Android SDK 35:
+`assembleDebug` produced a debug APK, 54 JVM unit tests passed, and lint reported
+0 errors and 27 warnings. The same build was installed on a physical Android 16
+device; real Gemini output, per-request consent, attachment-local-only behavior,
+the provider model dropdown and Markdown rendering of a table, lists, inline
+code and a fenced block were verified without raw markers. Absence of
+key/prompt leakage was rechecked. Instrumented UI/permission tests are still not
+included. Re-check `PROJECT_STATE.md` before assuming a later change still
+builds.
 
 ## 11. Acceptance criteria for the alpha
 
@@ -442,5 +469,7 @@ verified. Instrumented UI/permission tests are still not included. Re-check
   encrypted files and attachment ciphertext.
 - Every assistant reply shows a route badge (on-device, local-only, cloud, demo,
   blocked).
+- Assistant Markdown never shows raw emphasis/fence markers and never triggers a
+  remote image fetch; only HTTPS links are clickable.
 - Live has a persistent foreground notification while the microphone is active.
 - Relay rejects malformed/oversized bodies and never logs prompt bodies.

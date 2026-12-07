@@ -16,6 +16,7 @@
 ## Where things live
 
 - Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`.
+- Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
 - Routing: `core/inference/InferenceRouter.kt` (pure, tested).
@@ -34,13 +35,13 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-06:** `assembleDebug`, 39 unit
+- **Build and device pass verified on 2026-12-07:** `assembleDebug`, 54 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen
-  own-package exclusion, and a real direct Gemini request with an encrypted key.
-  Re-run after changes; do not generalize this into OpenAI/Anthropic or
-  third-party capture verification.
+  own-package exclusion, a real direct Gemini request with an encrypted key, the
+  Gemini model dropdown, and Markdown-rendered replies. Re-run after changes; do
+  not generalize this into OpenAI/Anthropic or third-party capture verification.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -56,8 +57,13 @@
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key; OpenRouter,
   OpenAI and Anthropic are covered by request/parse tests, not real accounts.
-  Direct keys are encrypted on-device and cleared on provider switch. Never log
-  or URL-encode a key.
+  Built-in providers use a curated dropdown; custom endpoints keep manual model
+  entry. OpenAI GPT-5/6/o-series use reasoning fields, Anthropic omits sampling
+  parameters. Direct keys are encrypted on-device and cleared on provider switch.
+  Never log or URL-encode a key.
+- **Markdown is local-only:** `MarkdownText` renders a bounded subset and never
+  loads remote images; only HTTPS links are clickable. Do not replace it with a
+  WebView or an image-loading library without a privacy review.
 - **Nano is unavailable:** do not flip `isAvailable()` without a pinned, tested
   SDK and a device-support check.
 - **Image data has no cloud path:** photo-picker persistence is verified; do not
@@ -80,8 +86,9 @@
 3. Complete camera capture/return and independently validate Live audio framing;
    verify Live on Android 13+/16 with notification permission denied.
 4. Add relay auth and a deployment example; only then test a real relay upstream.
-5. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, and add
-   instrumented tests for the key-encryption and provider-switch paths.
+5. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including
+   their model dropdowns and payload compatibility, and add instrumented tests for
+   the key-encryption and provider-switch paths.
 6. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette

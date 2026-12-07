@@ -6,9 +6,10 @@ dependency or environment), **not implemented**.
 
 | Feature | Status | Evidence / limits |
 |---|---|---|
-| Debug build | Verified 2026-12-06 | Wrapper + `assembleDebug` pass; APK ~58 MB; installed and launched on a physical Android 16 device. |
-| Direct provider cloud chat | Implemented, device-verified | OpenRouter, Gemini, OpenAI, custom OpenAI-compatible and custom Claude-compatible protocols; encrypted key, provider switch clears it, errors redacted. Real Gemini (`gemini-3.5-flash-lite`) output verified on device. |
+| Debug build | Verified 2026-12-07 | Wrapper + `assembleDebug` pass; APK ~58 MB; installed and launched on a physical Android 16 device. |
+| Direct provider cloud chat | Implemented, device-verified | OpenRouter, Gemini, OpenAI, Anthropic, custom OpenAI-compatible and custom Claude-compatible protocols; encrypted key, provider switch clears it, errors redacted. Built-in providers show a curated model dropdown; custom endpoints keep manual model entry. Real Gemini (`gemini-3.5-flash-lite`) output and the model picker verified on device. |
 | Text chat with rich replies | Implemented, device-verified | `ChatScreen`, `ChatViewModel`, rich summary/quiz/screen blocks; local reply verified on device. |
+| Markdown-rendered replies | Implemented, device-verified | `MarkdownParser`/`MarkdownText` render headings, lists, tables, fenced code, quotes, rules, emphasis, inline code and HTTPS links; images render as alt text and are never fetched. Device test showed no raw `**`/fence markers. |
 | Encrypted chat history | Implemented, device-verified | AES-GCM store; persistence across force-stop/relaunch verified after fixing a retention startup data-loss bug. |
 | Local extractive summary | Implemented, device-verified | `ExtractiveOnDeviceEngine.summarize`; labeled non-generative; reply stated no text left the device. |
 | Local quiz generation | Implemented, device-verified | Three-question cloze quiz rendered; correct answer selection showed “Correct.” |
@@ -36,10 +37,10 @@ dependency or environment), **not implemented**.
 | Screenshot protection | Implemented, verified | `FLAG_SECURE` produced a black frame except the status bar. |
 | Relay reference server | Verified 2026-12-05 | Node 26.14.0, health/chat/live mock passed, no prompt logging, limits; no auth/TLS. |
 | Relay production hardening | Not implemented | Auth, rate limiting, TLS termination, monitoring needed. |
-| Unit tests | Implemented, passing | 39 JVM tests: router (8), cloud providers (15), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2). |
+| Unit tests | Implemented, passing | 54 JVM tests: router (8), cloud providers (19), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2), Markdown parser (7), Markdown inline (4). |
 | Instrumented tests | Not implemented | Manual device pass only; emulator unusable without KVM. |
-| Device feature test | Verified 2026-12-06 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; plus direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. No crashes. |
-| Lint | Passing, 0 errors | `lintDebug` on 2026-12-06; 27 warnings remain (dependencies, Compose style). |
+| Device feature test | Verified 2026-12-07 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. The 2026-12-07 pass verified the Gemini model dropdown and Markdown table/lists/inline-code/fenced-code rendering with no raw markers. No crashes. |
+| Lint | Passing, 0 errors | `lintDebug` on 2026-12-07; 27 warnings remain (dependencies, Compose style). |
 | CI/CD | Not implemented | No pipeline. |
 | Version control | Initialized + commits | Git repository with the alpha source, runtime verification and memory. |
 
@@ -51,6 +52,8 @@ dependency or environment), **not implemented**.
 - Retention: 3, 36, or manual; deletion cascades to attachments.
 - Cloud: off by default; relay keys server-side; optional direct keys encrypted
   on-device and scoped to the selected provider; screen/images excluded.
+- Markdown: assistant replies render common formatting; remote images are never
+  fetched and only HTTPS links are clickable.
 - Deletion: chats/activity/all verified; “all” also removes consent and relay
   configuration and returns to onboarding.
 - Honesty: no fake Nano/Live/vision/integration claims; mock-mode cloud is

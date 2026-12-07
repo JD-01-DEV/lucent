@@ -20,6 +20,9 @@ import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +59,7 @@ import kotlinx.coroutines.launch
  * intentionally explicit: switching providers clears the previous key so a key
  * can never be silently sent to a different company.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CloudProviderCard(
     container: AppContainer,
@@ -74,6 +78,11 @@ fun CloudProviderCard(
     var showKey by remember { mutableStateOf(false) }
     var modelInput by remember(settings.cloudProvider, settings.apiModel) {
         mutableStateOf(settings.apiModel.ifBlank { settings.cloudProvider.spec.defaultModel })
+    }
+    var modelMenuOpen by remember { mutableStateOf(false) }
+    var modelError by remember { mutableStateOf<String?>(null) }
+    val modelChoices = remember(settings.cloudProvider, settings.apiModel) {
+        CloudProviders.modelChoicesFor(settings.cloudProvider, settings.apiModel)
     }
     var baseUrlInput by remember(settings.cloudProvider, settings.apiBaseUrl) {
         mutableStateOf(
@@ -113,6 +122,8 @@ fun CloudProviderCard(
             }
             apiKeyInput = ""
             fieldError = null
+            modelMenuOpen = false
+            modelError = null
             onNotice(
                 if (provider == CloudProvider.RELAY) {
                     "Relay mode selected. The relay keeps the model key server-side."
@@ -285,22 +296,96 @@ fun CloudProviderCard(
                 }
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
-                value = modelInput,
-                onValueChange = {
-                    modelInput = it
-                    fieldError = null
-                },
-                label = { Text("Model ID") },
-                placeholder = {
-                    Text(spec.defaultModel.ifBlank { "e.g. your-model-id" })
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                supportingText = {
-                    Text("Use the provider's exact model identifier.")
+            if (modelChoices.isNotEmpty()) {
+                val selectedModel = modelChoices.firstOrNull { it.id == modelInput }
+                    ?: modelChoices.firstOrNull { it.id == spec.defaultModel }
+                    ?: modelChoices.first()
+                ExposedDropdownMenuBox(
+                    expanded = modelMenuOpen,
+                    onExpandedChange = { modelMenuOpen = !modelMenuOpen }
+                ) {
+                    OutlinedTextField(
+                        value = selectedModel.label,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Model") },
+                        trailingIcon = {
+                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelMenuOpen)
+                        },
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth(),
+                        isError = modelError != null,
+                        supportingText = {
+                            val detail = selectedModel.note?.let {
+                                "${selectedModel.id} · $it"
+                            } ?: selectedModel.id
+                            Text(
+                                modelError ?: detail,
+                                color = if (modelError != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                    )
+                    ExposedDropdownMenu(
+                        expanded = modelMenuOpen,
+                        onDismissRequest = { modelMenuOpen = false }
+                    ) {
+                        modelChoices.forEach { option ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(option.label, style = MaterialTheme.typography.bodyMedium)
+                                        Text(
+                                            option.id,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        option.note?.let {
+                                            Text(
+                                                it,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    modelInput = option.id
+                                    modelError = null
+                                    modelMenuOpen = false
+                                }
+                            )
+                        }
+                    }
                 }
-            )
+            } else {
+                OutlinedTextField(
+                    value = modelInput,
+                    onValueChange = {
+                        modelInput = it
+                        modelError = null
+                    },
+                    label = { Text("Model ID") },
+                    placeholder = { Text("e.g. your-model-id") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    isError = modelError != null,
+                    supportingText = {
+                        Text(
+                            modelError ?: "Custom endpoints require the provider's exact model ID.",
+                            color = if (modelError != null) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                )
+            }
             if (spec.requiresBaseUrl) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
@@ -330,7 +415,7 @@ fun CloudProviderCard(
                         }
                         val model = modelInput.trim().ifBlank { spec.defaultModel }
                         if (model.isBlank()) {
-                            fieldError = "Enter a model ID."
+                            modelError = "Choose or enter a model ID."
                             return@Button
                         }
                         val normalizedBase = if (spec.requiresBaseUrl) {
@@ -354,6 +439,7 @@ fun CloudProviderCard(
                             }
                             apiKeyInput = ""
                             fieldError = null
+                            modelError = null
                             onNotice("Saved. The key is encrypted on this device and is sent only to ${spec.label}.")
                         }
                     },

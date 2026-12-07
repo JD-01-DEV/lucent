@@ -9,6 +9,7 @@ minSdk 29 / target 35. Manual dependency injection via `AppContainer` in
 ```text
 UI (Compose)
   ├── ChatScreen + ChatViewModel
+  ├── MarkdownText / MarkdownParser (local reply rendering)
   ├── LiveScreen (LiveSessionBus/Service)
   ├── PrivacyHubScreen
   ├── SettingsScreen
@@ -30,6 +31,8 @@ Encrypted stores (settings, chats, activity, attachments)
 ## Component boundaries
 
 - **UI** never decides routing. It displays `RouteInfo` and collects consent.
+  Assistant text is rendered locally by `MarkdownText`; links open only for
+  HTTPS and images are alt text, never remote fetches.
 - **ChatViewModel** owns thread state, persistence and consent-dialog state.
 - **AssistantOrchestrator** is the only class that calls engines. It enforces
   screen/attachment local-only paths, action proposals and cloud consent.
@@ -60,6 +63,8 @@ Encrypted stores (settings, chats, activity, attachments)
    provider, and is never logged or placed in a URL.
 8. Retention and content deletion apply to encrypted files and attachment
    ciphertext; an all-data wipe also removes encrypted settings and consent.
+9. Markdown rendering never fetches remote images and only makes HTTPS links
+   clickable; it adds no network destination.
 
 ## State and threading
 
@@ -93,15 +98,20 @@ are not included.
 
 ## Direct providers
 
-`CloudProviders.kt` defines the selectable destinations and their wire protocols:
-OpenRouter and OpenAI-compatible use `/chat/completions`, Anthropic-compatible
-uses `/messages`, and Gemini uses
+`CloudProviders.kt` defines the selectable destinations, their wire protocols and
+a curated model catalog. OpenRouter and OpenAI-compatible use
+`/chat/completions`, Anthropic-compatible uses `/messages`, and Gemini uses
 `/models/<model>:generateContent`. `CloudGateway` builds each request, adds the
 provider-specific auth header, parses the response, and redacts provider errors.
-`ApiUrlPolicy` requires HTTPS (debug loopback only) and rejects credentials in
-base URLs. The key is a `Secret` inside `PrivacySettings`, so the existing AES-GCM
-settings envelope protects it at rest. Selecting another provider clears the key.
-The relay remains the default destination; direct mode is opt-in.
+OpenAI GPT-5/6 and o-series use `max_completion_tokens` plus `reasoning_effort`
+without `temperature`; OpenRouter/custom endpoints keep the classic fields;
+Anthropic omits sampling parameters. `ApiUrlPolicy` requires HTTPS (debug
+loopback only) and rejects credentials in base URLs. The key is a `Secret` inside
+`PrivacySettings`, so the existing AES-GCM settings envelope protects it at rest.
+Selecting another provider clears the key. Settings renders the catalog as a
+dropdown for built-in providers and keeps manual entry for custom endpoints; an
+unknown saved model is preserved as “Saved current model”. The relay remains the
+default destination; direct mode is opt-in.
 
 ## Known architectural gap
 

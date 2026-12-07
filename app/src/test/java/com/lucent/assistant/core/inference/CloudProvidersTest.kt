@@ -86,8 +86,77 @@ class CloudProvidersTest {
 
         assertEquals("https://api.anthropic.com/v1/messages", built.url)
         assertEquals("sk-ant-secret", built.headers["x-api-key"])
-        assertEquals("2023-06-01", built.headers["anthropic-version"])
+        assertEquals("2026-10-21", built.headers["anthropic-version"])
         assertFalse(built.headers.containsKey("Authorization"))
+        assertFalse(built.body.contains("\"temperature\""))
+    }
+
+    @Test
+    fun `openai reasoning models use completion tokens without sampling fields`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.OPENAI,
+            baseUrl = "https://api.openai.com/v1",
+            model = "gpt-6-luna",
+            apiKey = "sk-secret"
+        )
+        val built = buildProviderRequest(
+            request,
+            listOf(CloudMessage("user", "Hello"))
+        ).getOrThrow()
+
+        assertTrue(built.body.contains("\"max_completion_tokens\":4096"))
+        assertTrue(built.body.contains("\"reasoning_effort\":\"low\""))
+        assertFalse(built.body.contains("\"temperature\""))
+        assertFalse(built.body.contains("\"max_tokens\""))
+    }
+
+    @Test
+    fun `openrouter keeps classic openai sampling fields`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.OPENROUTER,
+            baseUrl = "https://openrouter.ai/api/v1",
+            model = "openrouter/free",
+            apiKey = "sk-or-secret"
+        )
+        val built = buildProviderRequest(
+            request,
+            listOf(CloudMessage("user", "Hello"))
+        ).getOrThrow()
+
+        assertTrue(built.body.contains("\"temperature\":0.6"))
+        assertTrue(built.body.contains("\"max_tokens\":1400"))
+    }
+
+    @Test
+    fun `built-in direct providers expose a model list containing the default`() {
+        listOf(
+            CloudProvider.OPENROUTER,
+            CloudProvider.GOOGLE_GEMINI,
+            CloudProvider.OPENAI,
+            CloudProvider.ANTHROPIC
+        ).forEach { provider ->
+            val models = CloudProviders.modelsFor(provider)
+            assertTrue("${provider.name} has no models", models.isNotEmpty())
+            assertTrue(
+                "${provider.name} default is missing from its list",
+                models.any { it.id == provider.spec.defaultModel }
+            )
+        }
+        assertTrue(CloudProviders.modelsFor(CloudProvider.CUSTOM_OPENAI).isEmpty())
+        assertTrue(CloudProviders.modelsFor(CloudProvider.CUSTOM_ANTHROPIC).isEmpty())
+        assertEquals("gpt-6-luna", CloudProvider.OPENAI.spec.defaultModel)
+        assertEquals("claude-haiku-5-5", CloudProvider.ANTHROPIC.spec.defaultModel)
+    }
+
+    @Test
+    fun `an unknown saved model stays selectable at the top of the list`() {
+        val choices = CloudProviders.modelChoicesFor(CloudProvider.OPENAI, "gpt-4o-mini")
+        assertEquals("gpt-4o-mini", choices.first().id)
+        assertEquals("Saved current model", choices.first().note)
+        assertTrue(choices.any { it.id == "gpt-6-luna" })
+
+        val known = CloudProviders.modelChoicesFor(CloudProvider.OPENAI, "gpt-6-luna")
+        assertEquals(CloudProviders.modelsFor(CloudProvider.OPENAI).size, known.size)
     }
 
     @Test

@@ -27,6 +27,13 @@ data class CloudProviderSpec(
         get() = runCatching { URI(defaultBaseUrl).host }.getOrNull().orEmpty()
 }
 
+/** One selectable model in the Settings picker. */
+data class ModelOption(
+    val id: String,
+    val label: String,
+    val note: String? = null
+)
+
 val CloudProvider.spec: CloudProviderSpec
     get() = CloudProviders.spec(this)
 
@@ -60,14 +67,16 @@ object CloudProviders {
             provider = CloudProvider.OPENAI,
             label = "OpenAI",
             protocol = CloudProtocol.OPENAI,
-            defaultModel = "gpt-4o-mini",
+            // Cost-efficient current model. GPT-5/6 use reasoning fields rather
+            // than sampling fields; the gateway handles that split.
+            defaultModel = "gpt-6-luna",
             defaultBaseUrl = "https://api.openai.com/v1"
         ),
         CloudProviderSpec(
             provider = CloudProvider.ANTHROPIC,
             label = "Anthropic Claude",
             protocol = CloudProtocol.ANTHROPIC,
-            defaultModel = "claude-haiku-4-5",
+            defaultModel = "claude-haiku-5-5",
             defaultBaseUrl = "https://api.anthropic.com/v1"
         ),
         CloudProviderSpec(
@@ -95,6 +104,67 @@ object CloudProviders {
     fun spec(provider: CloudProvider): CloudProviderSpec = byProvider.getValue(provider)
 
     fun all(): List<CloudProviderSpec> = values
+
+    /**
+     * Curated chat models shown in Settings. The provider docs move quickly, so
+     * the saved model is always preserved by [modelChoicesFor] even when it is
+     * no longer in this list. Custom endpoints keep manual model entry because
+     * their catalog is provider-defined.
+     */
+    private val models = mapOf(
+        CloudProvider.OPENROUTER to listOf(
+            ModelOption("openrouter/free", "Free Models Router", "Automatically picks an available free model"),
+            ModelOption("nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra (free)", "1M context · strongest free model"),
+            ModelOption("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL (free)", "1M context · multimodal"),
+            ModelOption("baidu/ernie-5.5-flash-preview:free", "ERNIE 5.5 Flash (free)", "1M context · fast"),
+            ModelOption("nvidia/nemotron-3.5-lightning:free", "Nemotron 3.5 Lightning (free)", "1M context · low latency"),
+            ModelOption("google/gemma-4-31b-it:free", "Gemma 4 31B (free)", "262K context · multimodal"),
+            ModelOption("google/gemma-4-26b-a4b-it:free", "Gemma 4 26B A4B (free)", "262K context · compact"),
+            ModelOption("recursive/flint-v1.1:free", "Flint 1.1 (free)", "262K context"),
+            ModelOption("liquid/lfm-3-1.7b:free", "LFM3 1.7B (free)", "262K context · compact")
+        ),
+        CloudProvider.GOOGLE_GEMINI to listOf(
+            ModelOption("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "Fast, low-cost default"),
+            ModelOption("gemini-4-carbon", "Gemini 4 Carbon", "Most capable"),
+            ModelOption("gemini-4-neon", "Gemini 4 Neon", "Fast frontier"),
+            ModelOption("gemini-4-hydrogen", "Gemini 4 Hydrogen", "Everyday"),
+            ModelOption("gemini-3.8-flash", "Gemini 3.8 Flash", "Stable previous generation"),
+            ModelOption("gemini-3.6-flash", "Gemini 3.6 Flash", "Stable"),
+            ModelOption("gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "Budget"),
+            ModelOption("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "Legacy")
+        ),
+        CloudProvider.OPENAI to listOf(
+            ModelOption("gpt-6-luna", "GPT-6 Luna", "Most efficient · default"),
+            ModelOption("gpt-6.2-sol", "GPT-6.2 Sol", "Everyday flagship"),
+            ModelOption("gpt-6.2-astra", "GPT-6.2 Astra", "Most capable"),
+            ModelOption("gpt-6.1-terra", "GPT-6.1 Terra", "Fast · visual reasoning"),
+            ModelOption("gpt-6.1-sol", "GPT-6.1 Sol", "Near-Astra"),
+            ModelOption("gpt-6-sol", "GPT-6 Sol", "Agentic workflows"),
+            ModelOption("gpt-6-astra", "GPT-6 Astra", "Complex reasoning"),
+            ModelOption("gpt-5.6-sol", "GPT-5.6 Sol", "Previous flagship"),
+            ModelOption("gpt-5.4-mini", "GPT-5.4 mini", "Lower cost"),
+            ModelOption("gpt-5.4", "GPT-5.4", "Affordable")
+        ),
+        CloudProvider.ANTHROPIC to listOf(
+            ModelOption("claude-haiku-5-5", "Claude Haiku 5.5", "Fastest, low-cost default"),
+            ModelOption("claude-sonnet-5-5", "Claude Sonnet 5.5", "Speed and intelligence"),
+            ModelOption("claude-opus-5-5", "Claude Opus 5.5", "Recommended for most work"),
+            ModelOption("claude-fable-5-2", "Claude Fable 5.2", "Demanding reasoning"),
+            ModelOption("claude-opus-4-8", "Claude Opus 4.8", "Previous generation"),
+            ModelOption("claude-sonnet-5", "Claude Sonnet 5", "Previous generation"),
+            ModelOption("claude-haiku-4-5", "Claude Haiku 4.5", "Legacy")
+        )
+    )
+
+    fun modelsFor(provider: CloudProvider): List<ModelOption> = models[provider].orEmpty()
+
+    /** Adds an unknown saved model so an upgrade never silently changes it. */
+    fun modelChoicesFor(provider: CloudProvider, savedModel: String): List<ModelOption> {
+        val catalog = modelsFor(provider)
+        val saved = savedModel.trim()
+        if (saved.isBlank() || catalog.any { it.id == saved }) return catalog
+        return listOf(ModelOption(saved, saved, "Saved current model")) + catalog
+    }
 }
 
 /** HTTPS-only endpoint policy. Debug loopback HTTP exists for local testing only. */

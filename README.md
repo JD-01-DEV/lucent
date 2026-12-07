@@ -8,23 +8,29 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 39 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-06, including real
-> Gemini output through an optional direct API key. Feature parity with Gemini is
-> not claimed. The reference relay is still mock-only until a server key is set;
-> Live upstream, Gemini Nano, cloud vision, AISeal and app integrations are
-> scaffolded or documented only. See `.project-memory/PROJECT_STATE.md` before
-> relying on anything.
+> **Alpha status:** the debug APK builds, 54 JVM tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-07, including real
+> Gemini output through an optional direct API key, Markdown-rendered replies and
+> the curated model picker. Feature parity with Gemini is not claimed. The
+> reference relay is still mock-only until a server key is set; Live upstream,
+> Gemini Nano, cloud vision, AISeal and app integrations are scaffolded or
+> documented only. See `.project-memory/PROJECT_STATE.md` before relying on
+> anything.
 
 ## What works
 
 - Encrypted text chat with rich local replies (summary, quiz, screen cards).
+- Assistant replies render Markdown: headings, lists, tables, fenced code,
+  blockquotes, bold/italic/strikethrough, inline code and HTTPS links. Remote
+  images are never fetched; image syntax appears as alt text.
 - On-device extractive summarizer and quiz generator (no network).
 - Cloud answers through a self-hosted relay or an optional direct provider
-  (OpenRouter, Google Gemini, OpenAI, custom OpenAI-compatible and custom
-  Claude-compatible endpoints), off by default, with per-request consent for
-  sensitive categories. Direct Gemini output is device-verified; the reference
-  relay is mock-only until a server-side API key is configured.
+  (OpenRouter, Google Gemini, OpenAI, Anthropic, custom OpenAI-compatible and
+  custom Claude-compatible endpoints), off by default, with per-request consent
+  for sensitive categories. Built-in providers offer a curated model list;
+  custom endpoints keep manual model entry. Direct Gemini output, the model
+  picker and Markdown rendering are device-verified; the reference relay is
+  mock-only until a server-side API key is configured.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).
@@ -39,7 +45,7 @@ explicit, revocable exception.
 ```text
 app/                 Android application
   src/main/java/     Kotlin source
-  src/test/java/     JVM unit tests for routing and local engine
+  src/test/java/     JVM unit tests for routing, providers, retention and Markdown
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation
@@ -90,9 +96,15 @@ Settings → Cloud AI can bypass the relay with a key stored on the device:
 |---|---|
 | OpenRouter | `openrouter/free` |
 | Google Gemini | `gemini-3.5-flash-lite` |
-| OpenAI | `gpt-4o-mini` |
+| OpenAI | `gpt-6-luna` |
+| Anthropic Claude | `claude-haiku-5-5` |
 | Custom OpenAI-compatible | user-supplied base URL and model |
 | Custom Claude-compatible | user-supplied base URL and model |
+
+Built-in providers show a curated dropdown of current models with a short note;
+an unknown model saved by an earlier build stays selectable as “Saved current
+model”, so upgrades never silently change it. Custom endpoints keep manual model
+entry because their catalog is provider-defined.
 
 The key is encrypted in `privacy-settings.enc` with AES-256-GCM and an Android
 Keystore key. It is never logged, never placed in a URL, and is cleared when the

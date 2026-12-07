@@ -227,3 +227,42 @@ date, status, context, decision and consequences.
   and the app cannot enforce relay-style server-side rate limiting in direct mode.
   Key rotation/clearing must be tested, and any future export or backup must
   exclude the key.
+
+## D-021 — Dependency-free Markdown rendering, no remote content
+
+- Date: 2026-12-07
+- Status: accepted
+- Context: cloud replies commonly contain Markdown, and the chat rendered raw
+  `**`, fences, pipes and backticks. Adding a third-party Markdown/Compose
+  renderer risked version conflicts and might load remote images or open arbitrary
+  links, which conflicts with the local-first privacy posture.
+- Decision: implement a small parser and Compose renderer in
+  `ui/components/MarkdownParser.kt` and `MarkdownText.kt`. Support headings,
+  paragraphs, nested bullet/ordered lists, fenced code, blockquotes, tables,
+  rules, emphasis, inline code and links. Render images as alt text, make only
+  HTTPS links clickable, and keep user messages plain text. Cover the parser with
+  JVM tests.
+- Why: it avoids a new dependency, keeps rendering deterministic and offline, and
+  lets the supported syntax be audited alongside the privacy rules.
+- Consequence: this is a deliberate subset, not full CommonMark; unsupported or
+  malformed syntax stays visible. New syntax needs parser/renderer tests. Do not
+  replace it with a WebView or an image-loading library without a privacy review.
+
+## D-022 — Curated model catalogs with a built-in provider dropdown
+
+- Date: 2026-12-07
+- Status: accepted
+- Context: free-form Model ID entry produced invalid IDs and avoidable provider
+  errors, while model catalogs change frequently. Custom compatible endpoints
+  have provider-defined model names that the app cannot know.
+- Decision: ship default-first curated `ModelOption` catalogs for OpenRouter,
+  Google Gemini, OpenAI and Anthropic, and render them as a Settings dropdown.
+  Preserve an unknown saved model as “Saved current model” instead of silently
+  changing it. Keep manual model entry for custom OpenAI/Claude-compatible
+  endpoints. Handle provider payload differences in `CloudGateway` rather than
+  in the UI.
+- Why: a list prevents typos and surfaces sensible defaults without adding a
+  model-listing network request or requiring a provider account to browse.
+- Consequence: catalogs are app-side metadata and will need periodic updates;
+  unknown/custom models remain usable. A saved model is never changed implicitly,
+  and adding a provider still requires both catalog and request/parse tests.

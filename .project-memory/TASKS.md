@@ -49,6 +49,13 @@ future. Keep this list ordered. Mark done with a date.
       provider tests. Verified real Gemini output and sensitive consent on device.
 - [x] (2026-12-06) Tighten the sensitivity classifier for medication names and
       common health terms without flagging “Spain”/“pillow”; 6 classifier tests.
+- [x] (2026-12-07) Render assistant replies as Markdown (tables, lists, code,
+      quotes, emphasis, HTTPS links) with no remote image fetch; verified table,
+      lists, inline code and a fenced block on the physical device.
+- [x] (2026-12-07) Replace manual model-ID entry with a curated dropdown for
+      built-in providers, preserve unknown saved models, and keep manual entry
+      for custom endpoints. Updated OpenAI reasoning payloads and Anthropic
+      sampling/API version; device-verified the Gemini dropdown.
 
 ## P1 — alpha hardening
 
@@ -71,8 +78,9 @@ future. Keep this list ordered. Mark done with a date.
       mode, including the general path and sensitive approve/decline consent.
 - [x] (2026-12-06) Exercise a direct Gemini request on device with a real key,
       including the sensitive one-time consent and an attachment staying local.
-- [ ] Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys; only
-      Gemini and the shared request/parse paths are device-verified so far.
+- [ ] Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
+      including their model dropdowns and payload compatibility; only Gemini and
+      the shared request/parse paths are device-verified so far.
 - [ ] Exercise a real relay upstream only after a server key and privacy review;
       keep mock-mode claims explicit.
 - [ ] Complete camera capture/return verification (system camera launched; shutter
