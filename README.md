@@ -27,9 +27,10 @@ explicit, revocable exception.
 - On-device extractive summarizer and quiz generator (no network).
 - Digital Assistant: a full-screen, Gemini-style surface that runs a deterministic
   local command parser for opening apps, Settings sections, the camera, web search,
-  navigation, the dialer, reminders, alarms and timers. Low-risk actions run
-  immediately; side-effecting actions show a confirmation card first. Unrecognized
-  requests fall through to the normal local/cloud router.
+  navigation, the dialer, reminders, alarms and timers. Ambiguous app names open a
+  chooser with package names instead of guessing. Low-risk actions run immediately;
+  side-effecting actions show a confirmation card first. Unrecognized requests fall
+  through to the normal local/cloud router.
 - Cloud answers through a self-hosted relay or an optional direct provider
   (OpenRouter, Google Gemini, OpenAI, Anthropic, custom OpenAI-compatible and
   custom Claude-compatible endpoints), off by default, with per-request consent
@@ -56,7 +57,9 @@ Gemini-style surface from:
   test device);
 - Settings → Digital assistant → “Open assistant”, the Chat top-bar button, or an
   `ACTION_ASSIST` / `ACTION_VOICE_COMMAND` intent;
-- a reminder notification.
+- the “Ask Lucent” Quick Settings tile (requires an unlocked device);
+- a reminder notification, whose Done and Snooze 10 min actions work without
+  opening the app.
 
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,
@@ -64,12 +67,17 @@ sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings�
 10 minutes”, “navigate to the station”, “call 555-0100”, “search for …”.
 
 - Opening an app, a Settings section, the camera or a web search runs directly.
+  If multiple installed apps match, Lucent shows a selectable list with each
+  app’s package name instead of choosing one silently.
 - Reminders, alarms, timers, navigation and the dialer require a confirmation card
   before anything changes. The dialer is prefilled only; Lucent never places a
   call, and navigation leaves the route choice to the maps app.
 - Reminder text is stored encrypted in `reminders.enc` and scheduled with
   WorkManager. Lucent does not request exact-alarm permission, so a reminder can
-  be delayed under Doze. “Delete all local data” removes reminders too.
+  be delayed under Doze. Notifications are private on the lock screen (a generic
+  “Unlock to view” line is public), and offer Done / Snooze 10 min actions. Fired
+  reminders are retained encrypted for 24 hours so those actions survive a
+  restart, then purged. “Delete all local data” removes reminders too.
 - Unrecognized requests fall through to the existing local/cloud router. Cloud is
   still off by default and sensitive requests still require per-request consent.
 - Lucent requests Android’s `ROLE_ASSISTANT`; it never forces the role. The app

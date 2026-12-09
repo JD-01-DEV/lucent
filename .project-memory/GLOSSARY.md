@@ -22,7 +22,10 @@
 | **Safety gate** | Confirmation requirement before a side-effecting action; the Digital Assistant executes a reviewed local command set after “Run”, while third-party content actions remain unconnected. |
 | **Digital Assistant** | The full-screen assistant surface and on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation and the dialer. |
 | **Command parser** | `AssistantCommandParser`; deterministic, local-only grammar that returns a typed action or `AskAssistant`. |
-| **Reminder** | Locally stored text + trigger time, encrypted in `reminders.enc`; WorkManager posts a notification, with no exact-alarm permission. |
+| **App matcher** | `AppMatcher`; pure exact-label/package → prefix → substring ranking. Multiple matches in the winning tier return `Ambiguous`, which the UI renders as a label + package chooser. |
+| **Reminder** | Locally stored text + trigger time, encrypted in `reminders.enc`; WorkManager posts a notification, with no exact-alarm permission. Fired reminders are retained encrypted for 24 hours so Done/Snooze survive process death. |
+| **Private reminder notification** | `VISIBILITY_PRIVATE` notification whose public lock-screen version says only “Reminder / Unlock to view”; actions are Done and Snooze 10 min. |
+| **Quick Settings tile** | `AssistantTileService` (“Ask Lucent”) that opens the shared assistant entry action and calls `unlockAndRun` when locked. |
 | **Screen snapshot** | Bounded, redacted, in-memory JSON of visible accessibility nodes. |
 | **FLAG_SECURE** | Android window flag preventing screenshots and recents previews. |
 | **StrongBox** | Hardware-backed Keystore; used when available, with fallback. |

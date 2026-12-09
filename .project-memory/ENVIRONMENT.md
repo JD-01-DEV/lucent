@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## Workspace
 
@@ -109,8 +109,9 @@ Runtime checks performed on 2026-12-05 (mock mode, no upstream key):
 
 A physical Android 16 (SDK 36), `arm64-v8a`, 720×1570 @ 320 dpi device was
 connected over ADB Wi-Fi and used for the 2026-12-05 feature pass, the
-2026-12-06 direct-provider test and the 2026-12-07 Markdown/model-picker pass.
-The debug APK installs, launches and stays running.
+2026-12-06 direct-provider test, the 2026-12-07 Markdown/model-picker and
+Digital Assistant passes, and the 2026-12-08 assistant-polish pass. The debug
+APK installs, launches and stays running.
 
 Commands used:
 
@@ -120,6 +121,12 @@ adb shell am start -W -n com.lucent.assistant.debug/com.lucent.assistant.MainAct
 # Assistant-role testing (restore the previous holder afterward):
 adb shell cmd role add-role-holder android.app.role.ASSISTANT com.lucent.assistant.debug
 adb shell cmd role remove-role-holder android.app.role.ASSISTANT com.lucent.assistant.debug
+# Quick Settings tile testing:
+adb shell cmd statusbar add-tile com.lucent.assistant.debug/com.lucent.assistant.service.AssistantTileService
+adb shell cmd statusbar click-tile com.lucent.assistant.debug/com.lucent.assistant.service.AssistantTileService
+# Inspect reminder notification actions without opening the app:
+adb shell cmd statusbar expand-notifications
+adb shell dumpsys notification --noredact | grep -A 40 'pkg=com.lucent.assistant.debug'
 ```
 
 Device-testing notes:
@@ -130,8 +137,13 @@ Device-testing notes:
   `adb exec-out screencap -p > /tmp/clock.png` and inspect the image.
 - Power-button long-press is OEM-reserved on the realme RMX5250 and does not
   invoke Lucent. Corner swipe works only while Lucent holds `ROLE_ASSISTANT`.
+  The “Ask Lucent” tile is the role-independent entry point.
 - Reminder notifications need `POST_NOTIFICATIONS` on API 33+; WorkManager can
-  delay delivery under Doze.
+  delay delivery under Doze. Fired reminders are retained encrypted for 24 hours
+  so notification actions survive process death.
+- The test device has no secure lock credential. `unlockAndRun` behaviour was only
+  exercised against its swipe keyguard; do not change the user's lock settings to
+  force a stronger test without asking.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -143,30 +155,33 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-07 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 70 tests: 8 router, 19 cloud-provider,
+- `assembleDebug`: **passed** on 2026-12-08 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 81 tests: 8 router, 19 cloud-provider,
   6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 16 Digital
-  Assistant parser/action.
-- `lintDebug`: **passed** on 2026-12-07 with 0 errors and 27 warnings (dependency
+  Assistant parser/action, 7 app matcher, 4 reminder retention/snooze.
+- `lintDebug`: **passed** on 2026-12-08 with 0 errors and 28 warnings (dependency
   updates, Compose style, and a frequently-changing-state performance warning).
   Re-run after UI changes.
-- Device UI: **verified** on 2026-12-05, 2026-12-06 and 2026-12-07 — onboarding
-  (including after a full wipe), local chat/summary/quiz, relay mock + consent,
-  consent scopes, relay validation/clear, encrypted photo attachment, history
-  persistence, activity and deletion, Live start/stop with microphone FGS
+- Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
+  onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
+  consent, consent scopes, relay validation/clear, encrypted photo attachment,
+  history persistence, activity and deletion, Live start/stop with microphone FGS
   notification, screen own-package exclusion and FLAG_SECURE. The 2026-12-06 pass
   added a real direct Gemini key, real replies, sensitive approve/decline, a
   transient 503 surfaced without a key leak, and a local-only attachment. The
-  2026-12-07 pass added the Gemini model dropdown and Markdown rendering of a
-  table, lists, inline code and a fenced block with no raw markers. The same day's
-  Digital Assistant pass verified assistant-role/in-app/notification invocation,
-  “open calculator”, encrypted reminder creation/list/delete/delivery, a 7:30 AM
-  alarm and a one-minute timer in Fossify Clock, and a past-time refusal. No
-  crash-buffer entries in the final pass. Third-party screen capture, notification
-  denial, Doze-delayed reminders, power-button invocation, camera capture/return
-  and Live audio quality remain unverified; direct OpenAI/Anthropic/OpenRouter
-  keys and saved-key clearing on provider switch also remain unverified.
+  2026-12-07 pass added the Gemini model dropdown, Markdown rendering, and the
+  Digital Assistant (role/in-app/notification invocation, “open calculator”,
+  encrypted reminder creation/list/delete/delivery, a 7:30 AM alarm and a
+  one-minute timer in Fossify Clock, and a past-time refusal). The 2026-12-08 pass
+  verified app ambiguity, private reminder notifications with working Snooze and
+  cold-start Done, notification denial with a saved-reminder warning, Doze-delayed
+  delivery with the screen off, and the Quick Settings tile. No crash-buffer
+  entries in the final pass. Secure-keyguard tile behavior, microphone/camera
+  denial, third-party screen capture, power-button invocation, camera
+  capture/return and Live audio quality remain unverified; direct
+  OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch also
+  remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

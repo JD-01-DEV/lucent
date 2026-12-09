@@ -23,15 +23,22 @@
 10. **Deletion means deletion.** Content deletion removes encrypted chats,
     activity and attachment ciphertext and refreshes in-memory UI. “Delete all
     local data” also cancels reminder work, removes `reminders.enc`, deletes the
-    encrypted settings file and consent grants, and returns to onboarding.
+    encrypted settings file and consent grants, and returns to onboarding. Fired
+    reminders are the exception only for 24 hours, so notification actions can
+    find them; they are then purged.
 11. **Assistant commands stay local.** `AssistantCommandParser` runs on-device;
     command text is never sent to a model unless the parser returns
     `AskAssistant`, which then follows the normal router/consent rules. Reminder
     text is encrypted at rest and only an opaque id is handed to WorkManager.
 12. **Assistant actions are explicit.** Low-risk intents (app, Settings, camera,
     web search) launch directly; reminders, alarms, timers, navigation and the
-    dialer require confirmation. Alarms/timers use `EXTRA_SKIP_UI=true` only after
-    Lucent's confirmation.
+    dialer require confirmation. Ambiguous app names require an explicit
+    label/package choice, never a silent first match. Alarms/timers use
+    `EXTRA_SKIP_UI=true` only after Lucent's confirmation.
+13. **Reminder notifications are private by default.** The lock screen sees only
+    “Reminder / Unlock to view”; the text is in the private notification. Done and
+    Snooze act without opening the conversation. The Quick Settings tile uses
+    `unlockAndRun`, so assistant content is not shown above the keyguard.
 
 ## Data categories
 
@@ -68,7 +75,8 @@ fails closed.
 - `activity.enc` — metadata archive, encrypted, capped 500 entries.
 - `attachments/<id>.enc` — per-image AES-GCM ciphertext.
 - `reminders.enc` — reminder text, trigger time and fired state; encrypted. Only
-  an opaque id goes to WorkManager. Fired records are purged on load.
+  an opaque id goes to WorkManager. Fired records are retained for 24 hours so
+  notification Done/Snooze survive a process restart, then purged.
 - Keystore aliases — per-file AES-256 keys; StrongBox preferred, fallback allowed.
 - Backups/device transfer — disabled.
 - Screenshots/recents — blocked by `FLAG_SECURE`.
@@ -84,8 +92,9 @@ fails closed.
 - Assistant actions leave Lucent through standard Android intents (for example a
   browser for web search or a maps app for navigation). Those apps have their own
   privacy policies; Lucent does not add a network path for the command itself.
-- Reminder notifications are rendered by Android and follow the device's
-  lock-screen visibility settings.
+- Reminder notifications are rendered by Android and are private on the lock
+  screen: the public version says only “Reminder / Unlock to view”. Done/Snooze
+  perform local store and WorkManager changes only.
 - Markdown rendering is local: image syntax is shown as alt text and never
   fetched, and only HTTPS links are clickable.
 
@@ -98,7 +107,9 @@ fails closed.
   model dropdown (manual model/base URL for custom endpoints), assistant role
   status/request, open assistant, end session, build/status disclosure.
 - Digital Assistant: confirmation cards for reminders, alarms, timers, navigation
-  and the dialer; reminder list with per-item delete; local-only command parsing.
+  and the dialer; ambiguity chooser for app names; reminder list with per-item
+  delete; private reminder notifications with Done/Snooze; “Ask Lucent” Quick
+  Settings tile; local-only command parsing.
 - Onboarding: local/cloud explanation and initial defaults.
 
 ## Known privacy gaps
@@ -113,9 +124,13 @@ fails closed.
   background capture.
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
-- Reminder notifications can appear on the lock screen according to Android's
-  visibility settings; reminder text should be treated as potentially visible
-  there. WorkManager may deliver late under Doze.
+- Reminder notifications are private on the lock screen, but there is no
+  per-reminder visibility toggle or custom snooze duration. WorkManager may
+  deliver late under Doze (verified once on the test device). Secure-keyguard
+  behavior of the Quick Settings tile is unverified on this device.
+- A malformed reminder-like command was once observed reaching cloud without a
+  visible per-request consent dialog; reproduce and audit the fallback path before
+  treating assistant fallthrough as consent-safe.
 
 ## Contributor checklist
 

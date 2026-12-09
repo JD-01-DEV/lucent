@@ -226,6 +226,13 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "For a gesture-independent shortcut, add the \"Ask Lucent\" Quick Settings tile: " +
+                        "open Quick Settings, tap Edit, and drag it into the panel. The tile requires an unlocked device.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(Modifier.height(12.dp))

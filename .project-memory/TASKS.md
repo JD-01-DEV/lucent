@@ -16,11 +16,14 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Make screen context invocation usable while a third-party app is foreground
       (accessibility shortcut, notification action, or reviewed overlay) without
       background capture.
+- [ ] Reproduce and audit an observed malformed assistant fallback that reached
+      cloud without a visible per-request consent dialog; do not treat assistant
+      fallthrough as consent-safe until resolved.
 - [x] (2026-12-05) Verify consent once/session/always scopes on the physical
       device: once was consumed, session ended on a new chat, always persisted
       across restarts. Revoke-in-Android-Settings fail-closed still needs a test.
 - [ ] Verify revoke-in-Android-Settings and Android-permission denial fail-closed
-      behavior for microphone, camera and notifications.
+      behavior for microphone and camera (notification denial is verified).
 - [x] (2026-12-05) Verify deletion removes chat files, activity and attachment
       ciphertext, and that the UI clears immediately. “All local data” now also
       removes consent and relay settings and returns to onboarding.
@@ -63,8 +66,21 @@ future. Keep this list ordered. Mark done with a date.
 - [x] (2026-12-07) Add encrypted reminders scheduled with WorkManager, a reminder
       notification channel, list/delete, fired-record purge, and inclusion in the
       all-data wipe. Device-verified delivery and notification tap.
-- [ ] Verify the assistant with notification permission denied and with reminders
-      delayed under Doze; document OEM power-button behavior on the test device.
+- [x] (2026-12-08) Polish the assistant edge cases: ambiguous app names now show a
+      label + package chooser (7 matcher tests); reminder notifications are private
+      with working Done/Snooze and 24-hour encrypted retention (4 tests); the
+      action receiver hydrates the archive before mutating on a cold start; and an
+      “Ask Lucent” Quick Settings tile opens the assistant. Device-verified all of
+      the above plus notification-permission denial and the saved-reminder warning.
+- [x] (2026-12-08) Verify reminder delivery under Doze with the screen off and
+      deep idle forced: delivery was deferred until forced idle was released.
+- [x] (2026-12-08) Verify notification denial through the Android notification
+      settings toggle and the runtime dialog; the reminder saved with an explicit
+      “Notifications are off…” warning, and delivery resumed after re-granting
+      before the due time.
+- [ ] Verify the Quick Settings tile’s locked-device path above a secure keyguard
+      if the user permits a temporary lock credential; keep the current limitation
+      documented otherwise.
 
 ## P1 — alpha hardening
 

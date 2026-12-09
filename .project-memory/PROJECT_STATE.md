@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-07
+Last updated: 2026-12-08
 
 ## One-line status
 
@@ -8,38 +8,42 @@ Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), Markdown-rendered
 replies, a curated model picker, an on-device Digital Assistant, and a mock Live
-voice transport. The debug app builds, 70 JVM tests pass, lint is clean, and a
+voice transport. The debug app builds, 81 JVM tests pass, lint is clean, and a
 broad feature pass has run on a physical Android 16 device, including real Gemini
 output through an encrypted direct API key, Markdown rendering, the Gemini model
 dropdown, consent scopes, encrypted persistence, deletion, Live start/stop, and
 assistant app launch/reminders/alarms/timers plus the Android assistant role. The
-relay remains mock-only until a server key is configured. Real Gemini Live, Gemini
-Nano, cloud vision, AISeal, third-party OAuth integrations, screen automation and
-a third-party screen-context trigger are not implemented.
+2026-12-08 polish pass added ambiguous-app selection, private reminder
+notifications with Done/Snooze, notification-denial handling, a verified
+Doze-delayed delivery, and an “Ask Lucent” Quick Settings tile. The relay remains
+mock-only until a server key is configured. Real Gemini Live, Gemini Nano, cloud
+vision, AISeal, third-party OAuth integrations, screen automation and a
+third-party screen-context trigger are not implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-07 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-08 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 70 tests:
+- `./gradlew testDebugUnitTest` — **passed**, 81 tests:
   8 router, 19 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
   3 retention-cutoff, 2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
-  16 Digital Assistant parser/action.
-- `./gradlew lintDebug` — **passed** on 2026-12-07 with 0 errors and 27 warnings
+  16 Digital Assistant parser/action, 7 app matcher, 4 reminder retention/snooze.
+- `./gradlew lintDebug` — **passed** on 2026-12-08 with 0 errors and 28 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Device UI — verified** on 2026-12-05, 2026-12-06 and 2026-12-07 on a physical
-  Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding, local chat,
-  local summary/quiz, cloud disclosure, general and sensitive cloud consent, relay
-  validation/clear, direct-provider selection and key entry, real Gemini output,
-  the Gemini model dropdown, Markdown-rendered replies, encrypted photo
-  attachment, history persistence, activity, chats/activity/all-data deletion,
-  Live start/stop with a microphone foreground notification, screen-context
-  own-package exclusion, and the Digital Assistant (invocation, app launch,
-  reminders, alarms, timers, assistant role) were exercised with no crash-buffer
-  entries after the fixes below.
+- **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 on
+  a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding,
+  local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
+  consent, relay validation/clear, direct-provider selection and key entry, real
+  Gemini output, the Gemini model dropdown, Markdown-rendered replies, encrypted
+  photo attachment, history persistence, activity, chats/activity/all-data
+  deletion, Live start/stop with a microphone foreground notification,
+  screen-context own-package exclusion, and the Digital Assistant (invocation,
+  app launch and ambiguity chooser, reminders, alarms, timers, assistant role,
+  notification actions, permission denial, Doze delay, Quick Settings tile) were
+  exercised with no crash-buffer entries after the fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -51,11 +55,11 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   2026-12-07 build added the model dropdown and Markdown rendering (below).
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
   real relay upstream, Live audio quality or upstream Gemini Live,
-  notification-permission denial, reminder delivery while Doze delays work,
-  power-button assistant invocation (OEM-reserved on the test device), camera
-  capture/return, screen capture while a third-party app is foreground,
-  password-redaction on a real third-party screen, relay auth/TLS/rate limiting,
-  real Nano/vision/OAuth/AISeal, and release signing.
+  power-button assistant invocation (OEM-reserved on the test device), Quick
+  Settings tile behavior above a secure keyguard (the test device has no secure
+  lock credential), camera capture/return, screen capture while a third-party app
+  is foreground, password-redaction on a real third-party screen, relay
+  auth/TLS/rate limiting, real Nano/vision/OAuth/AISeal, and release signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -91,6 +95,12 @@ green JVM build.
   20 minutes” could lose text before the duration. The parser now chooses the last
   duration phrase and scans only a leading duration; two regression tests cover
   “meet in the office” and “a minute 30 seconds”.
+- **Reminder Done cold-start race:** the notification action receiver could run
+  after Android started a fresh process, so its in-memory reminder list was empty.
+  `remove()` then rewrote the encrypted archive with that empty list, which could
+  delete every other reminder. The receiver now calls `load()` before any
+  mutation. Device-verified by killing the process, pressing **Done**, and
+  confirming a second scheduled reminder survived.
 - A failed encrypted-store read now logs only the filename and exception class,
   never plaintext, to make future key/envelope mismatches diagnosable.
 
@@ -124,14 +134,19 @@ green JVM build.
 - Compose UI: chat with rich cards/image attachments/history sheet, onboarding,
   Live, Privacy Hub, Settings, shared components and privacy dialogs.
 - On-device Digital Assistant: deterministic command/time parser, action executor,
-  full-screen Gemini-style surface with suggestions and confirmation cards,
-  assistant-role request/status, `ACTION_ASSIST` / `ACTION_VOICE_COMMAND`,
-  Settings/Chat invocation and reminder-notification taps. App/Settings/camera/web
-  search launch directly; reminders, alarms, timers, navigation and the dialer are
-  confirmed. No `QUERY_ALL_PACKAGES`; app lookup uses launcher activities.
+  full-screen Gemini-style surface with suggestions, confirmation cards and an
+  ambiguity chooser, assistant-role request/status, `ACTION_ASSIST` /
+  `ACTION_VOICE_COMMAND`, Settings/Chat/notification and “Ask Lucent” Quick
+  Settings invocation. App/Settings/camera/web search launch directly; ambiguous
+  app names require a label/package choice; reminders, alarms, timers, navigation
+  and the dialer are confirmed. No `QUERY_ALL_PACKAGES`; app lookup uses launcher
+  activities.
 - Encrypted reminders (`reminders.enc`) scheduled with WorkManager using an opaque
-  id; notification channel, permission-aware delivery, fired-reminder purge,
-  list/delete and inclusion in the all-data wipe.
+  id; notification channel, permission-aware delivery with an explicit saved-
+  reminder warning, list/delete, all-data-wipe inclusion. Notifications are
+  private on the lock screen with a generic public version, Done and Snooze
+  actions, and 24-hour encrypted retention of fired reminders so actions survive
+  process death; the action receiver hydrates the archive before mutating.
 - Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream,
   `/v1/live` mock, no prompt logging, body limits. **Executed and smoke-tested**
   on 2026-12-05 in mock mode; no auth/TLS/rate limiting yet.
@@ -268,6 +283,41 @@ Physical Android 16, same device, final debug build:
   noon/tonight reminders, alarms, timers, search, navigation, dialer,
   informational commands, fallback, wake prefixes and duration parsing.
 
+## Digital Assistant polish device test (2026-12-08)
+
+Physical Android 16, same device, final debug build:
+
+- **App ambiguity:** “open c” returned five candidates with labels and package
+  names (Calculator, Calendar, Camera, Clock, CoMaps) instead of opening one.
+  Selecting Clock launched `org.fossify.clock`; cancelling cleared the chooser
+  and reported “No app was opened.”
+- **Private reminder notification:** a delivered reminder had
+  `vis=PRIVATE` with a public version titled “Reminder” and text “Unlock to
+  view”; the real text appeared only in the unlocked/private content, and two
+  action buttons were present.
+- **Snooze:** pressing **Snooze 10 min** on the posted notification removed it and
+  rescheduled the same encrypted reminder. It re-fired about ten minutes later
+  (plus normal WorkManager batching).
+- **Done after process death:** the app process was killed while the notification
+  remained. Pressing **Done** cold-started the receiver, removed only that fired
+  reminder and notification, and left a control reminder scheduled for 13:09.
+  Before the fix this action could have wiped the control reminder.
+- **Notification denial:** the Android notification toggle was turned off and the
+  runtime “Don’t allow” button chosen. The reminder still saved and the result
+  said “Notifications are off, so this reminder is saved in Lucent. Turn on
+  notifications to be alerted at that time.” Re-granting before the due time
+  restored delivery.
+- **Doze:** with the screen off and deep idle forced, a reminder due at 10:24 was
+  still absent at 10:24:41. After `dumpsys deviceidle unforce`, it posted at
+  10:25:40. A first attempt with the screen on delivered on time, so screen-off is
+  needed for a meaningful Doze check; WorkManager remains inexact.
+- **Quick Settings tile:** “Ask Lucent” was added with
+  `cmd statusbar add-tile`; clicking it while Settings was foreground opened the
+  assistant. The test device has no secure lock credential, so the secure-keyguard
+  path is not claimed.
+- No crash-buffer entries; test reminders were deleted and no reminder jobs
+  remained.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -288,8 +338,11 @@ Physical Android 16, same device, final debug build:
   content or automate its UI.
 - **Digital Assistant limits:** deterministic command set only; unknown phrasing
   falls back to the normal assistant. Power-button/corner gestures are OEM/system
-  controlled. Reminders use WorkManager, so Doze can delay them; alarm/timer
-  behavior depends on the installed clock app.
+  controlled; the Quick Settings tile is the role-independent entry point, but
+  secure-keyguard behavior is unverified. Ambiguous app names require an explicit
+  choice. Reminders use WorkManager, so Doze can delay them (verified once on the
+  test device); alarm/timer behavior depends on the installed clock app. Reminder
+  notifications have no per-reminder visibility toggle or custom snooze duration.
 - **AISeal:** documented integration point only.
 
 ## Blocked
@@ -306,22 +359,24 @@ Physical Android 16, same device, final debug build:
 1. Make screen context invocation usable from another app (accessibility
    shortcut or notification action) without background capture, then verify
    password redaction and bounds on a real third-party screen.
-2. Test the Digital Assistant with notification permission denied, with WorkManager
-   delayed under Doze, and after moving the assistant role between apps; document
-   OEM power-button behavior rather than trying to override it.
-3. Add instrumented tests for consent scopes, encryption, retention and deletion;
-   test Android-permission denial and notification denial.
-4. Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
-   including their model dropdowns, GPT reasoning-field payloads and Claude
-   sampling compatibility; then test clearing a saved key by switching providers
-   and by rotating the key.
-5. Complete camera capture/return and Live audio-framing tests; verify Live on
+2. Run the trust/coverage sprint: add instrumented tests for consent scopes,
+   encryption, retention and deletion; exercise OpenRouter, OpenAI and Anthropic
+   direct modes with real keys, including their model dropdowns, GPT reasoning
+   payloads and Claude sampling compatibility; then test clearing a saved key by
+   switching providers and by rotating the key.
+3. Reproduce an observed assistant fallback where a malformed reminder-like
+   command reached cloud without a visible per-request consent dialog. Audit the
+   fallback/consent path before treating assistant fallthrough as consent-safe.
+4. Complete camera capture/return and Live audio-framing tests; verify Live on
    Android 13+/16 with notification permission denied.
-6. Exercise a real relay upstream only after the missing server key and privacy
+5. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
-7. Harden the relay with authentication, rate limiting and a TLS deployment
+6. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-8. Pin a Gemini Nano preview SDK only when terms and device support are verified.
+7. Pin a Gemini Nano preview SDK only when terms and device support are verified.
+8. If the user permits a temporary secure lock credential, verify the Quick
+   Settings tile’s `unlockAndRun` behavior above a secure keyguard; otherwise keep
+   the limitation documented.
 
 ## Defaults
 
@@ -330,7 +385,10 @@ Physical Android 16, same device, final debug build:
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
   provider switch. All cloud endpoints require HTTPS (debug loopback exception).
 - Assistant commands parse on-device; side-effecting actions require confirmation.
-  Reminder text is encrypted and delivered through WorkManager (possibly delayed
-  under Doze).
+  Ambiguous app names require an explicit choice. Reminder text is encrypted and
+  delivered through WorkManager (possibly delayed under Doze).
+- Reminder notifications are private on the lock screen (“Unlock to view”);
+  fired reminders stay encrypted for 24 hours so Done/Snooze survive a restart.
+  The Quick Settings tile requires an unlocked device.
 - “Delete all local data” removes content, reminders, consent and relay settings
   and returns to onboarding.

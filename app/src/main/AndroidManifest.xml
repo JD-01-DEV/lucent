@@ -104,5 +104,23 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- Quick Settings entry point, independent of OEM assistant gestures. -->
+        <service
+            android:name=".service.AssistantTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_assistant"
+            android:label="@string/assistant_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Notification actions for reminders. Not exported: only Lucent's own
+             PendingIntents address it. -->
+        <receiver
+            android:name=".core.assistant.ReminderActionReceiver"
+            android:exported="false" />
+
     </application>
 </manifest>

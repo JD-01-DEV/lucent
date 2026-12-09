@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
@@ -75,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.assistant.AssistantAction
+import com.lucent.assistant.core.assistant.LaunchableApp
 import com.lucent.assistant.core.assistant.Reminder
 import com.lucent.assistant.core.assistant.formatTrigger
 import com.lucent.assistant.core.model.RichBlock
@@ -133,7 +135,13 @@ fun AssistantScreen(
         viewModel.confirmPendingAction()
     }
 
-    LaunchedEffect(state.turns.size, state.isWorking, state.pendingAction, state.pendingClarification) {
+    LaunchedEffect(
+        state.turns.size,
+        state.isWorking,
+        state.pendingAction,
+        state.pendingClarification,
+        state.appChoices
+    ) {
         val count = listState.layoutInfo.totalItemsCount
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
@@ -210,6 +218,15 @@ fun AssistantScreen(
                 state.pendingClarification?.let {
                     item("clarification") {
                         ClarificationCard(onCancel = viewModel::cancelClarification)
+                    }
+                }
+                if (state.appChoices.isNotEmpty()) {
+                    item("app-choice") {
+                        AppChoiceCard(
+                            choices = state.appChoices,
+                            onChoose = viewModel::chooseApp,
+                            onCancel = viewModel::cancelAppChoice
+                        )
                     }
                 }
                 if (state.isWorking) {
@@ -647,6 +664,65 @@ private fun ClarificationCard(onCancel: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             TextButton(onClick = onCancel) { Text("Cancel") }
+        }
+    }
+}
+
+@Composable
+private fun AppChoiceCard(
+    choices: List<LaunchableApp>,
+    onChoose: (LaunchableApp) -> Unit,
+    onCancel: () -> Unit
+) {
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Which app?", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "More than one installed app matches. Choose one; Lucent will not guess.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            choices.take(8).forEach { app ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .clickable { onChoose(app) }
+                        .padding(horizontal = 4.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Outlined.Apps,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            app.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            app.packageName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
         }
     }
 }

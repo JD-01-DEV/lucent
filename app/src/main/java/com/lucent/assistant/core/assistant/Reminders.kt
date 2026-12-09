@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -24,6 +25,7 @@ import com.lucent.assistant.core.crypto.EncryptedJsonStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -44,6 +46,26 @@ data class ReminderArchive(
     val reminders: List<Reminder> = emptyList()
 )
 
+/** How long a delivered reminder is kept so Done/Snooze survive a restart. */
+internal const val FIRED_REMINDER_RETENTION_MILLIS = 24 * 60 * 60 * 1000L
+internal const val REMINDER_SNOOZE_MILLIS = 10 * 60 * 1000L
+
+internal fun retainedReminders(
+    reminders: List<Reminder>,
+    now: Long = System.currentTimeMillis()
+): List<Reminder> {
+    val cutoff = now - FIRED_REMINDER_RETENTION_MILLIS
+    return reminders.filter { it.firedAt == null || it.firedAt >= cutoff }
+}
+
+internal fun snoozedReminder(
+    reminder: Reminder,
+    now: Long = System.currentTimeMillis()
+): Reminder = reminder.copy(
+    triggerAt = now + REMINDER_SNOOZE_MILLIS,
+    firedAt = null
+)
+
 /**
  * Reminder text can contain health, relationship, or work information, so it is
  * kept in the same AES-GCM envelope as chats. Only an opaque id is handed to
@@ -61,13 +83,14 @@ class ReminderRepository(context: Context) {
 
     suspend fun load() = mutex.withLock {
         val stored = store.read() ?: ReminderArchive()
-        // Fired reminders have served their purpose and their text is sensitive.
-        // Keep only active reminders so the encrypted archive cannot grow forever.
-        val active = stored.reminders.filter { it.firedAt == null }
-        if (active.size != stored.reminders.size) {
-            store.write(ReminderArchive(active))
+        // Delivered reminders stay briefly so a notification action can still
+        // find them after a process restart. After 24 hours their text is
+        // purged rather than kept forever.
+        val retained = retainedReminders(stored.reminders)
+        if (retained.size != stored.reminders.size) {
+            store.write(ReminderArchive(retained))
         }
-        _reminders.value = active.sortedBy { it.triggerAt }
+        _reminders.value = retained.sortedBy { it.triggerAt }
     }
 
     suspend fun add(reminder: Reminder) = mutex.withLock {
@@ -84,7 +107,17 @@ class ReminderRepository(context: Context) {
 
     suspend fun markFired(id: String, atMillis: Long = System.currentTimeMillis()) = mutex.withLock {
         val updated = _reminders.value.map {
-            if (it.id == id) it.copy(firedAt = atMillis) else it
+            // Do not overwrite a snooze that happened while the notification was
+            // being posted: the snoozed trigger is later than this delivery.
+            if (it.id == id && it.triggerAt <= atMillis) it.copy(firedAt = atMillis) else it
+        }.sortedBy { it.triggerAt }
+        store.write(ReminderArchive(updated))
+        _reminders.value = updated
+    }
+
+    suspend fun snooze(id: String, triggerAt: Long) = mutex.withLock {
+        val updated = _reminders.value.map {
+            if (it.id == id) it.copy(triggerAt = triggerAt, firedAt = null) else it
         }.sortedBy { it.triggerAt }
         store.write(ReminderArchive(updated))
         _reminders.value = updated
@@ -190,10 +223,21 @@ object ReminderNotifier {
         }
         val pending = PendingIntent.getActivity(
             context,
-            reminder.id.hashCode(),
+            requestCode(reminder.id, 0),
             open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+
+        // The lock screen gets only a generic line; the reminder text is shown
+        // after the device is unlocked.
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_reminder)
+            .setContentTitle("Reminder")
+            .setContentText("Unlock to view")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .build()
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_reminder)
             .setContentTitle("Reminder")
@@ -201,12 +245,100 @@ object ReminderNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(reminder.text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicVersion)
             .setAutoCancel(true)
             .setContentIntent(pending)
+            .addAction(
+                R.drawable.ic_notification_done,
+                "Done",
+                actionPendingIntent(context, reminder.id, ReminderActionReceiver.ACTION_DONE, 1)
+            )
+            .addAction(
+                R.drawable.ic_notification_snooze,
+                "Snooze 10 min",
+                actionPendingIntent(context, reminder.id, ReminderActionReceiver.ACTION_SNOOZE, 2)
+            )
             .build()
         return runCatching {
             NotificationManagerCompat.from(context)
-                .notify(NOTIFICATION_ID_BASE + (reminder.id.hashCode() and 0x0FFF), notification)
+                .notify(notificationId(reminder.id), notification)
         }.isSuccess
+    }
+
+    fun cancel(context: Context, reminderId: String) {
+        NotificationManagerCompat.from(context).cancel(notificationId(reminderId))
+    }
+
+    private fun actionPendingIntent(
+        context: Context,
+        reminderId: String,
+        action: String,
+        slot: Int
+    ): PendingIntent {
+        val intent = Intent(context, ReminderActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(ReminderActionReceiver.EXTRA_REMINDER_ID, reminderId)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode(reminderId, slot),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun notificationId(reminderId: String): Int =
+        NOTIFICATION_ID_BASE + (reminderId.hashCode() and 0x0FFF)
+
+    private fun requestCode(reminderId: String, slot: Int): Int =
+        (reminderId.hashCode() * 31 + slot) and 0x7FFFFFFF
+}
+
+/**
+ * Handles notification actions without opening the app. Work is done through
+ * the application scope because the reminder store and WorkManager are async.
+ */
+class ReminderActionReceiver : BroadcastReceiver() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getStringExtra(EXTRA_REMINDER_ID) ?: return
+        val app = context.applicationContext as? LucentApp ?: return
+        val pending = goAsync()
+        app.container.appScope.launch {
+            try {
+                val repository = app.container.reminderRepository
+                // The process may have been started by this broadcast, so the
+                // in-memory list can still be empty. Never mutate it before the
+                // encrypted archive has been hydrated.
+                repository.load()
+                when (intent.action) {
+                    ACTION_DONE -> {
+                        app.container.reminderScheduler.cancel(id)
+                        repository.remove(id)
+                        ReminderNotifier.cancel(context, id)
+                    }
+
+                    ACTION_SNOOZE -> {
+                        val reminder = repository.reminders.value.firstOrNull { it.id == id }
+                        if (reminder != null) {
+                            val snoozed = snoozedReminder(reminder)
+                            repository.snooze(id, snoozed.triggerAt)
+                            app.container.reminderScheduler.cancel(id)
+                            app.container.reminderScheduler.schedule(snoozed)
+                            ReminderNotifier.cancel(context, id)
+                        }
+                    }
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        const val ACTION_DONE = "com.lucent.assistant.action.REMINDER_DONE"
+        const val ACTION_SNOOZE = "com.lucent.assistant.action.REMINDER_SNOOZE"
+        const val EXTRA_REMINDER_ID = "com.lucent.assistant.extra.REMINDER_ID"
     }
 }

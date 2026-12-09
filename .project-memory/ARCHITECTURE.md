@@ -10,9 +10,10 @@ minSdk 29 / target 35. Manual dependency injection via `AppContainer` in
 UI (Compose)
   ├── ChatScreen + ChatViewModel
   ├── AssistantScreen + AssistantViewModel
-  │     └── AssistantCommandParser → AssistantActionExecutor
-  │           ├── standard Android intents (apps, Settings, camera, search,
-  │           │   maps, dialer, clock alarms/timers)
+  │     ├── AssistantCommandParser → AssistantActionExecutor
+  │     ├── AppMatcher (tiered, ambiguity chooser)
+  │     └── standard Android intents (apps, Settings, camera, search,
+  │         maps, dialer, clock alarms/timers)
   │           └── ReminderRepository → ReminderScheduler (WorkManager)
   ├── MarkdownText / MarkdownParser (local reply rendering)
   ├── LiveScreen (LiveSessionBus/Service)
@@ -40,8 +41,10 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   HTTPS and images are alt text, never remote fetches.
 - **ChatViewModel** owns thread state, persistence and consent-dialog state.
 - **AssistantViewModel** owns the full-screen assistant transcript, pending
-  confirmation, cloud-consent handoff and reminder actions. `AssistantCommandParser`
-  is pure and deterministic; `AssistantActionExecutor` is the only place that
+  confirmation, ambiguity choices, cloud-consent handoff and reminder actions.
+  `AssistantCommandParser` is pure and deterministic; `AppMatcher` is pure and
+  ranks exact label/package, then prefix, then substring, returning an ambiguity
+  list instead of guessing. `AssistantActionExecutor` is the only place that
   launches assistant intents or writes reminders. Assistant command text is never
   sent to a model unless the parser returns `AskAssistant`, which then follows the
   normal router/consent path.
@@ -77,11 +80,16 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 9. Markdown rendering never fetches remote images and only makes HTTPS links
    clickable; it adds no network destination.
 10. Assistant commands parse on-device. Low-risk intents run directly;
-    reminders, alarms, timers, navigation and the dialer require confirmation.
-    Alarms/timers use `EXTRA_SKIP_UI=true` only after Lucent's confirmation.
+    ambiguous app names require an explicit choice; reminders, alarms, timers,
+    navigation and the dialer require confirmation. Alarms/timers use
+    `EXTRA_SKIP_UI=true` only after Lucent's confirmation.
 11. Reminder text is encrypted at rest and only an opaque id goes to WorkManager.
-    No exact-alarm permission is requested. App lookup uses launcher-visible
-    activities; `QUERY_ALL_PACKAGES` is not requested.
+    No exact-alarm permission is requested. Reminder notifications are private on
+    the lock screen; fired reminders are retained for 24 hours so Done/Snooze
+    survive process death. App lookup uses launcher-visible activities;
+    `QUERY_ALL_PACKAGES` is not requested.
+12. The Quick Settings tile calls `unlockAndRun`, so assistant content is not
+    shown above the keyguard.
 
 ## State and threading
 
@@ -105,8 +113,8 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   chats/activity/attachment/reminder deletion, cancels reminder work, and performs
   the settings+consent wipe for “Delete all local data”.
 - `reminders.enc` uses the same envelope and stores reminder text, trigger time and
-  fired state. Fired records are purged on load; only active/past-due reminders
-  are shown.
+  fired state. Fired records are retained for 24 hours, then purged on load;
+  active lists show reminders with `firedAt == null`.
 
 ## Relay
 
@@ -138,16 +146,21 @@ default destination; direct mode is opt-in.
 `AssistantCommandParser` recognizes a deliberately small grammar: open app,
 Settings sections, camera, web search, navigation, dialer, reminders (relative,
 clock, tomorrow/noon/tonight), alarms, timers, time/date/battery and reminder
-listing. Anything else becomes `AskAssistant`. `AssistantActionExecutor` launches
-intents with the application context, resolves app labels through
-`queryIntentActivities(ACTION_MAIN/CATEGORY_LAUNCHER)`, and returns a result card.
-`AssistantViewModel` inserts confirmation cards for side-effecting actions and
-only calls the executor after “Run”; local action turns are marked not
-cloud-safe. `AssistantInvocationBus` lets the activity, Settings, Chat and a
-reminder notification ask the Compose shell to show the full-screen surface.
-`MainActivity` handles `ACTION_ASSIST` and `ACTION_VOICE_COMMAND`; the assistant
-role is requested through `RoleManager`, never forced. Power-button and corner
-gestures remain platform/OEM behavior.
+listing. Anything else becomes `AskAssistant`. `AppMatcher` ranks exact
+label/package, then prefix, then substring; multiple matches in the winning tier
+return an ambiguity result, and `AssistantScreen` shows a label/package chooser.
+`AssistantActionExecutor` launches intents with the application context, resolves
+app labels through `queryIntentActivities(ACTION_MAIN/CATEGORY_LAUNCHER)`, and
+returns a result card. `AssistantViewModel` inserts confirmation cards for
+side-effecting actions and only calls the executor after “Run”; local action turns
+are marked not cloud-safe. `AssistantInvocationBus` lets the activity, Settings,
+Chat, reminder notification and `AssistantTileService` ask the Compose shell to
+show the full-screen surface. The tile uses `unlockAndRun` when locked.
+`ReminderActionReceiver` handles Done/Snooze, loads the encrypted archive before
+mutating (a broadcast may cold-start the process), and posts private notifications
+from `ReminderWorker`. `MainActivity` handles `ACTION_ASSIST` and
+`ACTION_VOICE_COMMAND`; the assistant role is requested through `RoleManager`,
+never forced. Power-button and corner gestures remain platform/OEM behavior.
 
 ## Known architectural gap
 

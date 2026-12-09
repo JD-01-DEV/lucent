@@ -33,7 +33,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
 | Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
-| Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, app/Settings/camera/search launch, confirmed reminders/alarms/timers/navigation/dialer. See §4.6. |
+| Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
 | Gemini Nano | Adapter seam only | `GeminiNanoEngine.isAvailable()` is intentionally `false`; no preview SDK pinned. |
 | AISeal | Documented integration point | Requires Android 17+/OEM support; not compiled. |
 | App integrations | Not connected | No OAuth, no fake toggles. |
@@ -257,7 +257,10 @@ call.
 
 - **Direct actions:** open an installed app (resolved from launcher activities),
   open a Settings section, open the camera, open a web search, and read the local
-  time, date or battery level.
+  time, date or battery level. App matching is exact label/package first, then
+  prefix, then substring. More than one match in the winning tier opens a
+  chooser showing each app's label and package name; Lucent never silently picks
+  the first result.
 - **Confirmed actions:** reminders, alarms, timers, navigation and the dialer show
   a confirmation card first. The dialer is prefilled but no call is placed; maps
   opens with the destination but Lucent does not request location permission.
@@ -269,15 +272,23 @@ call.
   Keystore envelope as chats. Only an opaque reminder id is passed to
   WorkManager, which reads the text from the encrypted store when the work runs.
   Lucent does not request `SCHEDULE_EXACT_ALARM`, so delivery can be delayed
-  under Doze. Notification content follows the device's lock-screen visibility
-  settings. Fired reminders are purged on the next load; “Delete all local data”
-  cancels scheduled work and removes the archive.
+  under Doze. Notifications use `VISIBILITY_PRIVATE` with a public version that
+  says only “Reminder — Unlock to view”; the text is visible after unlock. Each
+  notification offers **Done** (delete and cancel work) and **Snooze 10 min**
+  (clear the fired state and reschedule the same encrypted reminder). Fired
+  reminders are retained for 24 hours so those actions survive a process restart,
+  then purged on load. “Delete all local data” cancels scheduled work and removes
+  the archive.
+- **Quick Settings tile:** `AssistantTileService` exposes “Ask Lucent” without
+  depending on OEM gesture reservations. It calls `unlockAndRun` when the device
+  is locked, so assistant content is never shown above the keyguard.
 - **Invocation:** Lucent requests Android's `ROLE_ASSISTANT` through the system
   role dialog and handles `ACTION_ASSIST` / `ACTION_VOICE_COMMAND`. The
   power-button hold and corner swipe are system/OEM gestures: the corner swipe
   works when Lucent holds the role, while the power-button hold on the test device
   is reserved by the manufacturer. The same surface is available from Settings,
-  the Chat top bar, and reminder notifications.
+  the Chat top bar, the “Ask Lucent” Quick Settings tile, and reminder
+  notifications.
 
 ## 5. Privacy and consent model
 
@@ -329,8 +340,9 @@ enter the cloud path, with the same per-request consent.
 - Activity log stores metadata only: event type, label, route, coarse category,
   timestamp. Never prompt text, screen text, captions or model output.
 - Reminder text and trigger times live in `reminders.enc`, encrypted with the
-  same envelope. WorkManager receives only an opaque id. Fired reminders are
-  purged on load; the all-data wipe cancels pending work and deletes the archive.
+  same envelope. WorkManager receives only an opaque id. Delivered reminders are
+  retained for at most 24 hours so notification actions can still find them, then
+  purged; the all-data wipe cancels pending work and deletes the archive.
 - `FLAG_SECURE` blocks screenshots and recents thumbnails.
 - Direct-provider API keys are stored inside the encrypted settings envelope; the
   key is never written to logs, URLs, activity metadata, chat history or the
@@ -428,6 +440,7 @@ model-listing endpoint or add a network destination.
 | `POST_NOTIFICATIONS` | Persistent Live microphone indicator and reminder delivery. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | Live session while backgrounded. |
 | `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
+| `BIND_QUICK_SETTINGS_TILE` | Restricts the “Ask Lucent” tile service to the system. |
 | `RoleManager.ROLE_ASSISTANT` | Opt-in system role request; enables assistant invocation. |
 | Photo picker | Scoped selection; no `READ_MEDIA_IMAGES`. |
 
@@ -569,6 +582,8 @@ Instrumented UI/permission tests are still not included. Re-check
   enter the existing cloud path with consent.
 - Side-effecting assistant actions require confirmation, and reminders are
   encrypted and removed by the all-data wipe.
+- Reminder notifications are private on the lock screen; only a generic public
+  version is shown, and Done/Snooze act without opening the conversation.
 - The app does not request `QUERY_ALL_PACKAGES`; app lookup uses launcher-visible
   activities.
 - Relay rejects malformed/oversized bodies and never logs prompt bodies.

@@ -6,6 +6,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import com.lucent.assistant.core.assistant.AssistantEntryPoints
 import com.lucent.assistant.ui.LucentRoot
 import com.lucent.assistant.ui.theme.LucentTheme
 
@@ -37,9 +38,5 @@ class MainActivity : ComponentActivity() {
     private fun Intent.opensAssistant(): Boolean =
         action == Intent.ACTION_ASSIST ||
             action == Intent.ACTION_VOICE_COMMAND ||
-            action == ACTION_OPEN_ASSISTANT
-
-    private companion object {
-        const val ACTION_OPEN_ASSISTANT = "com.lucent.assistant.action.OPEN_ASSISTANT"
-    }
+            action == AssistantEntryPoints.ACTION_OPEN_ASSISTANT
 }

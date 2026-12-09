@@ -5,6 +5,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Intent actions that open the full-screen assistant surface. */
+object AssistantEntryPoints {
+    const val ACTION_OPEN_ASSISTANT = "com.lucent.assistant.action.OPEN_ASSISTANT"
+}
+
 /**
  * A one-way signal used by the activity (assistant role, notification tap, or
  * in-app button) to ask the Compose shell to show the assistant surface. A

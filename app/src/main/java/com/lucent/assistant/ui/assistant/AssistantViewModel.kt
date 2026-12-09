@@ -7,6 +7,7 @@ import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.assistant.AssistantAction
 import com.lucent.assistant.core.assistant.AssistantActionExecutor
 import com.lucent.assistant.core.assistant.AssistantActionResult
+import com.lucent.assistant.core.assistant.LaunchableApp
 import com.lucent.assistant.core.assistant.Reminder
 import com.lucent.assistant.core.assistant.formatTrigger
 import com.lucent.assistant.core.assistant.parseAssistantCommand
@@ -64,6 +65,7 @@ data class AssistantUiState(
     val pendingAction: AssistantAction? = null,
     val pendingCloudConsent: PendingCloudConsent? = null,
     val pendingClarification: Clarification? = null,
+    val appChoices: List<LaunchableApp> = emptyList(),
     val notice: String? = null
 )
 
@@ -81,7 +83,14 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
     private var pendingCloudTurnId: String? = null
 
     fun onInputChange(value: String) {
-        _state.update { it.copy(input = value) }
+        _state.update {
+            it.copy(
+                input = value,
+                // Starting a new command dismisses the old app chooser instead
+                // of silently applying the choice to unrelated text.
+                appChoices = if (value.isBlank()) it.appChoices else emptyList()
+            )
+        }
     }
 
     fun dismissNotice() {
@@ -99,6 +108,15 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         if (prompt.isBlank() || _state.value.isWorking) return
         if (_state.value.pendingCloudConsent != null) return
 
+        if (_state.value.appChoices.isNotEmpty() &&
+            (prompt.equals("cancel", ignoreCase = true) || prompt.equals("never mind", ignoreCase = true))
+        ) {
+            addTurn(AssistantTurn(speaker = AssistantSpeaker.USER, text = prompt))
+            _state.update { it.copy(input = "", appChoices = emptyList(), notice = null) }
+            addLucent("Cancelled.", "No app was opened.")
+            return
+        }
+
         if (_state.value.pendingClarification != null) {
             resolveClarification(prompt)
             return
@@ -110,7 +128,7 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             text = prompt
         )
         addTurn(userTurn)
-        _state.update { it.copy(input = "", pendingAction = null, notice = null) }
+        _state.update { it.copy(input = "", pendingAction = null, appChoices = emptyList(), notice = null) }
 
         when (action) {
             is AssistantAction.ReminderNeedsTime -> {
@@ -180,6 +198,18 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.pendingClarification == null) return
         _state.update { it.copy(pendingClarification = null) }
         addLucent("Cancelled.", "No reminder, alarm, or timer was created.")
+    }
+
+    fun chooseApp(app: LaunchableApp) {
+        if (_state.value.isWorking) return
+        _state.update { it.copy(appChoices = emptyList()) }
+        runAction(AssistantAction.OpenApp(app.label)) { executor.openAppChoice(app) }
+    }
+
+    fun cancelAppChoice() {
+        if (_state.value.appChoices.isEmpty()) return
+        _state.update { it.copy(appChoices = emptyList()) }
+        addLucent("Cancelled.", "No app was opened.")
     }
 
     fun approveCloudConsent() {
@@ -353,13 +383,17 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun runAction(action: AssistantAction) {
+    private fun runAction(
+        action: AssistantAction,
+        execute: suspend () -> AssistantActionResult = { executor.execute(action) }
+    ) {
         _state.update { it.copy(isWorking = true) }
         requestJob = viewModelScope.launch {
             try {
-                val result = executor.execute(action)
+                val result = execute()
+                _state.update { it.copy(appChoices = result.appChoices) }
                 addResult(result)
-                recordAction(action)
+                if (result.appChoices.isEmpty()) recordAction(action)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {

@@ -298,3 +298,61 @@ date, status, context, decision and consequences.
   button may remain reserved by the manufacturer. Expanding the grammar or adding
   third-party actions requires parser/executor tests, a confirmation review and
   updated privacy docs.
+
+## D-024 — Ambiguous app names open a chooser, never a silent first match
+
+- Date: 2026-12-08
+- Status: accepted
+- Context: short app queries are inherently ambiguous. On the test device “open c”
+  matches Calculator, Calendar, Camera, Clock and CoMaps. Silently choosing the
+  first result can open the wrong app, and after choosing one, a stale choice could
+  affect the next command.
+- Decision: `matchApps` is pure and ranks matches in tiers: exact label or package,
+  then label prefix, then substring. If the winning tier contains more than one
+  app, return `Ambiguous` and render a selectable card showing each app's label and
+  package name. Never auto-select. Clear the candidate list on selection, cancel,
+  a new command, or conversation reset.
+- Why: package names disambiguate duplicate labels, and an explicit choice keeps
+  the assistant predictable without adding `QUERY_ALL_PACKAGES` or reading
+  non-launcher activities.
+- Consequence: ambiguous commands take one extra tap. Tests pin the tier order,
+  duplicate-label handling and not-found behavior; future app actions must use the
+  same matcher rather than re-implementing lookup.
+
+## D-025 — Private reminder notifications with durable Done/Snooze
+
+- Date: 2026-12-08
+- Status: accepted
+- Context: reminder text can contain health, relationship or work information, and
+  the notification appears on the lock screen. Notification actions must keep
+  working if Android has killed Lucent's process, and Lucent still avoids
+  `SCHEDULE_EXACT_ALARM`.
+- Decision: post reminders with `VISIBILITY_PRIVATE` and a public version that
+  says only “Reminder / Unlock to view”. Offer **Done** (delete the reminder and
+  cancel its work) and **Snooze 10 min** (clear the fired state and reschedule the
+  same reminder). Retain fired reminders in the encrypted archive for at most 24
+  hours so actions survive a restart, then purge them on load. The action receiver
+  must load the archive before mutating the in-memory list, because a broadcast can
+  cold-start the process. Keep WorkManager inexact.
+- Why: Android may render notification content above the keyguard before the app
+  can react, and actions must not silently lose reminders or other entries.
+- Consequence: no per-reminder visibility toggle or custom snooze duration yet;
+  fired reminders remain encrypted on disk for up to 24 hours; delivery can still
+  be delayed under Doze; notification actions require notification permission.
+
+## D-026 — Quick Settings tile as an additional assistant entry point
+
+- Date: 2026-12-08
+- Status: accepted
+- Context: the test device's power-button long-press is reserved by the OEM, and
+  the corner swipe requires Lucent to hold the assistant role. Users need a
+  reliable way to open the assistant that does not depend on either gesture.
+- Decision: add an “Ask Lucent” `TileService` that sends the shared
+  `AssistantEntryPoints.ACTION_OPEN_ASSISTANT` intent. Use `unlockAndRun` when the
+  device is locked so assistant content is never shown above the keyguard. Do not
+  request the assistant role from the tile.
+- Why: a tile is user-placed, works without the role, and keeps invocation local
+  and explicit.
+- Consequence: the user must add the tile once; locked behavior depends on the
+  device keyguard and was only partially verified on a device without a secure
+  lock credential; the tile does not replace the role or system gestures.

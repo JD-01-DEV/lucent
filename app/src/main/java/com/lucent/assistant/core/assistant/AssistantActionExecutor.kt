@@ -20,7 +20,8 @@ data class AssistantActionResult(
     val ok: Boolean,
     val title: String,
     val detail: String,
-    val reminders: List<Reminder> = emptyList()
+    val reminders: List<Reminder> = emptyList(),
+    val appChoices: List<LaunchableApp> = emptyList()
 )
 
 /**
@@ -60,36 +61,35 @@ class AssistantActionExecutor(
 
     suspend fun deleteReminder(id: String) {
         scheduler.cancel(id)
+        ReminderNotifier.cancel(context, id)
         reminders.remove(id)
     }
 
     private fun openApp(query: String): AssistantActionResult {
         val apps = launchableApps()
-        val normalized = normalize(query)
-        if (normalized.isBlank()) {
+        if (query.isBlank()) {
             return AssistantActionResult(false, "Which app?", "Tell me the name of the app to open.")
         }
-        val exact = apps.filter { normalize(it.label) == normalized || normalize(it.packageName) == normalized }
-        val candidates = exact.ifEmpty {
-            apps.filter {
-                normalize(it.label).startsWith(normalized) || normalize(it.label).contains(normalized)
-            }
-        }
-        if (candidates.isEmpty()) {
-            return AssistantActionResult(
+        return when (val match = matchApps(apps, query)) {
+            is AppMatch.Found -> launchApp(match.app)
+            is AppMatch.Ambiguous -> AssistantActionResult(
+                ok = true,
+                title = "Which app?",
+                detail = "I found ${match.options.size} installed apps that match \"$query\". " +
+                    "Choose one below; Lucent will not guess.",
+                appChoices = match.options
+            )
+            AppMatch.NotFound -> AssistantActionResult(
                 false,
                 "App not found",
                 "I couldn't find an installed app named \"$query\". Try the full name as it appears in your app drawer."
             )
         }
-        if (candidates.size > 1 && exact.isEmpty()) {
-            return AssistantActionResult(
-                false,
-                "Which app?",
-                "I found ${candidates.take(4).joinToString { it.label }}. Say the full name to choose one."
-            )
-        }
-        val app = candidates.first()
+    }
+
+    fun openAppChoice(app: LaunchableApp): AssistantActionResult = launchApp(app)
+
+    private fun launchApp(app: LaunchableApp): AssistantActionResult {
         val launch = context.packageManager.getLaunchIntentForPackage(app.packageName)
             ?: return AssistantActionResult(false, "App not available", "${app.label} has no launchable screen.")
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -329,9 +329,4 @@ class AssistantActionExecutor(
         val intent = if (resolved != null) primary else fallback
         return launchIntent(intent, title, detail)
     }
-
-    private fun normalize(value: String): String =
-        value.lowercase(Locale.US).replace(Regex("[^a-z0-9]"), "")
-
-    private data class LaunchableApp(val label: String, val packageName: String)
 }

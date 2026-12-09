@@ -229,3 +229,38 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   Doze-delayed WorkManager, real-key OpenRouter/OpenAI/Anthropic requests, clearing
   a saved key on provider switch, third-party screen capture, camera return and
   Live upstream/audio quality.
+
+## 2026-12-08 — Assistant polish, private reminder actions and Quick Settings tile
+
+- Added a pure `matchApps` matcher and a selectable app chooser. Matching is
+  exact label/package first, then prefix, then substring; more than one match in
+  the winning tier shows each app's label and package instead of silently opening
+  the first. Selection, cancel, a new command and a new session clear the list.
+  Added `AppMatcherTest` (7 tests).
+- Added private reminder notifications (`VISIBILITY_PRIVATE`) with a public
+  version that says only “Reminder / Unlock to view”, plus **Done** and
+  **Snooze 10 min** actions. Fired reminders are retained encrypted for 24 hours
+  so actions survive process death, then purged; active lists exclude them.
+  Added `ReminderRetentionTest` (4 tests) for retention and snooze.
+- Fixed a cold-start data-loss race in the action receiver: `Done` could run in a
+  newly started process with an empty in-memory list and rewrite the archive
+  without other reminders. The receiver now loads the encrypted archive before
+  mutating. Device-verified by killing the app, pressing Done, and confirming a
+  control reminder survived.
+- Added the `AssistantTileService` “Ask Lucent” Quick Settings tile, sharing
+  `AssistantEntryPoints.ACTION_OPEN_ASSISTANT`; it calls `unlockAndRun` when
+  locked. Updated the manifest, icon and Settings instructions.
+- `assembleDebug`, `testDebugUnitTest` (81 tests) and `lintDebug` (0 errors,
+  28 warnings) pass.
+- Verified on the physical Android 16 device: “open c” showed five candidates and
+  launched Clock on selection; a reminder notification was private with working
+  Snooze and cold-start Done; denying notification permission still saved the
+  reminder with an explicit warning and delivery resumed after re-granting; a
+  screen-off forced-idle test delayed delivery until idle was released; the tile
+  opened the assistant from Settings. No crash-buffer entries; test reminders and
+  jobs were cleaned up.
+- Not verified: secure-keyguard tile behavior (device has no secure lock
+  credential); real-key OpenRouter/OpenAI/Anthropic requests; saved-key clearing;
+  screen capture from a third-party app; camera return; Live audio. A malformed
+  reminder-like command was once seen reaching cloud without an observed consent
+  dialog; reproduce and audit the fallback path in the trust sprint.

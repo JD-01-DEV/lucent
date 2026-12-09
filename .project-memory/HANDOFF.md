@@ -17,10 +17,12 @@
 
 - Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`.
 - Digital Assistant: `core/assistant/AssistantCommandParser.kt`,
-  `AssistantActionExecutor.kt`, `Reminders.kt`, `AssistantInvocation.kt`,
-  `ui/assistant/AssistantScreen.kt`, `AssistantViewModel.kt`.
+  `AssistantActionExecutor.kt`, `AppMatcher.kt`, `Reminders.kt`,
+  `AssistantInvocation.kt`, `ui/assistant/AssistantScreen.kt`,
+  `AssistantViewModel.kt`.
 - Assistant role/invocation wiring: `MainActivity.kt`, `ui/LucentRoot.kt`,
-  `ui/settings/SettingsScreen.kt`, `AndroidManifest.xml`.
+  `ui/settings/SettingsScreen.kt`, `service/AssistantTileService.kt`,
+  `AndroidManifest.xml`.
 - Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
@@ -40,15 +42,16 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-07:** `assembleDebug`, 70 unit
+- **Build and device pass verified on 2026-12-08:** `assembleDebug`, 81 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen
   own-package exclusion, a real direct Gemini request with an encrypted key, the
   Gemini model dropdown, Markdown-rendered replies, and the Digital Assistant
-  (role/in-app/notification invocation, app launch, reminders, alarm, timer).
-  Re-run after changes; do not generalize this into OpenAI/Anthropic or
-  third-party capture verification.
+  (role/in-app/notification/tile invocation, app ambiguity, reminders, alarm,
+  timer, private notification actions, permission denial and a Doze-delayed
+  reminder). Re-run after changes; do not generalize this into OpenRouter/OpenAI/
+  Anthropic or third-party capture verification.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -60,11 +63,14 @@
 - **Assistant is local and deliberately small:** `AssistantCommandParser` is
   deterministic and covered by 16 tests; unknown phrasing falls through to the
   normal router. App launch uses launcher-visible activities (no
-  `QUERY_ALL_PACKAGES`). Reminders/alarms/timers/navigation/dialer require
-  confirmation; alarms and timers use `EXTRA_SKIP_UI=true` only after Lucent's own
-  confirmation. Reminders are encrypted and use WorkManager, so Doze can delay
-  them. Power-button hold is OEM-controlled; the corner swipe works only while
-  Lucent holds `ROLE_ASSISTANT`. Do not add click injection or broad package
+  `QUERY_ALL_PACKAGES`); ambiguous names show a label/package chooser rather than
+  guessing. Reminders/alarms/timers/navigation/dialer require confirmation; alarms
+  and timers use `EXTRA_SKIP_UI=true` only after Lucent's own confirmation.
+  Reminders are encrypted and use WorkManager, so Doze can delay them. The action
+  receiver must call `load()` before mutating or a cold-start Done can wipe other
+  reminders. Power-button hold is OEM-controlled; the corner swipe works only
+  while Lucent holds `ROLE_ASSISTANT`, and the “Ask Lucent” tile is the
+  role-independent entry point. Do not add click injection or broad package
   visibility without review.
 - **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
   foreground; the service excludes its own package, so the target app is not read.
@@ -86,8 +92,11 @@
 - **Image data has no cloud path:** photo-picker persistence is verified; do not
   add vision upload without a privacy review, disclosure, and tests. Camera capture
   return is still unverified.
-- **Consent:** once/session/always scopes were exercised, but
-  revoke-in-Android-Settings fail-closed and notification denial are not yet tested.
+- **Consent:** once/session/always scopes and notification denial were exercised;
+  microphone/camera denial and revoke-in-Android-Settings fail-closed still need a
+  test. A malformed reminder-like command was once observed reaching cloud without
+  a visible consent dialog; reproduce and audit the fallback path before treating
+  assistant fallthrough as consent-safe.
 - **Third-party integrations are not connected:** the assistant executes a reviewed
   local command set, but Gmail/Calendar/Photos actions have no connector.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.
@@ -100,16 +109,15 @@
    another app is foreground (e.g., notification action or accessibility
    shortcut), then verify password redaction and bounds on a real third-party screen.
 2. Add instrumented tests for consent/encryption/retention/deletion and verify
-   Android-permission/notification denial plus Settings revocation fail-closed.
-3. Test the Digital Assistant with notification permission denied and with
-   reminders delayed under Doze; move the assistant role between apps and document
-   OEM power-button behavior instead of overriding it.
+   microphone/camera denial plus Settings revocation fail-closed.
+3. Run the trust/coverage sprint: real-key OpenRouter/OpenAI/Anthropic tests,
+   model dropdowns, GPT reasoning and Claude sampling compatibility, saved-key
+   clearing on provider switch, then the assistant fallback-consent audit.
 4. Complete camera capture/return and independently validate Live audio framing;
    verify Live on Android 13+/16 with notification permission denied.
 5. Add relay auth and a deployment example; only then test a real relay upstream.
-6. Exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including
-   their model dropdowns and payload compatibility, and add instrumented tests for
-   the key-encryption and provider-switch paths.
+6. Verify the Quick Settings tile above a secure keyguard if the user permits a
+   temporary lock credential; otherwise keep the limitation documented.
 7. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette
