@@ -42,7 +42,8 @@ fun copyTextToClipboard(context: Context, label: String, text: String) {
 
 /**
  * Compact tool row shown under a message bubble. Speak is a toggle so the same
- * button stops playback. Edit is only offered for user prompts that can be
+ * button stops playback; user prompts pass [canSpeak] = false because their
+ * content is already visible. Edit is only offered for prompts that can be
  * resubmitted.
  */
 @Composable
@@ -50,6 +51,7 @@ fun MessageActions(
     copied: Boolean,
     isSpeaking: Boolean,
     canEdit: Boolean,
+    canSpeak: Boolean,
     onCopy: () -> Unit,
     onEdit: () -> Unit,
     onSpeak: () -> Unit,
@@ -74,12 +76,14 @@ fun MessageActions(
                 onClick = onEdit
             )
         }
-        MessageAction(
-            label = if (isSpeaking) "Stop" else "Speak",
-            icon = if (isSpeaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
-            highlighted = isSpeaking,
-            onClick = onSpeak
-        )
+        if (canSpeak) {
+            MessageAction(
+                label = if (isSpeaking) "Stop" else "Speak",
+                icon = if (isSpeaking) Icons.Outlined.Stop else Icons.AutoMirrored.Outlined.VolumeUp,
+                highlighted = isSpeaking,
+                onClick = onSpeak
+            )
+        }
     }
 }
 

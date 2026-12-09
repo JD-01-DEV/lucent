@@ -9,8 +9,8 @@ local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), streaming
 Markdown-rendered replies with provider-supplied reasoning, a curated model
 picker, an on-device Digital Assistant, Android-default voice dictation and
-spoken replies, per-message Copy/Edit/Speak tools, and a mock Live voice
-transport. The debug app builds, 96 JVM tests pass, lint is clean, and a broad feature pass has
+spoken replies, per-message Copy/Edit/Speak tools, a persistent Auto-speak
+toggle, and a mock Live voice transport. The debug app builds, 96 JVM tests pass, lint is clean, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
@@ -49,7 +49,10 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   app launch and ambiguity chooser, reminders, alarms, timers, assistant role,
   notification actions, permission denial, Doze delay, Quick Settings tile,
   Android default STT/TTS and per-message Copy/Edit/Speak) were exercised with no
-  crash-buffer entries after the fixes below.
+  crash-buffer entries after the fixes below. The later 2026-12-09 polish pass
+  verified the assistant-only Speak row, the persistent Auto-speak toggle (new
+  reply spoken with it on, silence with it off, no history replay after relaunch)
+  and the Chat header label stacked below the screen indicator.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -309,6 +312,27 @@ Physical Android 16, same device, final debug build:
 - **Unit tests:** `SpeechTextTest` covers Markdown flattening, code fences,
   blank input and long-message chunk boundaries (5 tests; 96 total).
 
+## Auto-speak and header polish device test (2026-12-09)
+
+- **Assistant-only Speak:** after the tweak, the Chat user prompt showed only
+  **Copy** and **Edit**; its assistant reply still showed **Copy** and
+  **Speak**. The Digital Assistant user turn showed **Copy** and **Edit**;
+  its reply showed **Copy** and **Speak**.
+- **Persistence:** the **Auto-speak** chip was enabled in Chat, survived a
+  force-stop and relaunch, and still reported `checked=true` in the Assistant
+  composer. It is off by default on a fresh install.
+- **Automatic playback:** with Auto-speak on, sending “battery level” in the
+  Digital Assistant produced “Battery is 99%” and started/finished a system TTS
+  session (`app.marmalade.tts`) without tapping **Speak**. Logcat showed the
+  session being created and removed after the reply finalized.
+- **No replay:** force-stopping and relaunching with Auto-speak on produced no
+  TTS session in the first five seconds, so existing history was not read again.
+- **Off behavior:** toggling Auto-speak off and asking “what time is it” produced
+  the reply with no TTS session at all.
+- **Header:** the Chat top bar now stacks **Lucent**, the screen on/off dot, and
+  the **Cloud opt-in**/**Local-first** label; a screenshot and the UI dump both
+  showed the label below the screen indicator.
+
 ## Digital Assistant polish device test (2026-12-08)
 
 Physical Android 16, same device, final debug build:
@@ -418,8 +442,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   content or automate its UI.
 - **Speech limits:** voice input and speech output use whichever recognizer and
   TTS engine the user has selected in Android Settings. The recognizer may be
-  cloud-backed, and TTS may need a network voice download. Lucent stores no audio
-  or synthesized speech, but it cannot guarantee the system service is offline.
+  cloud-backed, and TTS may need a network voice download. Auto-speak uses the
+  same system engine and speaks only newly finished replies. Lucent stores no
+  audio or synthesized speech, but it cannot guarantee the system service is
+  offline.
 - **Digital Assistant limits:** deterministic command set only; unknown phrasing
   falls back to the normal assistant. Power-button/corner gestures are OEM/system
   controlled; the Quick Settings tile is the role-independent entry point, but
@@ -479,3 +505,5 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   The Quick Settings tile requires an unlocked device.
 - “Delete all local data” removes content, reminders, consent and relay settings
   and returns to onboarding.
+- Auto-speak is off by default, is persisted with the other privacy settings, and
+  never replays existing history when enabled or when a conversation is opened.

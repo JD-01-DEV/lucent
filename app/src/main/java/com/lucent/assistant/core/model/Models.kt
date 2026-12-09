@@ -210,6 +210,8 @@ data class PrivacySettings(
     val autoDeleteMonths: Int = 3,
     /** Reserved for a future explicitly opt-in research programme. Always false today. */
     val trainingOptIn: Boolean = false,
+    /** Read each completed assistant reply aloud with Android's default TTS. */
+    val autoSpeakReplies: Boolean = false,
     val cloudAssistantEnabled: Boolean = false,
     val cloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */

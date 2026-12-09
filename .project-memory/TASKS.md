@@ -21,6 +21,11 @@ future. Keep this list ordered. Mark done with a date.
       `SpeechRecognizer`; speech uses the system `TextToSpeech` engine and stores
       nothing. Editing truncates later turns and resubmits. Verified on the
       physical device; 5 new speech tests (96 total).
+- [x] (2026-12-09) Remove Speak from user bubbles, add a persistent Auto-speak
+      toggle in Chat and the Digital Assistant, and stack the Chat header label
+      under the screen indicator. Device-verified new replies speak with the
+      toggle on, stay silent with it off, and history is not replayed after a
+      relaunch.
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
       prompts use cloud under the one-time disclosure (per-request consent is for
       sensitive categories), and the likely phrasing was a reminder synonym the

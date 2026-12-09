@@ -104,6 +104,8 @@ import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.ui.components.AutoSpeakEffect
+import com.lucent.assistant.ui.components.AutoSpeakToggle
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.EditMessageDialog
@@ -152,6 +154,19 @@ fun ChatScreen(
             copiedMessageId = null
         }
     }
+
+    val autoSpeakMessage = state.activeThread?.messages?.lastOrNull {
+        it.role == MessageRole.ASSISTANT && !it.streaming && !it.isError && it.text.isNotBlank()
+    }
+    AutoSpeakEffect(
+        enabled = settings.autoSpeakReplies,
+        playback = speech,
+        conversationKey = state.activeThread?.id,
+        messageId = autoSpeakMessage?.id,
+        text = autoSpeakMessage?.text,
+        busy = state.isGenerating
+    )
+
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val screenConnected by ScreenContextProvider.connected.collectAsStateWithLifecycle()
@@ -340,8 +355,25 @@ fun ChatScreen(
             isGenerating = state.isGenerating,
             screenAvailable = screenAvailable,
             notice = inlineNotice,
+            autoSpeak = settings.autoSpeakReplies,
             loadAttachment = viewModel::loadAttachment,
             onComposerChange = viewModel::onComposerChange,
+            onToggleAutoSpeak = {
+                scope.launch {
+                    val next = container.settingsRepository.update {
+                        it.copy(autoSpeakReplies = !it.autoSpeakReplies)
+                    }
+                    Toast.makeText(
+                        context,
+                        if (next.autoSpeakReplies) {
+                            "Auto-speak on. New replies will be read aloud."
+                        } else {
+                            "Auto-speak off."
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            },
             onSend = {
                 focusManager.clearFocus()
                 viewModel.send()
@@ -520,9 +552,12 @@ private fun ChatTopBar(
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text("Lucent", style = MaterialTheme.typography.titleLarge)
+            PrivacyDot(
+                active = screenConnected,
+                label = if (screenConnected) "Screen on" else "Screen off"
+            )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PrivacyDot(active = screenConnected, label = if (screenConnected) "Screen on" else "Screen off")
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(13.dp))
                 Text(
                     if (cloudEnabled) "Cloud opt-in" else "Local-first",
                     style = MaterialTheme.typography.labelSmall,
@@ -717,6 +752,7 @@ private fun MessageBubble(
                         copied = copied,
                         isSpeaking = isSpeaking,
                         canEdit = canEdit,
+                        canSpeak = false,
                         onCopy = onCopy,
                         onEdit = onEdit,
                         onSpeak = onSpeak
@@ -813,6 +849,7 @@ private fun MessageBubble(
                                 copied = copied,
                                 isSpeaking = isSpeaking,
                                 canEdit = false,
+                                canSpeak = true,
                                 onCopy = onCopy,
                                 onEdit = onEdit,
                                 onSpeak = onSpeak
@@ -1114,8 +1151,10 @@ private fun ComposerBar(
     isGenerating: Boolean,
     screenAvailable: Boolean,
     notice: String?,
+    autoSpeak: Boolean,
     loadAttachment: suspend (String) -> ByteArray?,
     onComposerChange: (String) -> Unit,
+    onToggleAutoSpeak: () -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onPickPhoto: () -> Unit,
@@ -1272,7 +1311,15 @@ private fun ComposerBar(
                 Text(
                     "History encrypted · training off · cloud opt-in",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                AutoSpeakToggle(
+                    checked = autoSpeak,
+                    onCheckedChange = { onToggleAutoSpeak() },
+                    modifier = Modifier.padding(start = 6.dp)
                 )
             }
         }

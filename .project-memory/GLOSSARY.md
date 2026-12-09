@@ -35,8 +35,9 @@
 | **Retention** | Auto-delete period: 3 months, 36 months, or manual. |
 | **Activity metadata** | Event type, label, route, category, timestamp; never content. |
 | **STT** | Speech-to-text through Android's default `SpeechRecognizer`; the system service may use the network and Lucent stores no audio. |
-| **TTS** | Text-to-speech through Android's default `TextToSpeech` engine, started only by an explicit Speak tap; nothing is persisted. |
-| **Message actions** | Copy, Speak/Stop and Edit shown under chat bubbles; Edit truncates later turns and resubmits the prompt. |
+| **TTS** | Text-to-speech through Android's default `TextToSpeech` engine; nothing is persisted. |
+| **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |
+| **Auto-speak** | Persistent, off-by-default setting that reads each newly finished assistant reply; enabling it or opening a conversation baselines existing history. |
 | **PCM16** | 16-bit little-endian PCM audio; Live uses 16 kHz mono, 100 ms frames. |
 | **Mock upstream** | Relay returns a labeled placeholder because no model key/bridge is configured. |
 | **Cloud transcript** | `buildCloudMessages()` output; only cloud-safe history plus the consented prompt. |

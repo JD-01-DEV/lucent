@@ -334,3 +334,21 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   message; edit/resend removed the old reply and produced a fresh streaming reply.
 - Added 5 speech text/chunking tests; 96 JVM tests pass. `assembleDebug` and
   `lintDebug` (0 errors, 28 warnings) pass.
+
+## 2026-12-09 — Auto-speak, assistant-only Speak, header polish
+
+- Removed **Speak** from user prompts in both Chat and the Digital Assistant;
+  user bubbles keep **Copy/Edit**, while assistant replies keep **Copy/Speak**.
+- Added a persistent **Auto-speak** chip to both composers, backed by the new
+  `PrivacySettings.autoSpeakReplies` flag (off by default). A shared
+  `AutoSpeakEffect` speaks only newly finalized, non-error assistant replies and
+  baselines the latest message when the toggle is enabled, a conversation is
+  opened, or a surface remounts, so history is never replayed.
+- Moved the **Cloud opt-in**/**Local-first** label below the screen-context dot in
+  the Chat header so the title, screen state and cloud state stack cleanly.
+- Device-verified on the physical Android 16 device: the toggle persisted across
+  a force-stop/relaunch, a new local reply started `app.marmalade.tts`
+  automatically with the toggle on, the same flow stayed silent with it off, and
+  no TTS session ran on relaunch (history not replayed). A screenshot confirmed
+  the stacked header. `assembleDebug`, 96 JVM tests and `lintDebug` (0 errors,
+  28 warnings) pass.

@@ -47,10 +47,12 @@ explicit, revocable exception.
   images, attachments) is still structurally excluded from cloud context.
 - Voice input uses Android's default `SpeechRecognizer` (the system service may
   use the network), and replies can be read aloud with Android's default
-  `TextToSpeech` engine. Neither path stores audio or speech in the app.
-- Every chat bubble has per-message tools: **Copy**, **Speak/Stop**, and
-  **Edit** on your own prompts. Editing replaces that prompt and everything after
-  it, then resubmits through the same routing and streaming path.
+  `TextToSpeech` engine. A persistent **Auto-speak** toggle reads new replies
+  automatically, off by default and without replaying history. Neither path
+  stores audio or speech in the app.
+- User prompts have **Copy** and **Edit**; assistant replies have **Copy** and
+  **Speak/Stop**. Editing replaces that prompt and everything after it, then
+  resubmits through the same routing and streaming path.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).

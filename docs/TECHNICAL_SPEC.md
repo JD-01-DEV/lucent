@@ -30,8 +30,8 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
 | Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
-| Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine, started only by an explicit per-message **Speak** action. |
-| Message tools | Implemented, device-verified | **Copy**, **Speak/Stop** and **Edit** under chat bubbles; editing a user prompt truncates later turns and resubmits. |
+| Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
+| Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
 | Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
@@ -312,9 +312,13 @@ sequenceDiagram
     A-->>UI: Transcript (text only)
     Note over UI: Lucent keeps the transcript, not the audio.
 
-    U->>M: Tap Speak
+    U->>M: Tap Speak (assistant reply)
     M->>A: TextToSpeech (system default)
     Note over A: On-device or network TTS depends on<br/>the installed engine; Lucent stores nothing.
+
+    U->>UI: Enable Auto-speak (persistent)
+    UI->>A: New finished assistant reply
+    Note over UI: Existing history is baselined,<br/>so it is never replayed.
 ```
 
 - **Voice input:** `VoiceInputDialog` uses `SpeechRecognizer.createSpeechRecognizer`
@@ -323,17 +327,21 @@ sequenceDiagram
   Lucent does not store recordings. Microphone consent is still requested through
   the app ledger plus the Android runtime permission.
 - **Spoken replies:** `SpeechPlayback` wraps Android's default `TextToSpeech`
-  engine. Speech starts only on an explicit **Speak** tap; the same button becomes
-  **Stop** while the message is playing. Markdown is flattened by `speechText`
-  (labels are read, URLs and formatting markers are not), and long replies are
-  split by `chunkForSpeech` so engine input limits do not truncate the answer.
-  Nothing is written to disk.
+  engine. Speech starts from the assistant-only **Speak** action; the same button
+  becomes **Stop** while the message is playing. The composer's **Auto-speak**
+  chip is a persistent, off-by-default setting that reads each newly finished,
+  non-error assistant reply. Enabling it or opening a conversation takes a
+  baseline of the latest reply, so existing history is never replayed. Markdown
+  is flattened by `speechText` (labels are read, URLs and formatting markers are
+  not), and long replies are split by `chunkForSpeech` so engine input limits do
+  not truncate the answer. Nothing is written to disk.
 - **Message tools:** a shared `MessageActions` row sits under both Chat and
   Digital Assistant bubbles. **Copy** writes the raw message to the system
-  clipboard (Lucent does not retain the copy). **Speak/Stop** toggles TTS.
-  **Edit** appears only on user prompts; saving truncates that turn and every
-  later turn, then resubmits the edited text through the normal router and
-  streaming path. Editing is disabled while a reply is in flight.
+  clipboard (Lucent does not retain the copy). **Speak/Stop** appears only on
+  assistant replies; user prompts already show their text, so they keep **Copy**
+  and **Edit** only. **Edit** appears only on user prompts; saving truncates that
+  turn and every later turn, then resubmits the edited text through the normal
+  router and streaming path. Editing is disabled while a reply is in flight.
 
 ## 5. Privacy and consent model
 

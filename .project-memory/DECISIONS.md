@@ -433,3 +433,27 @@ date, status, context, decision and consequences.
   downloaded voice; Lucent says so and stores no audio or synthesized speech.
   Copy leaves the app's control once the clipboard is written. The speech path has
   no app-level network guarantee beyond Android's service choice.
+
+## D-030 — Make auto-speak a persistent, non-replaying opt-in
+
+- Date: 2026-12-09
+- Status: accepted
+- Context: the first speech pass exposed **Speak** on every bubble. User prompts
+  already show their text, and repeat listening needed a per-message tap. The
+  user asked to remove Speak from user bubbles and add a toggle that reads new
+  replies automatically.
+- Decision: store `autoSpeakReplies` in `PrivacySettings`, default `false`, and
+  expose an **Auto-speak** chip in both composers. Only newly finalized,
+  non-error assistant replies are spoken. Enabling the setting, opening a
+  conversation or remounting a surface records the latest reply as a baseline, so
+  history is never replayed. Assistant replies keep **Speak/Stop**; user prompts
+  keep only **Copy/Edit**.
+- Why: a persistent toggle matches a listening preference without surprising the
+  user with old messages, while keeping a manual per-reply control. Hiding Speak
+  on user prompts reduces redundant actions and preserves the same Copy/Edit
+  workflow.
+- Consequence: auto-speak is app-wide and uses the same Android-default TTS
+  engine, so it inherits the engine's network/voice limitations. The toggle
+  writes only a boolean to encrypted settings; no audio or transcript copy is
+  stored by this path. Stopping playback remains available through the speaking
+  reply's **Stop** button.

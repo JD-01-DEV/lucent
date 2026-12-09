@@ -83,6 +83,8 @@ import com.lucent.assistant.core.assistant.formatTrigger
 import com.lucent.assistant.core.model.RichBlock
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.ui.components.AutoSpeakEffect
+import com.lucent.assistant.ui.components.AutoSpeakToggle
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.EditMessageDialog
@@ -106,6 +108,7 @@ fun AssistantScreen(
 ) {
     val viewModel: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -120,6 +123,18 @@ fun AssistantScreen(
             copiedTurnId = null
         }
     }
+
+    val autoSpeakTurn = state.turns.lastOrNull {
+        it.speaker == AssistantSpeaker.LUCENT && !it.streaming && !it.isError && it.text.isNotBlank()
+    }
+    AutoSpeakEffect(
+        enabled = settings.autoSpeakReplies,
+        playback = speech,
+        conversationKey = "assistant",
+        messageId = autoSpeakTurn?.id,
+        text = autoSpeakTurn?.text,
+        busy = state.isWorking
+    )
 
     var showVoice by remember { mutableStateOf(false) }
     var showMicConsent by remember { mutableStateOf(false) }
@@ -318,9 +333,26 @@ fun AssistantScreen(
             AssistantComposer(
                 input = state.input,
                 busy = state.isWorking,
+                autoSpeak = settings.autoSpeakReplies,
                 onInputChange = viewModel::onInputChange,
                 onSend = { submitText(state.input) },
-                onMic = ::requestVoice
+                onMic = ::requestVoice,
+                onToggleAutoSpeak = {
+                    scope.launch {
+                        val next = container.settingsRepository.update {
+                            it.copy(autoSpeakReplies = !it.autoSpeakReplies)
+                        }
+                        Toast.makeText(
+                            context,
+                            if (next.autoSpeakReplies) {
+                                "Auto-speak on. New replies will be read aloud."
+                            } else {
+                                "Auto-speak off."
+                            },
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
             )
         }
     }
@@ -538,6 +570,7 @@ private fun AssistantTurnCard(
                     copied = copied,
                     isSpeaking = isSpeaking,
                     canEdit = canEdit,
+                    canSpeak = false,
                     onCopy = onCopy,
                     onEdit = onEdit,
                     onSpeak = onSpeak
@@ -603,6 +636,7 @@ private fun AssistantTurnCard(
                         copied = copied,
                         isSpeaking = isSpeaking,
                         canEdit = false,
+                        canSpeak = true,
                         onCopy = onCopy,
                         onEdit = onEdit,
                         onSpeak = onSpeak
@@ -848,43 +882,62 @@ private fun WorkingIndicator() {
 private fun AssistantComposer(
     input: String,
     busy: Boolean,
+    autoSpeak: Boolean,
     onInputChange: (String) -> Unit,
     onSend: () -> Unit,
-    onMic: () -> Unit
+    onMic: () -> Unit,
+    onToggleAutoSpeak: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
         tonalElevation = 3.dp
     ) {
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.Bottom
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = onInputChange,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Ask Lucent or give a command…") },
-                maxLines = 4,
-                shape = RoundedCornerShape(18.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() })
-            )
-            Spacer(Modifier.width(6.dp))
-            FilledTonalIconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.Outlined.Mic, contentDescription = "Voice input")
-            }
-            Spacer(Modifier.width(6.dp))
-            FilledIconButton(
-                onClick = onSend,
-                enabled = input.isNotBlank() && !busy,
-                modifier = Modifier.size(48.dp)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
-                Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Ask Lucent or give a command…") },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(18.dp),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend() })
+                )
+                Spacer(Modifier.width(6.dp))
+                FilledTonalIconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Outlined.Mic, contentDescription = "Voice input")
+                }
+                Spacer(Modifier.width(6.dp))
+                FilledIconButton(
+                    onClick = onSend,
+                    enabled = input.isNotBlank() && !busy,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 12.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AutoSpeakToggle(
+                    checked = autoSpeak,
+                    onCheckedChange = { onToggleAutoSpeak() }
+                )
             }
         }
     }
