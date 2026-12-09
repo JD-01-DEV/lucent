@@ -227,12 +227,82 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             disclosure = null
         )
 
+        launchReply(thread, displayText, attachment)
+    }
+
+    /**
+     * Replaces a user prompt and discards everything after it, then resubmits the
+     * edited text through the same routing and streaming path as a normal send.
+     */
+    fun editAndResend(messageId: String, newText: String) {
+        if (_state.value.isGenerating || _state.value.attachmentBusy) return
+        val text = newText.trim()
+        if (text.isBlank()) return
+        val state = _state.value
+        val thread = state.activeThread ?: return
+        val index = thread.messages.indexOfFirst { it.id == messageId }
+        if (index < 0) return
+        val original = thread.messages[index]
+        if (original.role != MessageRole.USER) return
+
+        val attachment = original.attachment
+        val categories = buildSet {
+            addAll(SensitivityClassifier.classify(text))
+            if (attachment != null) add(DataCategory.IMAGE)
+        }
+        val cloudSafeUserMessage = attachment == null &&
+            !SensitivityClassifier.isSensitive(categories)
+        val edited = original.copy(
+            text = text,
+            createdAt = System.currentTimeMillis(),
+            cloudSafe = cloudSafeUserMessage,
+            dataCategories = categories.toList()
+        )
+        val updatedThread = thread.copy(
+            title = if (thread.messages.isEmpty()) text.take(48) else thread.title,
+            messages = thread.messages.take(index) + edited,
+            updatedAt = System.currentTimeMillis()
+        )
+        val threads = (state.threads.filterNot { it.id == updatedThread.id } + updatedThread)
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_THREADS)
+        _state.update {
+            it.copy(
+                activeThread = updatedThread,
+                threads = threads,
+                composer = "",
+                pendingAttachment = null,
+                pendingCloudConsent = null,
+                isGenerating = true,
+                notice = null
+            )
+        }
+        persistThread(updatedThread)
+        recordActivity(
+            type = ActivityEventType.CHAT,
+            label = "Chat turn (edited)",
+            route = null,
+            categories = categories,
+            disclosure = null
+        )
+        launchReply(updatedThread, text, attachment)
+    }
+
+    /**
+     * Shared reply path for a normal send and an edited-and-resubmitted prompt.
+     * [thread] already contains the user turn; streaming deltas target its id.
+     */
+    private fun launchReply(
+        thread: ChatThread,
+        prompt: String,
+        attachment: Attachment?
+    ) {
         streamingMessageId = null
         generationJob = viewModelScope.launch {
             try {
                 val result = container.orchestrator.begin(
                     AssistantRequest(
-                        prompt = displayText,
+                        prompt = prompt,
                         history = thread.messages,
                         includeScreen = false,
                         attachment = attachment

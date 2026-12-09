@@ -314,3 +314,23 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Documented the residual product question: whether every general cloud turn
   should require a fresh per-request consent dialog. The current sensitive-only
   model is unchanged.
+
+
+## 2026-12-09 — Android-default speech and message tools
+
+- Voice input now uses Android's default `SpeechRecognizer` instead of preferring
+  an on-device recognizer; the dialog is explicit that the system service may use
+  the network and that Lucent stores no audio.
+- Added `SpeechPlayback`, a thin wrapper over Android's default `TextToSpeech`
+  engine with per-message Speak/Stop, main-thread progress handling, Markdown
+  flattening and long-reply chunking. Nothing is persisted.
+- Added a shared `MessageActions` row under Chat and Digital Assistant bubbles:
+  Copy (system clipboard), Speak/Stop, and Edit for user prompts. Editing replaces
+  the prompt and truncates later turns before resubmitting through the normal
+  router/streaming path. Assistant edits also clear pending clarification,
+  consent and action cards.
+- Device-verified: microphone consent → system recognizer returned “hello”;
+  default Marmalade TTS started and stopped; clipboard paste returned the exact
+  message; edit/resend removed the old reply and produced a fresh streaming reply.
+- Added 5 speech text/chunking tests; 96 JVM tests pass. `assembleDebug` and
+  `lintDebug` (0 errors, 28 warnings) pass.

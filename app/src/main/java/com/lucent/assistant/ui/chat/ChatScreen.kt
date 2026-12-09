@@ -2,6 +2,7 @@ package com.lucent.assistant.ui.chat
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -105,20 +106,25 @@ import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
+import com.lucent.assistant.ui.components.EditMessageDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
+import com.lucent.assistant.ui.components.MessageActions
 import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.PrivacyDot
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.RouteBadge
 import com.lucent.assistant.ui.components.ScreenConsentInfoDialog
 import com.lucent.assistant.ui.components.VoiceInputDialog
+import com.lucent.assistant.ui.components.copyTextToClipboard
 import com.lucent.assistant.ui.components.relativeTime
+import com.lucent.assistant.ui.components.rememberSpeechPlayback
 import com.lucent.assistant.ui.theme.LucentViolet
 import com.lucent.assistant.ui.theme.PrivacyGreen
 import com.lucent.assistant.ui.theme.PrivacyRed
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -136,6 +142,16 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
+    val speech = rememberSpeechPlayback()
+    var copiedMessageId by remember { mutableStateOf<String?>(null) }
+    var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+
+    LaunchedEffect(copiedMessageId) {
+        if (copiedMessageId != null) {
+            delay(1_600)
+            copiedMessageId = null
+        }
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val screenConnected by ScreenContextProvider.connected.collectAsStateWithLifecycle()
@@ -272,7 +288,26 @@ fun ChatScreen(
                         MessageBubble(
                             message = message,
                             loadAttachment = viewModel::loadAttachment,
-                            onReviewAction = viewModel::requestActionConfirmation
+                            onReviewAction = viewModel::requestActionConfirmation,
+                            isSpeaking = speech.speakingId == message.id,
+                            copied = copiedMessageId == message.id,
+                            canEdit = !state.isGenerating &&
+                                message.role == MessageRole.USER &&
+                                message.text.isNotBlank(),
+                            onCopy = {
+                                copyTextToClipboard(context, "Lucent message", message.text)
+                                copiedMessageId = message.id
+                            },
+                            onEdit = { editingMessage = message },
+                            onSpeak = {
+                                if (!speech.toggle(message.text, message.id)) {
+                                    Toast.makeText(
+                                        context,
+                                        speech.error ?: "Speech output is unavailable.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
                         )
                     }
                     if (state.isGenerating && messages.none { it.streaming }) {
@@ -324,6 +359,17 @@ fun ChatScreen(
                 if (screenAvailable) viewModel.sendScreenContextQuestion() else showScreenInfo = true
             },
             onDismissNotice = { inlineNotice = null }
+        )
+    }
+
+    editingMessage?.let { message ->
+        EditMessageDialog(
+            initialText = message.text,
+            onDismiss = { editingMessage = null },
+            onSave = { text ->
+                editingMessage = null
+                viewModel.editAndResend(message.id, text)
+            }
         )
     }
 
@@ -624,7 +670,13 @@ private fun SuggestionCard(
 private fun MessageBubble(
     message: ChatMessage,
     loadAttachment: suspend (String) -> ByteArray?,
-    onReviewAction: (ActionProposal) -> Unit
+    onReviewAction: (ActionProposal) -> Unit,
+    isSpeaking: Boolean,
+    copied: Boolean,
+    canEdit: Boolean,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onSpeak: () -> Unit
 ) {
     val isUser = message.role == MessageRole.USER
     Column(
@@ -659,12 +711,25 @@ private fun MessageBubble(
                 }
             }
             Spacer(Modifier.height(4.dp))
-            Text(
-                relativeTime(message.createdAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 4.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (message.text.isNotBlank() && !message.streaming) {
+                    MessageActions(
+                        copied = copied,
+                        isSpeaking = isSpeaking,
+                        canEdit = canEdit,
+                        onCopy = onCopy,
+                        onEdit = onEdit,
+                        onSpeak = onSpeak
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    relativeTime(message.createdAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
         } else {
             Row(Modifier.fillMaxWidth()) {
                 BrandMark(26.dp)
@@ -741,8 +806,19 @@ private fun MessageBubble(
                             }
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (message.text.isNotBlank() && !message.streaming) {
+                            MessageActions(
+                                copied = copied,
+                                isSpeaking = isSpeaking,
+                                canEdit = false,
+                                onCopy = onCopy,
+                                onEdit = onEdit,
+                                onSpeak = onSpeak
+                            )
+                            Spacer(Modifier.width(6.dp))
+                        }
                         message.route?.let { RouteBadge(it) }
                         Spacer(Modifier.width(8.dp))
                         Text(

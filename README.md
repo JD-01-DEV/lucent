@@ -8,7 +8,7 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 91 JVM tests pass, and a broad feature
+> **Alpha status:** the debug APK builds, 96 JVM tests pass, and a broad feature
 > pass has run on a physical Android 16 device as of 2026-12-09, including real
 > Gemini output through an optional direct API key, streaming replies,
 > Markdown-rendered replies, the curated model picker, and the on-device Digital
@@ -45,6 +45,12 @@ explicit, revocable exception.
   provider exposes none. Stop cancels the HTTP call and keeps the partial text.
 - Every cloud reply remains consent-gated and local-only data (screen content,
   images, attachments) is still structurally excluded from cloud context.
+- Voice input uses Android's default `SpeechRecognizer` (the system service may
+  use the network), and replies can be read aloud with Android's default
+  `TextToSpeech` engine. Neither path stores audio or speech in the app.
+- Every chat bubble has per-message tools: **Copy**, **Speak/Stop**, and
+  **Edit** on your own prompts. Editing replaces that prompt and everything after
+  it, then resubmits through the same routing and streaming path.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).

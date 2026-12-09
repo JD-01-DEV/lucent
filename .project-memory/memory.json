@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Streaming replies and provider reasoning are device-verified. The reminder-like cloud fallback was audited: general prompts use the one-time cloud disclosure, and \u201cremember to \u2026\u201d/\u201cdon\u2019t forget to \u2026\u201d now stay local. Next: trust/coverage sprint \u2014 real-key OpenRouter/OpenAI/Anthropic tests (including reasoning payloads), saved-key clearing on provider switch, instrumented consent/retention/deletion tests, and a policy decision on whether every general cloud turn needs per-request consent.",
+  "currentFocus": "Streaming replies, provider reasoning, reminder synonyms, Android-default STT/TTS and per-message Copy/Edit/Speak are device-verified. Next: trust/coverage sprint \u2014 real-key OpenRouter/OpenAI/Anthropic tests (including reasoning payloads), saved-key clearing on provider switch, instrumented consent/retention/deletion tests, and a policy decision on whether every general cloud turn needs per-request consent.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
     "verifiedAt": "2026-12-09",
-    "unitTestCount": 91,
+    "unitTestCount": 96,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (91 tests) and lintDebug (0 errors, 28 warnings) passed on 2026-12-09 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, streaming replies, provider reasoning display, Stop mid-stream, the Gemini model dropdown, Markdown rendering, and the Digital Assistant (role/in-app/notification/tile invocation, app ambiguity chooser, streamed assistant turns, encrypted reminder create/list/delete/delivery, private Done/Snooze actions, notification denial, Doze-delayed delivery, alarm and timer handoff, past-time refusal, and a locally clarified \u201cremember to \u2026\u201d reminder. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. Power-button hold is OEM-reserved; secure-keyguard tile behavior is unverified. OpenAI/Anthropic/OpenRouter real keys and their reasoning on device, saved-key clearing on provider switch, relay streaming/upstream, mid-stream error rendering, Live upstream, third-party screen capture and camera capture/return remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (96 tests) and lintDebug (0 errors, 28 warnings) passed on 2026-12-09 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, streaming replies, provider reasoning display, Stop mid-stream, the Gemini model dropdown, Markdown rendering, and the Digital Assistant (role/in-app/notification/tile invocation, app ambiguity chooser, streamed assistant turns, encrypted reminder create/list/delete/delivery, private Done/Snooze actions, notification denial, Doze-delayed delivery, alarm and timer handoff, past-time refusal, a locally clarified \u201cremember to \u2026\u201d reminder, Android default STT/TTS, and per-message Copy/Edit/Speak. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. Power-button hold is OEM-reserved; secure-keyguard tile behavior is unverified. OpenAI/Anthropic/OpenRouter real keys and their reasoning on device, saved-key clearing on provider switch, relay streaming/upstream, mid-stream error rendering, Live upstream, third-party screen capture and camera capture/return remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -60,13 +60,15 @@
     "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
-    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (91 passing)",
+    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (96 passing)",
     "sensitivity classifier hardening for medication names and health terms",
     "Gradle 8.10.2 wrapper",
     "git repository and commits, public origin on GitHub",
     "Apache-2.0 license, NOTICE and explicit AI-authorship disclosure",
     "technical spec, privacy outline, project memory",
-    "streaming parser/request tests (9) covering SSE, reasoning separation, caps and non-stream behavior"
+    "streaming parser/request tests (9) covering SSE, reasoning separation, caps and non-stream behavior",
+    "Android default STT/TTS: system SpeechRecognizer behind the consent ledger and system TextToSpeech with per-message Speak/Stop; no audio stored",
+    "per-message Copy/Edit/Speak tools on Chat and Digital Assistant bubbles; edit truncates later turns and resubmits through the normal router"
   ],
   "scaffoldedOrMissing": [
     "OpenAI/Anthropic reasoning display on device and real-key OpenRouter/OpenAI/Anthropic streaming tests",
@@ -140,7 +142,11 @@
     "app/src/test/java/com/lucent/assistant/core/inference/CloudStreamingTest.kt",
     "relay/server.mjs",
     "docs/TECHNICAL_SPEC.md",
-    ".project-memory/README.md"
+    ".project-memory/README.md",
+    "app/src/main/java/com/lucent/assistant/ui/components/VoiceInputDialog.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/SpeechPlayback.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/SpeechText.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/MessageActions.kt"
   ],
   "nextTasks": [
     "decide whether every general (non-sensitive) cloud turn should require per-request consent",

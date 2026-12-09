@@ -21,7 +21,9 @@ dependency or environment), **not implemented**.
 | On-device defaults / sensitive blocking | Implemented | Router tests for screen, image, health, finance, messages. |
 | Encrypted image attachment | Implemented, photo-picker verified | Photo picker → encrypted file → preview; no cloud bytes. Camera launched, capture/return not completed. |
 | Image understanding | Not implemented | No on-device vision, no cloud image path; UI says so explicitly. |
-| Voice dictation | Implemented, not output-verified | Consent dialog works; `SpeechRecognizer` opened and reported “Nothing captured” on this device. |
+| Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the dialog opened and returned the transcript “hello”. The system service may use the network; Lucent stores no audio. |
+| Speech output | Implemented, device-verified | Android's default `TextToSpeech`; per-message Speak/Stop started Marmalade TTS and stopped cleanly. Nothing is written to disk. |
+| Message tools | Implemented, device-verified | Copy, Speak/Stop and Edit under Chat and Digital Assistant bubbles; clipboard paste returned the copied text, and edit/resend replaced the later turns. |
 | Live voice transport | Scaffolded, lifecycle device-verified | PCM16 WebSocket + FGS notification and STOP verified against the mock relay; audio is discarded upstream, no device audio-quality test. |
 | Gemini Live bidirectional model | Not implemented | No upstream bridge, no 45+ language translation. |
 | Screen context snapshot | Implemented but trigger-limited | Accessibility, redaction, bounds; own-package exclusion verified. Chat invocation cannot capture a third-party app yet. |
@@ -40,10 +42,10 @@ dependency or environment), **not implemented**.
 | Screenshot protection | Implemented, verified | `FLAG_SECURE` produced a black frame except the status bar. |
 | Relay reference server | Verified 2026-12-05 | Node 26.14.0, health/chat/live mock passed, no prompt logging, limits; no auth/TLS. |
 | Relay production hardening | Not implemented | Auth, rate limiting, TLS termination, monitoring needed. |
-| Unit tests | Implemented, passing | 91 JVM tests: router (8), cloud providers (19), streaming (9), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2), Markdown parser (7), Markdown inline (4), Digital Assistant parser/action (17), app matcher (7), reminder retention/snooze (4). |
+| Unit tests | Implemented, passing | 96 JVM tests: router (8), cloud providers (19), streaming (9), local engine/classifier (6), relay URL policy (5), retention cutoff (3), retention load order (2), Markdown parser (7), Markdown inline (4), speech text/chunking (5), Digital Assistant parser/action (17), app matcher (7), reminder retention/snooze (4). |
 | Instrumented tests | Not implemented | Manual device pass only; emulator unusable without KVM. |
-| Device feature test | Verified 2026-12-08 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. The 2026-12-07 pass verified the Gemini model dropdown, Markdown rendering, and the Digital Assistant: assistant-role/in-app/notification invocation, “open calculator”, confirmed encrypted reminder creation/list/delete/delivery, alarm and timer handoff to Fossify Clock, and a past-time refusal. The 2026-12-08 pass verified the five-app ambiguity chooser, private reminder notifications with working Snooze and cold-start Done, the notification-denial saved reminder warning with resumed delivery after re-granting, Doze-delayed delivery with the screen off, and the “Ask Lucent” Quick Settings tile. Power-button hold stayed OEM-reserved; secure-keyguard tile behavior is unverified. |
-| Lint | Passing, 0 errors | `lintDebug` on 2026-12-08; 28 warnings remain (dependencies, Compose style). |
+| Device feature test | Verified 2026-12-09 | Physical Android 16: onboarding, local chat/summary/quiz, relay mock + consent, consent scopes, encrypted photo attachment, persistence, activity/deletion, Live start/stop, screen exclusion; direct Gemini key entry, real cloud reply, sensitive approve/decline, provider switch/key clearing and no plaintext/key/log leakage. The 2026-12-07 pass verified the Gemini model dropdown, Markdown rendering, and the Digital Assistant. The 2026-12-08 pass verified the ambiguity chooser, private reminder actions, notification denial, Doze delivery and the Quick Settings tile. The 2026-12-09 pass verified streaming, provider reasoning, Stop mid-stream, reminder synonyms, Android default STT/TTS, and message Copy/Edit/Speak on both surfaces. Power-button hold stayed OEM-reserved; secure-keyguard tile behavior is unverified. |
+| Lint | Passing, 0 errors | `lintDebug` on 2026-12-09; 28 warnings remain (dependencies, Compose style). |
 | CI/CD | Not implemented | No pipeline. |
 | Version control | Initialized + commits | Git repository with the alpha source, runtime verification and memory. |
 
@@ -57,6 +59,8 @@ dependency or environment), **not implemented**.
   on-device and scoped to the selected provider; screen/images excluded.
 - Markdown: assistant replies render common formatting; remote images are never
   fetched and only HTTPS links are clickable.
+- Speech: voice input and spoken replies use Android's defaults; audio is never
+  stored, and per-message Copy/Edit/Speak are available on both chat surfaces.
 - Deletion: chats/activity/all verified; “all” also removes reminders, consent and
   relay configuration and returns to onboarding.
 - Assistant: commands parse on-device; side-effecting actions require confirmation;

@@ -109,7 +109,7 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = AssistantUiState()
     }
 
-    fun submit(text: String = _state.value.input) {
+    fun submit(text: String = _state.value.input, replacingTurnId: String? = null) {
         val prompt = text.trim()
         if (prompt.isBlank() || _state.value.isWorking) return
         if (_state.value.pendingCloudConsent != null) return
@@ -129,11 +129,22 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         val action = parseAssistantCommand(prompt)
-        val userTurn = AssistantTurn(
-            speaker = AssistantSpeaker.USER,
-            text = prompt
-        )
-        addTurn(userTurn)
+        val existing = replacingTurnId
+            ?.let { id -> _state.value.turns.indexOfFirst { it.id == id } }
+            ?.takeIf { it >= 0 }
+        val userTurn = if (existing != null) {
+            _state.value.turns[existing].copy(text = prompt)
+        } else {
+            AssistantTurn(speaker = AssistantSpeaker.USER, text = prompt)
+        }
+        if (existing != null) {
+            // Drop the edited turn and everything after it, then rerun from here.
+            _state.update {
+                it.copy(turns = it.turns.take(existing) + userTurn)
+            }
+        } else {
+            addTurn(userTurn)
+        }
         _state.update { it.copy(input = "", pendingAction = null, appChoices = emptyList(), notice = null) }
 
         when (action) {
@@ -186,6 +197,22 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
 
             else -> runAction(action)
         }
+    }
+
+    /** Edits a user turn in place and reruns the routing from that point. */
+    fun editAndResend(turnId: String, newText: String) {
+        val turn = _state.value.turns.firstOrNull { it.id == turnId } ?: return
+        if (turn.speaker != AssistantSpeaker.USER) return
+        // Editing abandons any pending clarification, consent or action card.
+        _state.update {
+            it.copy(
+                pendingAction = null,
+                pendingCloudConsent = null,
+                pendingClarification = null,
+                appChoices = emptyList()
+            )
+        }
+        submit(newText, replacingTurnId = turnId)
     }
 
     fun confirmPendingAction() {

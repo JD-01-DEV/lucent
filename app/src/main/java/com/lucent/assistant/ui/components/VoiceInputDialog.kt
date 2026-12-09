@@ -2,7 +2,6 @@ package com.lucent.assistant.ui.components
 
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,9 +39,8 @@ import com.lucent.assistant.ui.theme.LucentViolet
 import java.util.Locale
 
 /**
- * Push-to-talk dialog. Prefers Android's on-device recognizer when the platform
- * provides it; otherwise the system recognizer may be cloud-backed, and the UI
- * says so. Audio is not written to disk by Lucent.
+ * Push-to-talk dialog backed by Android's default SpeechRecognizer. The system
+ * service may use the network; Lucent does not write recordings to disk.
  */
 @Composable
 fun VoiceInputDialog(
@@ -54,16 +51,9 @@ fun VoiceInputDialog(
     var transcript by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var listening by remember { mutableStateOf(true) }
-    var onDevice by remember { mutableStateOf(false) }
 
     val recognizer = remember {
-        val onDeviceRecognizer = if (Build.VERSION.SDK_INT >= 31) {
-            runCatching { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.getOrNull()
-        } else {
-            null
-        }
-        onDevice = onDeviceRecognizer != null
-        onDeviceRecognizer ?: runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
     }
 
     DisposableEffect(recognizer) {
@@ -94,7 +84,7 @@ fun VoiceInputDialog(
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "I didn't hear anything. Try again or type instead."
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is not active."
                     SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "The speech service is unavailable. Typing is more private anyway."
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "The system speech service is unavailable. Typing still works."
                     else -> "Speech recognition stopped. Try again or type instead."
                 }
             }
@@ -124,7 +114,6 @@ fun VoiceInputDialog(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
         }
         runCatching { recognizer.startListening(intent) }.onFailure {
@@ -176,18 +165,14 @@ fun VoiceInputDialog(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        if (onDevice) Icons.Outlined.GraphicEq else Icons.Outlined.Mic,
+                        Icons.Outlined.Mic,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.size(5.dp))
                     Text(
-                        if (onDevice) {
-                            "On-device recognizer requested. Audio is not stored by Lucent."
-                        } else {
-                            "System speech service requested; it may use the cloud. Audio is not stored by Lucent."
-                        },
+                        "Android's default speech service handles audio and may use the network. Lucent does not store recordings.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

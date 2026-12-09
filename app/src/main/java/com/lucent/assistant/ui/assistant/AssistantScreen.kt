@@ -2,6 +2,7 @@ package com.lucent.assistant.ui.assistant
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -84,13 +85,18 @@ import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
+import com.lucent.assistant.ui.components.EditMessageDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
+import com.lucent.assistant.ui.components.MessageActions
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.RouteBadge
 import com.lucent.assistant.ui.components.VoiceInputDialog
+import com.lucent.assistant.ui.components.copyTextToClipboard
+import com.lucent.assistant.ui.components.rememberSpeechPlayback
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -104,6 +110,16 @@ fun AssistantScreen(
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
+    val speech = rememberSpeechPlayback()
+    var copiedTurnId by remember { mutableStateOf<String?>(null) }
+    var editingTurn by remember { mutableStateOf<AssistantTurn?>(null) }
+
+    LaunchedEffect(copiedTurnId) {
+        if (copiedTurnId != null) {
+            delay(1_600)
+            copiedTurnId = null
+        }
+    }
 
     var showVoice by remember { mutableStateOf(false) }
     var showMicConsent by remember { mutableStateOf(false) }
@@ -111,6 +127,17 @@ fun AssistantScreen(
     var inlineNotice by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onClose)
+
+    editingTurn?.let { turn ->
+        EditMessageDialog(
+            initialText = turn.text,
+            onDismiss = { editingTurn = null },
+            onSave = { text ->
+                editingTurn = null
+                viewModel.editAndResend(turn.id, text)
+            }
+        )
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -208,7 +235,25 @@ fun AssistantScreen(
                 items(state.turns, key = { it.id }) { turn ->
                     AssistantTurnCard(
                         turn = turn,
-                        onDeleteReminder = viewModel::deleteReminder
+                        onDeleteReminder = viewModel::deleteReminder,
+                        isSpeaking = speech.speakingId == turn.id,
+                        copied = copiedTurnId == turn.id,
+                        canEdit = !state.isWorking && !turn.streaming &&
+                            turn.speaker == AssistantSpeaker.USER,
+                        onCopy = {
+                            copyTextToClipboard(context, "Lucent message", turn.text)
+                            copiedTurnId = turn.id
+                        },
+                        onEdit = { editingTurn = turn },
+                        onSpeak = {
+                            if (!speech.toggle(turn.text, turn.id)) {
+                                Toast.makeText(
+                                    context,
+                                    speech.error ?: "Speech output is unavailable.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     )
                 }
                 state.pendingAction?.let { action ->
@@ -466,10 +511,19 @@ private fun SuggestionTile(
 @Composable
 private fun AssistantTurnCard(
     turn: AssistantTurn,
-    onDeleteReminder: (String) -> Unit
+    onDeleteReminder: (String) -> Unit,
+    isSpeaking: Boolean,
+    copied: Boolean,
+    canEdit: Boolean,
+    onCopy: () -> Unit,
+    onEdit: () -> Unit,
+    onSpeak: () -> Unit
 ) {
     if (turn.speaker == AssistantSpeaker.USER) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.End
+        ) {
             Column(
                 Modifier
                     .fillMaxWidth(0.86f)
@@ -478,6 +532,16 @@ private fun AssistantTurnCard(
                     .padding(14.dp)
             ) {
                 Text(turn.text, style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            }
+            if (turn.text.isNotBlank() && !turn.streaming) {
+                MessageActions(
+                    copied = copied,
+                    isSpeaking = isSpeaking,
+                    canEdit = canEdit,
+                    onCopy = onCopy,
+                    onEdit = onEdit,
+                    onSpeak = onSpeak
+                )
             }
         }
         return
@@ -533,9 +597,21 @@ private fun AssistantTurnCard(
                     }
                 }
             }
-            turn.route?.let {
-                Spacer(Modifier.height(6.dp))
-                RouteBadge(it)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (turn.text.isNotBlank() && !turn.streaming) {
+                    MessageActions(
+                        copied = copied,
+                        isSpeaking = isSpeaking,
+                        canEdit = false,
+                        onCopy = onCopy,
+                        onEdit = onEdit,
+                        onSpeak = onSpeak
+                    )
+                }
+                turn.route?.let {
+                    Spacer(Modifier.width(6.dp))
+                    RouteBadge(it)
+                }
             }
         }
     }

@@ -24,6 +24,9 @@
   `ui/settings/SettingsScreen.kt`, `service/AssistantTileService.kt`,
   `AndroidManifest.xml`.
 - Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
+- Speech: `ui/components/VoiceInputDialog.kt` (system STT),
+  `SpeechPlayback.kt` (system TTS), `SpeechText.kt` (Markdown flattening and
+  chunking), `MessageActions.kt` (Copy/Edit/Speak).
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
 - Routing: `core/inference/InferenceRouter.kt` (pure, tested).
@@ -42,13 +45,14 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 91 unit
+- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 96 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen
   own-package exclusion, a real direct Gemini request with an encrypted key,
   streaming replies with provider reasoning, Stop mid-stream, the Gemini model
-  dropdown, Markdown-rendered replies, and the Digital Assistant
+  dropdown, Markdown-rendered replies, Android default STT/TTS, per-message
+  Copy/Edit/Speak, and the Digital Assistant
   (role/in-app/notification/tile invocation, streamed assistant turns, app
   ambiguity, reminders, alarm, timer, private notification actions, permission
   denial and a Doze-delayed reminder). Re-run after changes; do not generalize

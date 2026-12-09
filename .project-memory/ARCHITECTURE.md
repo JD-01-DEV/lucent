@@ -180,6 +180,18 @@ from `ReminderWorker`. `MainActivity` handles `ACTION_ASSIST` and
 `ACTION_VOICE_COMMAND`; the assistant role is requested through `RoleManager`,
 never forced. Power-button and corner gestures remain platform/OEM behavior.
 
+## Speech and message actions
+
+`VoiceInputDialog` uses Android's default `SpeechRecognizer`; microphone access
+still flows through the consent ledger and the Android runtime permission.
+`SpeechPlayback` owns one lazy `TextToSpeech` engine per surface, flattens Markdown
+with `speechText`, chunks long replies with `chunkForSpeech`, and only speaks after
+an explicit tap. `MessageActions` is shared by Chat and the Digital Assistant:
+Copy uses the system clipboard, Speak/Stop toggles TTS, and Edit truncates the
+thread at the selected user prompt before resubmitting through the existing
+router/streaming path. No audio, speech or clipboard content is written to app
+storage.
+
 ## Known architectural gap
 
 Screen capture is invoked from the chat, which puts Lucent in the foreground; the

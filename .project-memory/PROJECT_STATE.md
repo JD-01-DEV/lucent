@@ -8,8 +8,9 @@ Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), streaming
 Markdown-rendered replies with provider-supplied reasoning, a curated model
-picker, an on-device Digital Assistant, and a mock Live voice transport. The
-debug app builds, 91 JVM tests pass, lint is clean, and a broad feature pass has
+picker, an on-device Digital Assistant, Android-default voice dictation and
+spoken replies, per-message Copy/Edit/Speak tools, and a mock Live voice
+transport. The debug app builds, 96 JVM tests pass, lint is clean, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
@@ -24,20 +25,21 @@ screen-context trigger are not implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-08 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-09 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 91 tests:
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 96 tests:
   8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
   5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
-  4 Markdown inline, 17 Digital Assistant parser/action, 7 app matcher,
-  4 reminder retention/snooze.
+  4 Markdown inline, 5 speech text/chunking, 17 Digital Assistant parser/action,
+  7 app matcher, 4 reminder retention/snooze.
 - `./gradlew lintDebug` — **passed** on 2026-12-09 with 0 errors and 28 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 on
-  a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding,
+- **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08 and
+  2026-12-09 on a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi.
+  Onboarding,
   local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
   consent, relay validation/clear, direct-provider selection and key entry, real
   Gemini output, the Gemini model dropdown, Markdown-rendered replies, encrypted
@@ -45,8 +47,9 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   deletion, Live start/stop with a microphone foreground notification,
   screen-context own-package exclusion, and the Digital Assistant (invocation,
   app launch and ambiguity chooser, reminders, alarms, timers, assistant role,
-  notification actions, permission denial, Doze delay, Quick Settings tile) were
-  exercised with no crash-buffer entries after the fixes below.
+  notification actions, permission denial, Doze delay, Quick Settings tile,
+  Android default STT/TTS and per-message Copy/Edit/Speak) were exercised with no
+  crash-buffer entries after the fixes below.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -287,6 +290,25 @@ Physical Android 16, same device, final debug build:
   timers, search, navigation, dialer, informational commands, fallback, wake
   prefixes and duration parsing.
 
+## Speech and message tools device test (2026-12-09)
+
+- **Voice input:** the microphone consent dialog offered once/this chat/always;
+  after granting, Android's runtime prompt appeared and the system
+  `SpeechRecognizer` dialog opened. It returned “hello”. The dialog states that
+  the default system service may use the network and that Lucent stores no audio.
+- **Speech output:** **Speak** under a message started the installed default TTS
+  engine (`app.marmalade.tts` according to logcat) and the button became **Stop**;
+  Stop ended playback. A reply that produced only 11 characters finished before
+  the next UI dump, which is expected.
+- **Copy:** tapping Copy then pasting into the composer returned the exact message
+  text, proving the system clipboard path.
+- **Edit:** editing the user prompt “what day is it” to “reply with exactly one
+  word” removed the later reply and its reasoning, then streamed a fresh
+  assistant reply. The action row survived on both Chat and Digital Assistant
+  user and assistant bubbles.
+- **Unit tests:** `SpeechTextTest` covers Markdown flattening, code fences,
+  blank input and long-message chunk boundaries (5 tests; 96 total).
+
 ## Digital Assistant polish device test (2026-12-08)
 
 Physical Android 16, same device, final debug build:
@@ -394,6 +416,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Third-party integrations:** no OAuth. The Digital Assistant executes standard
   Android intents and local reminders, but it cannot read or modify another app's
   content or automate its UI.
+- **Speech limits:** voice input and speech output use whichever recognizer and
+  TTS engine the user has selected in Android Settings. The recognizer may be
+  cloud-backed, and TTS may need a network voice download. Lucent stores no audio
+  or synthesized speech, but it cannot guarantee the system service is offline.
 - **Digital Assistant limits:** deterministic command set only; unknown phrasing
   falls back to the normal assistant. Power-button/corner gestures are OEM/system
   controlled; the Quick Settings tile is the role-independent entry point, but

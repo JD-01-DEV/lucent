@@ -16,6 +16,11 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Make screen context invocation usable while a third-party app is foreground
       (accessibility shortcut, notification action, or reviewed overlay) without
       background capture.
+- [x] (2026-12-09) Add Android-default STT/TTS and per-message Copy/Edit/Speak
+      tools to Chat and the Digital Assistant. Voice uses the system
+      `SpeechRecognizer`; speech uses the system `TextToSpeech` engine and stores
+      nothing. Editing truncates later turns and resubmits. Verified on the
+      physical device; 5 new speech tests (96 total).
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
       prompts use cloud under the one-time disclosure (per-request consent is for
       sensitive categories), and the likely phrasing was a reminder synonym the

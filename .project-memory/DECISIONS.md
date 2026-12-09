@@ -411,3 +411,25 @@ date, status, context, decision and consequences.
   plants” asks for a time locally and never reaches a model. General non-sensitive
   prompts still use cloud without a fresh dialog after the global disclosure; that
   distinction remains documented and is queued for an explicit policy decision.
+
+
+## D-029 — Use Android-default speech services and non-destructive message tools
+
+- Date: 2026-12-09
+- Status: accepted
+- Context: Lucent already had a consented `SpeechRecognizer` dialog and a mock
+  Live transport, but no spoken replies or per-message utilities. The user asked
+  for Android's default STT/TTS and Copy/Edit/Speak under chat bubbles.
+- Decision: use the system default `SpeechRecognizer` and `TextToSpeech` engine
+  rather than bundling a model or forcing offline recognition. Speak starts only
+  on an explicit tap and toggles to Stop. Copy writes to the system clipboard.
+  Edit is limited to user prompts and replaces that turn plus all later turns
+  before resubmitting through the normal privacy router and streaming path.
+- Why: Android defaults respect the user's chosen engine, language and voice,
+  avoid a large model download, and keep the implementation auditable. The
+  conversation remains the source of truth; editing is explicit rather than
+  silently mutating hidden history.
+- Consequence: the system recognizer and TTS engine may be cloud-backed or need a
+  downloaded voice; Lucent says so and stores no audio or synthesized speech.
+  Copy leaves the app's control once the clipboard is written. The speech path has
+  no app-level network guarantee beyond Android's service choice.

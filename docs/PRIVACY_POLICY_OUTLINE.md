@@ -33,6 +33,9 @@
 - Screen snapshots, held in memory only and discarded after the reply.
 - Microphone audio for dictation, handled by the Android speech service; Lucent
   does not record or store it.
+- Spoken replies, synthesized by Android's default TTS engine on explicit request;
+  Lucent does not store audio or synthesized speech.
+- Clipboard copies, written only when you tap Copy; Lucent does not retain them.
 - Live audio, streamed only during a session and not saved by Lucent.
 - Activity metadata (event type, route, coarse category, time), if history is on.
 - App settings, consent scopes, relay URL and, if you opt in, an encrypted
@@ -61,6 +64,8 @@
 |---|---|---|
 | Provide chat and local features | Prompts, replies, attachments | Performance of the service / consent |
 | Optional cloud answers | Prompt, cloud-safe history | Explicit consent |
+| Voice dictation | Microphone audio | Explicit consent |
+| Speech output | Selected message text | User action |
 | Live voice session | Audio stream | Explicit consent |
 | Safety and abuse prevention | Coarse categories, relay metadata | Legitimate interests / legal obligation |
 | User controls and deletion | Settings, activity metadata | Consent / legal obligation |
@@ -87,6 +92,10 @@ local requirements.]`
 - Activity metadata: same retention setting; capped on-device.
 - Screen snapshots: memory only, discarded after the local reply.
 - Live audio/captions: memory only, discarded when the session/process ends.
+- Spoken replies: not stored by Lucent; the system TTS engine governs any
+  downloaded voice or network use.
+- Clipboard copies: not retained by Lucent; Android and the receiving app control
+  the clipboard.
 - Relay logs: `[state actual retention]`; the reference relay is designed for zero
   prompt logging and short-lived operational metadata. `[Confirm with operator.]`
 
