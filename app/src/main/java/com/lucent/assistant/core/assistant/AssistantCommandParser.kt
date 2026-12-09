@@ -95,7 +95,7 @@ private val DURATION_WORD = Regex(
 )
 
 private val REMINDER = Regex(
-    """^(?:please\s+)?(?:remind\s+me(?:\s+to)?|set\s+(?:a\s+)?reminder(?:\s+(?:to|for))?)\s*(.*)$""",
+    """^(?:please\s+)?(?:remind\s+me(?:\s+(?:to|about))?|set\s+(?:a\s+)?reminder(?:\s+(?:to|for|about))?|remember\s+to|don'?t\s+forget\s+to)\s*(.*)$""",
     RegexOption.IGNORE_CASE
 )
 private val ALARM = Regex(

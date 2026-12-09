@@ -16,9 +16,13 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Make screen context invocation usable while a third-party app is foreground
       (accessibility shortcut, notification action, or reviewed overlay) without
       background capture.
-- [ ] Reproduce and audit an observed malformed assistant fallback that reached
-      cloud without a visible per-request consent dialog; do not treat assistant
-      fallthrough as consent-safe until resolved.
+- [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
+      prompts use cloud under the one-time disclosure (per-request consent is for
+      sensitive categories), and the likely phrasing was a reminder synonym the
+      parser missed. Added “remember to …” and “don’t forget to …” reminder
+      parsing with a missing-time clarification; device-verified that “remember to
+      water the plants” stays local and asks for a time. 17 parser tests. The open
+      product question is whether every general cloud turn should ask again.
 - [x] (2026-12-05) Verify consent once/session/always scopes on the physical
       device: once was consumed, session ended on a new chat, always persisted
       across restarts. Revoke-in-Android-Settings fail-closed still needs a test.

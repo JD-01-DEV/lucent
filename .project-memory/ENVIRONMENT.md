@@ -155,12 +155,12 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-08 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 81 tests: 8 router, 19 cloud-provider,
-  6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
-  2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 16 Digital
+- `assembleDebug`: **passed** on 2026-12-09 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 91 tests: 8 router, 19 cloud-provider,
+  9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
+  2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 17 Digital
   Assistant parser/action, 7 app matcher, 4 reminder retention/snooze.
-- `lintDebug`: **passed** on 2026-12-08 with 0 errors and 28 warnings (dependency
+- `lintDebug`: **passed** on 2026-12-09 with 0 errors and 28 warnings (dependency
   updates, Compose style, and a frequently-changing-state performance warning).
   Re-run after UI changes.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —

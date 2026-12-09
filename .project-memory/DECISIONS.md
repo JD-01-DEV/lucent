@@ -388,3 +388,26 @@ date, status, context, decision and consequences.
   overall call timeout (the 120 s read timeout and cancellation still bound it);
   long replies continue to render after the user leaves the screen because the
   ViewModel owns the flow, while the archive only receives the finalized message.
+
+## D-028 — Reminder synonyms stay on-device; general cloud consent stays global
+
+- Date: 2026-12-09
+- Status: accepted
+- Context: a malformed reminder-like assistant command was once observed reaching
+  cloud without a per-request dialog. The audit showed this was not a bypass:
+  non-sensitive prompts use cloud under the one-time cloud disclosure, while
+  per-request consent applies to sensitive categories. The likely trigger was a
+  reminder phrasing (“remember to …”) that the deterministic parser did not
+  recognize, so it fell through as a general prompt.
+- Decision: extend the local reminder grammar to “remember to …” and “don’t forget
+  to …”, including the existing missing-time clarification, so common device-like
+  phrasings cannot enter the cloud path. Do not silently broaden per-request
+  consent to every general cloud turn in this change.
+- Why: device-command text should stay local whenever Lucent can recognize the
+  intent, and the parser is the right place to widen that recognition. Changing
+  the consent model is a visible product-policy decision, not an implementation
+  detail.
+- Consequence: the tested parser now covers 17 cases; “remember to water the
+  plants” asks for a time locally and never reaches a model. General non-sensitive
+  prompts still use cloud without a fresh dialog after the global disclosure; that
+  distinction remains documented and is queued for an explicit policy decision.

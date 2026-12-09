@@ -264,6 +264,9 @@ call.
 - **Confirmed actions:** reminders, alarms, timers, navigation and the dialer show
   a confirmation card first. The dialer is prefilled but no call is placed; maps
   opens with the destination but Lucent does not request location permission.
+  Reminder forms include “remind me to …”, “set a reminder …”, “remember to …” and
+  “don’t forget to …”; a recognized reminder with no time asks for one locally
+  rather than falling through to cloud.
 - **Alarms and timers** use `AlarmClock.ACTION_SET_ALARM` /
   `ACTION_SET_TIMER` with `EXTRA_SKIP_UI=true` because Lucent has already
   confirmed the action. The clock app owns the alarm/timer; Lucent runs no

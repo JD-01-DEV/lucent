@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Streaming replies and provider reasoning are device-verified on a real Gemini direct key: incremental chat and assistant text, a collapsible Reasoning section, Stop mid-stream keeping the partial reply, and persistence of the finalized/stopped reply exactly once. Next: trust/coverage sprint \u2014 real-key tests for OpenRouter/OpenAI/Anthropic (including GPT reasoning payloads and Claude thinking/sampling compatibility), saved-key clearing on provider switch, instrumented consent/retention/deletion tests, relay streaming/error checks on device, and an audit of a malformed assistant fallback that was once seen reaching cloud without an observed consent dialog.",
+  "currentFocus": "Streaming replies and provider reasoning are device-verified. The reminder-like cloud fallback was audited: general prompts use the one-time cloud disclosure, and \u201cremember to \u2026\u201d/\u201cdon\u2019t forget to \u2026\u201d now stay local. Next: trust/coverage sprint \u2014 real-key OpenRouter/OpenAI/Anthropic tests (including reasoning payloads), saved-key clearing on provider switch, instrumented consent/retention/deletion tests, and a policy decision on whether every general cloud turn needs per-request consent.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
     "verifiedAt": "2026-12-09",
-    "unitTestCount": 90,
+    "unitTestCount": 91,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (90 tests) and lintDebug (0 errors, 28 warnings) passed on 2026-12-09 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, streaming replies, provider reasoning display, Stop mid-stream, the Gemini model dropdown, Markdown rendering, and the Digital Assistant (role/in-app/notification/tile invocation, app ambiguity chooser, streamed assistant turns, encrypted reminder create/list/delete/delivery, private Done/Snooze actions, notification denial, Doze-delayed delivery, alarm and timer handoff, past-time refusal). Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. Power-button hold is OEM-reserved; secure-keyguard tile behavior is unverified. OpenAI/Anthropic/OpenRouter real keys and their reasoning on device, saved-key clearing on provider switch, relay streaming/upstream, mid-stream error rendering, Live upstream, third-party screen capture and camera capture/return remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (91 tests) and lintDebug (0 errors, 28 warnings) passed on 2026-12-09 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, streaming replies, provider reasoning display, Stop mid-stream, the Gemini model dropdown, Markdown rendering, and the Digital Assistant (role/in-app/notification/tile invocation, app ambiguity chooser, streamed assistant turns, encrypted reminder create/list/delete/delivery, private Done/Snooze actions, notification denial, Doze-delayed delivery, alarm and timer handoff, past-time refusal, and a locally clarified \u201cremember to \u2026\u201d reminder. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. Power-button hold is OEM-reserved; secure-keyguard tile behavior is unverified. OpenAI/Anthropic/OpenRouter real keys and their reasoning on device, saved-key clearing on provider switch, relay streaming/upstream, mid-stream error rendering, Live upstream, third-party screen capture and camera capture/return remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -49,7 +49,7 @@
     "encrypted reminders with WorkManager scheduling, notification channel, list/delete and all-data wipe",
     "private reminder notifications with Done and Snooze 10 min, 24-hour fired retention and cold-start receiver hydration",
     "notification-denial saved-reminder warning and Doze-delayed delivery verified on device",
-    "Digital Assistant parser/action tests (16), app matcher tests (7) and reminder retention/snooze tests (4)",
+    "Digital Assistant parser/action tests (17), app matcher tests (7) and reminder retention/snooze tests (4)",
     "provider-native SSE streaming for OpenAI-compatible, Anthropic, Gemini and the relay, with incremental chat/assistant rendering",
     "collapsible provider-supplied reasoning (OpenAI reasoning fields, Claude thinking deltas, Gemini thought parts), never synthesized or sent back as cloud context",
     "Stop mid-stream keeping partial text with a \u201cStopped by you\u201d route; streamed placeholders excluded from the encrypted archive",
@@ -60,7 +60,7 @@
     "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
-    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (90 passing)",
+    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (91 passing)",
     "sensitivity classifier hardening for medication names and health terms",
     "Gradle 8.10.2 wrapper",
     "git repository and commits, public origin on GitHub",
@@ -78,7 +78,6 @@
     "OAuth app integrations",
     "screen actions/automation (the assistant only launches standard intents)",
     "usable screen-context trigger from another app",
-    "assistant fallback-consent audit (a malformed reminder-like command was once seen reaching cloud without an observed dialog)",
     "OEM power-button assistant invocation (corner swipe works with the role; Quick Settings tile is role-independent)",
     "Quick Settings tile behavior above a secure keyguard (test device has no secure lock credential)",
     "relay authentication, rate limiting and TLS termination",
@@ -144,7 +143,7 @@
     ".project-memory/README.md"
   ],
   "nextTasks": [
-    "audit the assistant fallback-consent path after a malformed reminder-like command was seen reaching cloud without an observed dialog",
+    "decide whether every general (non-sensitive) cloud turn should require per-request consent",
     "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including model dropdowns, streaming and reasoning payloads",
     "test clearing a saved key by switching providers and key rotation",
     "re-check relay streaming on device after a provider switch and verify a mid-stream HTTP error",

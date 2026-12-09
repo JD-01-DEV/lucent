@@ -297,3 +297,20 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Not verified: OpenAI/Anthropic reasoning on device, real relay upstream,
   mid-stream HTTP error rendering on device, relay streaming on device after the
   provider switch, and secure-keyguard tile behavior.
+
+## 2026-12-09 — Trust audit of the reminder-like cloud fallback
+
+- Audited the previously observed fallback. Result: no consent bypass — general
+  non-sensitive prompts use cloud under the one-time cloud disclosure, while
+  per-request consent is reserved for sensitive categories. The likely trigger was
+  a reminder synonym the parser did not recognize.
+- Extended `AssistantCommandParser` so “remember to …” and “don’t forget to …” are
+  reminder intents, with the existing local missing-time clarification. Added a
+  parser test; 17 parser/action tests now pass (91 total).
+- Device-verified: “remember to water the plants” replied “When should I remind
+  you?” with no cloud call; supplying “in 1 minute” produced the reminder
+  confirmation for “water the plants” at the stated time, and Cancel left no
+  scheduled job.
+- Documented the residual product question: whether every general cloud turn
+  should require a fresh per-request consent dialog. The current sensitive-only
+  model is unchanged.

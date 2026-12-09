@@ -42,7 +42,7 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 90 unit
+- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 91 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen

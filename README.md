@@ -8,7 +8,7 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 90 JVM tests pass, and a broad feature
+> **Alpha status:** the debug APK builds, 91 JVM tests pass, and a broad feature
 > pass has run on a physical Android 16 device as of 2026-12-09, including real
 > Gemini output through an optional direct API key, streaming replies,
 > Markdown-rendered replies, the curated model picker, and the on-device Digital

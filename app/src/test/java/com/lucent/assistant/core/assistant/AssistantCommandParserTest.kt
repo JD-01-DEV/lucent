@@ -89,6 +89,24 @@ class AssistantCommandParserTest {
     }
 
     @Test
+    fun treatsRememberPhrasingsAsLocalReminders() {
+        val remember = parse("remember to call mom tomorrow at 9") as AssistantAction.SetReminder
+        assertEquals("call mom", remember.text)
+
+        val forget = parse("don't forget to take out the bins in 30 minutes") as AssistantAction.SetReminder
+        assertEquals("take out the bins", forget.text)
+        assertEquals(now.plusMinutes(30).toInstant().toEpochMilli(), forget.triggerAt)
+
+        assertEquals(
+            AssistantAction.ReminderNeedsTime("water the plants"),
+            parse("remember to water the plants")
+        )
+        // These must never become a cloud prompt just because they did not parse
+        // into a time.
+        assertTrue(parse("don't forget to renew the passport") is AssistantAction.ReminderNeedsTime)
+    }
+
+    @Test
     fun setsAlarm() {
         assertEquals(AssistantAction.SetAlarm(7, 30, null), parse("set an alarm for 7:30 am"))
         assertEquals(AssistantAction.AlarmNeedsTime, parse("set an alarm"))

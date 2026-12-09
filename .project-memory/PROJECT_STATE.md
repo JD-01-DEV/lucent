@@ -9,7 +9,7 @@ local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), streaming
 Markdown-rendered replies with provider-supplied reasoning, a curated model
 picker, an on-device Digital Assistant, and a mock Live voice transport. The
-debug app builds, 90 JVM tests pass, lint is clean, and a broad feature pass has
+debug app builds, 91 JVM tests pass, lint is clean, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
@@ -29,10 +29,10 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 90 tests:
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 91 tests:
   8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
   5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
-  4 Markdown inline, 16 Digital Assistant parser/action, 7 app matcher,
+  4 Markdown inline, 17 Digital Assistant parser/action, 7 app matcher,
   4 reminder retention/snooze.
 - `./gradlew lintDebug` — **passed** on 2026-12-09 with 0 errors and 28 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
@@ -282,9 +282,10 @@ Physical Android 16, same device, final debug build:
   `EXTRA_SKIP_UI=true` after Lucent's own confirmation.
 - The device's power-button long-press did **not** open Lucent; it is reserved by
   the OEM. Corner swipe works only while Lucent holds the assistant role.
-- The 16 parser tests cover apps, Settings, camera, relative/compound/tomorrow/
-  noon/tonight reminders, alarms, timers, search, navigation, dialer,
-  informational commands, fallback, wake prefixes and duration parsing.
+- The 17 parser tests cover apps, Settings, camera, relative/compound/tomorrow/
+  noon/tonight reminders, “remember to”/“don’t forget to” reminders, alarms,
+  timers, search, navigation, dialer, informational commands, fallback, wake
+  prefixes and duration parsing.
 
 ## Digital Assistant polish device test (2026-12-08)
 
@@ -353,6 +354,26 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   upstream, mid-stream HTTP error rendering on device, and streamed replies across
   a process death while the placeholder is still in flight.
 
+## Trust audit — command-like fallback (2026-12-09)
+
+- **Finding:** general, non-sensitive prompts intentionally use cloud without a
+  per-request dialog once cloud assistance is globally enabled; per-request consent
+  is reserved for sensitive categories. A reminder-like phrase that the
+  deterministic parser did not recognize therefore fell through as a general
+  prompt and was eligible for cloud. That matches the documented model, but it is
+  not obvious to a user who typed something that looked like a device command.
+- **Hardening:** the parser now treats “remember to …” and “don’t forget to …” as
+  reminder intents, including the missing-time clarification, so these common
+  phrasings never enter the cloud path.
+- **Device verification:** “remember to water the plants” replied “When should I
+  remind you?” with no cloud badge. Supplying “in 1 minute” confirmed the pending
+  reminder for “water the plants” at the stated time without a model call;
+  **Cancel** left no scheduled job.
+- **Residual:** a general non-sensitive question still goes to cloud without a
+  per-request dialog after the one-time disclosure. Requiring consent for every
+  cloud turn would be a product-policy change, not a bug fix; keep the current
+  sensitive-only model unless the policy is revisited.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -402,9 +423,11 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
    payloads and Claude sampling/thinking compatibility; then test clearing a saved
    key by switching providers and by rotating the key. Re-check relay streaming on
    device after a provider switch, and verify a mid-stream HTTP error.
-3. Reproduce an observed assistant fallback where a malformed reminder-like
-   command reached cloud without a visible per-request consent dialog. Audit the
-   fallback/consent path before treating assistant fallthrough as consent-safe.
+3. Decide whether general (non-sensitive) cloud turns should also require
+   per-request consent. The 2026-12-09 audit found no bypass: general prompts use
+   the one-time cloud disclosure, and “remember to …”/“don’t forget to …” now stay
+   local, but the user-facing distinction is subtle. Keep the sensitive-only model
+   unless this policy is deliberately changed.
 4. Complete camera capture/return and Live audio-framing tests; verify Live on
    Android 13+/16 with notification permission denied.
 5. Exercise a real relay upstream only after the missing server key and privacy
