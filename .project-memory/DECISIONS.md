@@ -356,3 +356,35 @@ date, status, context, decision and consequences.
 - Consequence: the user must add the tile once; locked behavior depends on the
   device keyguard and was only partially verified on a device without a secure
   lock credential; the tile does not replace the role or system gestures.
+
+## D-027 — Stream cloud replies and show only provider-supplied reasoning
+
+- Date: 2026-12-09
+- Status: accepted
+- Context: cloud replies previously appeared only after the entire HTTP body was
+  read, which feels unresponsive and gives no signal that generation is still in
+  progress. Some providers expose reasoning/thinking text, but many do not, and a
+  reasoning trace can itself contain sensitive content.
+- Decision: add `CloudGateway.stream()` using provider-native SSE while keeping the
+  same target resolution, cloud switch and consent gates. Parse OpenAI-compatible
+  `delta.content` plus reasoning fields, Anthropic `text_delta`/`thinking_delta`,
+  Gemini thought parts (`thought: true`), and the relay's JSON SSE frames.
+  Accumulate text and reasoning with a 512,000-character cap; expose deltas through
+  a suspend callback to the chat and assistant ViewModels; render an in-flight
+  placeholder and replace it with the final reply. Show a collapsible “Reasoning”
+  section only when the provider actually sent reasoning, and never synthesize a
+  trace. Request Gemini thoughts only for Gemini 3/4 (`includeThoughts`), which is
+  the only place Lucent asks for them. Treat `reasoning` as display/encrypted
+  history only: it is never added to future cloud context. Exclude streaming
+  placeholders from the encrypted archive until the final message replaces them.
+  Stop cancels the OkHttp call and keeps the partial text with a “Stopped by you”
+  route.
+- Why: incremental output makes latency visible without weakening consent, and a
+  strict “provider-or-nothing” rule avoids pretending the app can see a model's
+  hidden chain of thought. Keeping reasoning out of cloud history prevents a
+  second, unintended disclosure of derived sensitive content.
+- Consequence: provider-specific stream parsers must be maintained and tested;
+  reasoning appears only for providers/models that expose it; a stream has no
+  overall call timeout (the 120 s read timeout and cancellation still bound it);
+  long replies continue to render after the user leaves the screen because the
+  ViewModel owns the flow, while the archive only receives the finalized message.

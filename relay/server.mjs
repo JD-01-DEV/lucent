@@ -1,4 +1,5 @@
 import http from "node:http";
+import { Readable } from "node:stream";
 import { WebSocketServer } from "ws";
 
 /**
@@ -20,6 +21,9 @@ const API_KEY = (process.env.GEMINI_API_KEY || "").trim();
 const MODEL = (process.env.GEMINI_MODEL || "gemini-3.5-flash-lite").trim();
 const MAX_BODY_BYTES = 512 * 1024;
 const UPSTREAM_TIMEOUT_MS = 75_000;
+// A stream is bounded by total wall time rather than one response deadline, so it
+// needs a larger cap than a single generateContent call.
+const STREAM_TIMEOUT_MS = 180_000;
 
 const SYSTEM_PROMPT = [
   "You are Lucent, a privacy-first assistant.",
@@ -90,6 +94,11 @@ async function handleChat(req, res) {
     return;
   }
 
+  if (body.stream === true) {
+    await handleChatStream(req, res, messages);
+    return;
+  }
+
   if (!API_KEY) {
     sendJson(res, 200, {
       text:
@@ -105,6 +114,10 @@ async function handleChat(req, res) {
     role: message.role,
     parts: [{ text: message.text }]
   }));
+  const generationConfig = { temperature: 0.6, maxOutputTokens: 1400 };
+  if (MODEL.startsWith("gemini-3") || MODEL.startsWith("gemini-4")) {
+    generationConfig.thinkingConfig = { thinkingLevel: "low", includeThoughts: true };
+  }
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:generateContent`;
@@ -117,10 +130,7 @@ async function handleChat(req, res) {
       body: JSON.stringify({
         contents,
         systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        generationConfig: {
-          temperature: 0.6,
-          maxOutputTokens: 1400
-        }
+        generationConfig
       }),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
     });
@@ -133,7 +143,14 @@ async function handleChat(req, res) {
     }
 
     const data = await upstream.json();
-    const text = (data?.candidates?.[0]?.content?.parts || [])
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const text = parts
+      .filter((part) => part?.thought !== true)
+      .map((part) => (typeof part?.text === "string" ? part.text : ""))
+      .join("")
+      .trim();
+    const reasoning = parts
+      .filter((part) => part?.thought === true)
       .map((part) => (typeof part?.text === "string" ? part.text : ""))
       .join("")
       .trim();
@@ -143,11 +160,146 @@ async function handleChat(req, res) {
       return;
     }
 
-    sendJson(res, 200, { text, model: MODEL, mock: false });
+    sendJson(res, 200, {
+      text,
+      reasoning: reasoning || undefined,
+      model: MODEL,
+      mock: false
+    });
   } catch (err) {
     console.error(`[relay] upstream failure: ${err?.name || "Error"}`);
     sendJson(res, 504, { error: "The upstream model timed out or was unreachable. Nothing was retried." });
   }
+}
+
+async function handleChatStream(req, res, messages) {
+  if (!API_KEY) {
+    await streamMockReply(res);
+    return;
+  }
+
+  const contents = messages.map((message) => ({
+    role: message.role,
+    parts: [{ text: message.text }]
+  }));
+  const generationConfig = { temperature: 0.6, maxOutputTokens: 1400 };
+  if (MODEL.startsWith("gemini-3") || MODEL.startsWith("gemini-4")) {
+    generationConfig.thinkingConfig = { thinkingLevel: "low", includeThoughts: true };
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS);
+  res.on("close", () => controller.abort());
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(MODEL)}:streamGenerateContent?alt=sse`;
+    const upstream = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": API_KEY
+      },
+      body: JSON.stringify({
+        contents,
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        generationConfig
+      }),
+      signal: controller.signal
+    });
+
+    if (!upstream.ok) {
+      // Never log the request body or the upstream error body, which can echo prompts.
+      console.error(`[relay] upstream stream returned HTTP ${upstream.status}`);
+      sendJson(res, 502, { error: `Upstream model error (HTTP ${upstream.status}). Nothing was retried.` });
+      return;
+    }
+
+    startSse(res);
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let sawText = false;
+    for await (const chunk of Readable.fromWeb(upstream.body)) {
+      buffer += decoder.decode(chunk, { stream: true });
+      let newline;
+      while ((newline = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newline).replace(/\r$/, "");
+        buffer = buffer.slice(newline + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") continue;
+        let parsed;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          continue;
+        }
+        if (parsed?.error) {
+          sendSse(res, { error: "The upstream model reported an error. Nothing was retried." });
+          res.end();
+          return;
+        }
+        let text = "";
+        let reasoning = "";
+        for (const part of parsed?.candidates?.[0]?.content?.parts || []) {
+          if (typeof part?.text !== "string") continue;
+          if (part.thought === true) {
+            reasoning += part.text;
+          } else {
+            text += part.text;
+          }
+        }
+        if (text || reasoning) {
+          if (text) sawText = true;
+          sendSse(res, { text, reasoning });
+        }
+      }
+    }
+
+    if (!sawText) {
+      sendSse(res, { error: "The upstream model returned no text (possibly blocked by a safety filter)." });
+    } else {
+      sendSse(res, { done: true, model: MODEL, mock: false });
+    }
+    res.end();
+  } catch (err) {
+    console.error(`[relay] upstream stream failure: ${err?.name || "Error"}`);
+    if (!res.headersSent) {
+      sendJson(res, 504, { error: "The upstream model timed out or was unreachable. Nothing was retried." });
+    } else if (!res.writableEnded) {
+      sendSse(res, { error: "The upstream stream stopped unexpectedly. Nothing was retried." });
+      res.end();
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function streamMockReply(res) {
+  startSse(res);
+  const text =
+    "This is the Lucent relay mock stream. No GEMINI_API_KEY is configured on the server, so no model was called " +
+    "and nothing left your relay. Set the key server-side to enable real streamed answers.";
+  const chunks = text.match(/.{1,34}(\s|$)/g) || [text];
+  for (const chunk of chunks) {
+    if (res.writableEnded) return;
+    sendSse(res, { text: chunk });
+    await new Promise((resolve) => setTimeout(resolve, 18));
+  }
+  sendSse(res, { done: true, model: "relay-mock", mock: true });
+  res.end();
+}
+
+function startSse(res) {
+  setCommonHeaders(res);
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no"
+  });
+}
+
+function sendSse(res, payload) {
+  if (res.writableEnded) return;
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
 function readJsonBody(req) {

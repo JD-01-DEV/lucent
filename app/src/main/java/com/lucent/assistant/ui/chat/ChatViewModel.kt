@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.inference.AssistantReply
 import com.lucent.assistant.core.inference.AssistantRequest
+import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
 import com.lucent.assistant.core.inference.SensitivityClassifier
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 data class ChatUiState(
     val loaded: Boolean = false,
@@ -49,6 +51,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
     private var generationJob: Job? = null
+    private var streamingMessageId: String? = null
     private var initialized = false
 
     init {
@@ -96,6 +99,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun startNewChat() {
         generationJob?.cancel()
+        stopStreamingPlaceholder()
         viewModelScope.launch { container.consentManager.endSession() }
         _state.update {
             it.copy(
@@ -112,6 +116,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun selectThread(threadId: String) {
         val thread = _state.value.threads.firstOrNull { it.id == threadId } ?: return
         generationJob?.cancel()
+        stopStreamingPlaceholder()
         _state.update {
             it.copy(
                 activeThread = thread,
@@ -222,6 +227,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             disclosure = null
         )
 
+        streamingMessageId = null
         generationJob = viewModelScope.launch {
             try {
                 val result = container.orchestrator.begin(
@@ -230,11 +236,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         history = thread.messages,
                         includeScreen = false,
                         attachment = attachment
-                    )
+                    ),
+                    onDelta = { delta -> onStreamDelta(thread.id, delta) }
                 )
                 when (result) {
-                    is OrchestrationResult.Complete -> applyReply(thread.id, result.reply)
+                    is OrchestrationResult.Complete ->
+                        applyReply(thread.id, result.reply, streamingMessageId)
+
                     is OrchestrationResult.NeedsCloudConsent -> {
+                        streamingMessageId = null
                         _state.update {
                             it.copy(
                                 isGenerating = false,
@@ -253,7 +263,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         route = RouteInfo(ProcessingKind.BLOCKED, "Local failure"),
                         isError = true,
                         cloudSafe = false
-                    )
+                    ),
+                    streamingMessageId
                 )
             } finally {
                 _state.update { it.copy(isGenerating = false) }
@@ -302,6 +313,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
         persistThread(thread)
 
+        streamingMessageId = null
         generationJob = viewModelScope.launch {
             try {
                 val result = container.orchestrator.begin(
@@ -342,11 +354,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun approveCloudConsent() {
         val pending = _state.value.pendingCloudConsent ?: return
+        val threadId = _state.value.activeThread?.id
+        streamingMessageId = null
         _state.update { it.copy(pendingCloudConsent = null, isGenerating = true) }
         generationJob = viewModelScope.launch {
             try {
-                val reply = container.orchestrator.approveCloud(pending)
-                applyReply(_state.value.activeThread?.id, reply)
+                val reply = container.orchestrator.approveCloud(
+                    pending,
+                    onDelta = { delta ->
+                        if (threadId != null) onStreamDelta(threadId, delta)
+                    }
+                )
+                applyReply(threadId, reply, streamingMessageId)
                 recordActivity(
                     type = ActivityEventType.CHAT,
                     label = "Cloud request (explicit consent)",
@@ -367,6 +386,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun declineCloudConsent() {
         val pending = _state.value.pendingCloudConsent ?: return
+        streamingMessageId = null
         _state.update { it.copy(pendingCloudConsent = null, isGenerating = false) }
         val reply = AssistantReply(
             text = "Cloud sharing was declined. Nothing was sent. The request stays on this device.",
@@ -404,6 +424,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         generationJob?.cancel()
         generationJob = null
         _state.update { it.copy(isGenerating = false, pendingCloudConsent = null) }
+        stopStreamingPlaceholder()
         val stopped = ChatMessage(
             role = MessageRole.ASSISTANT,
             text = "Stopped. No further processing will continue for this turn.",
@@ -413,7 +434,95 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         appendMessageToActive(stopped)
     }
 
-    private fun applyReply(threadId: String?, reply: AssistantReply) {
+    private suspend fun onStreamDelta(threadId: String, delta: CloudStreamDelta) {
+        if (delta.text.isEmpty() && delta.reasoning.isEmpty()) return
+        val id = streamingMessageId ?: UUID.randomUUID().toString().also { streamingMessageId = it }
+        val current = _state.value
+        val thread = current.threads.firstOrNull { it.id == threadId }
+            ?: current.activeThread?.takeIf { it.id == threadId }
+            ?: return
+        val existing = thread.messages.firstOrNull { it.id == id }
+        val updatedMessage = if (existing == null) {
+            ChatMessage(
+                id = id,
+                role = MessageRole.ASSISTANT,
+                text = delta.text,
+                reasoning = delta.reasoning.takeIf { it.isNotBlank() },
+                streaming = true,
+                route = RouteInfo(ProcessingKind.CLOUD, "Cloud • receiving"),
+                cloudSafe = false
+            )
+        } else {
+            existing.copy(
+                text = existing.text + delta.text,
+                reasoning = ((existing.reasoning ?: "") + delta.reasoning)
+                    .takeIf { it.isNotBlank() },
+                streaming = true
+            )
+        }
+        val messages = if (existing == null) {
+            (thread.messages + updatedMessage).takeLast(MAX_MESSAGES)
+        } else {
+            thread.messages.map { if (it.id == id) updatedMessage else it }
+        }
+        val updatedThread = thread.copy(
+            messages = messages,
+            updatedAt = System.currentTimeMillis()
+        )
+        _state.update { state ->
+            state.copy(
+                activeThread = if (state.activeThread?.id == threadId) {
+                    updatedThread
+                } else {
+                    state.activeThread
+                },
+                threads = state.threads.map {
+                    if (it.id == threadId) updatedThread else it
+                }
+            )
+        }
+    }
+
+    private fun stopStreamingPlaceholder() {
+        val id = streamingMessageId ?: return
+        markStreamingStopped(id)
+        streamingMessageId = null
+    }
+
+    private fun markStreamingStopped(id: String) {
+        _state.update { current ->
+            val containing = current.threads.firstOrNull { thread ->
+                thread.messages.any { it.id == id }
+            } ?: current.activeThread?.takeIf { thread -> thread.messages.any { it.id == id } }
+                ?: return@update current
+            val updated = containing.copy(
+                messages = containing.messages.map {
+                    if (it.id == id) {
+                        it.copy(
+                            streaming = false,
+                            route = RouteInfo(ProcessingKind.LOCAL_ONLY, "Stopped by you")
+                        )
+                    } else {
+                        it
+                    }
+                }
+            )
+            current.copy(
+                activeThread = if (current.activeThread?.id == updated.id) {
+                    updated
+                } else {
+                    current.activeThread
+                },
+                threads = current.threads.map { if (it.id == updated.id) updated else it }
+            )
+        }
+    }
+
+    private fun applyReply(
+        threadId: String?,
+        reply: AssistantReply,
+        streamingId: String? = null
+    ) {
         val assistant = ChatMessage(
             role = MessageRole.ASSISTANT,
             text = reply.text,
@@ -422,15 +531,26 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             sources = reply.sources,
             proposal = reply.proposal,
             isError = reply.isError,
+            reasoning = reply.reasoning,
             cloudSafe = reply.cloudSafe && reply.route.kind == ProcessingKind.CLOUD && !reply.isError,
             dataCategories = reply.categories.toList()
         )
+        if (streamingId != null) streamingMessageId = null
         val targetId = threadId ?: _state.value.activeThread?.id ?: return
         val current = _state.value
         val thread = current.threads.firstOrNull { it.id == targetId } ?: current.activeThread
             ?: return
+        val existingStreaming = streamingId != null &&
+            thread.messages.any { it.id == streamingId }
+        val messages = if (existingStreaming) {
+            thread.messages.map {
+                if (it.id == streamingId) assistant.copy(id = streamingId ?: assistant.id) else it
+            }
+        } else {
+            (thread.messages + assistant).takeLast(MAX_MESSAGES)
+        }
         val updated = thread.copy(
-            messages = (thread.messages + assistant).takeLast(MAX_MESSAGES),
+            messages = messages,
             updatedAt = System.currentTimeMillis()
         )
         val threads = (current.threads.filterNot { it.id == updated.id } + updated)
@@ -466,7 +586,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             container.chatRepository.mutate {
                 ChatArchive(
                     activeThreadId = _state.value.activeThread?.id ?: thread.id,
-                    threads = current.take(MAX_THREADS)
+                    // In-flight placeholders are display state only; the final
+                    // message replaces them before anything is archived.
+                    threads = current.take(MAX_THREADS).map { saved ->
+                        saved.copy(messages = saved.messages.filterNot { it.streaming })
+                    }
                 )
             }
         }

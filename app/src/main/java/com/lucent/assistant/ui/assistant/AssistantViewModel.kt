@@ -15,6 +15,7 @@ import com.lucent.assistant.core.assistant.parseDurationSeconds
 import com.lucent.assistant.core.assistant.parseTimeExpression
 import com.lucent.assistant.core.inference.AssistantReply
 import com.lucent.assistant.core.inference.AssistantRequest
+import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
 import com.lucent.assistant.core.model.ActivityEntry
@@ -48,6 +49,9 @@ data class AssistantTurn(
     val reminders: List<Reminder> = emptyList(),
     val blocks: List<RichBlock> = emptyList(),
     val route: RouteInfo? = null,
+    /** Streamed provider reasoning, if any. Never invented locally. */
+    val reasoning: String? = null,
+    val streaming: Boolean = false,
     /** Local action turns are never included in a later cloud context window. */
     val includeInCloud: Boolean = false
 )
@@ -81,6 +85,7 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
 
     private var requestJob: Job? = null
     private var pendingCloudTurnId: String? = null
+    private var streamingTurnId: String? = null
 
     fun onInputChange(value: String) {
         _state.update {
@@ -100,6 +105,7 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
     fun clearConversation() {
         requestJob?.cancel()
         pendingCloudTurnId = null
+        streamingTurnId = null
         _state.value = AssistantUiState()
     }
 
@@ -217,17 +223,36 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         val turnId = pendingCloudTurnId
         pendingCloudTurnId = null
         _state.update { it.copy(pendingCloudConsent = null, isWorking = true) }
+        streamingTurnId = null
         requestJob = viewModelScope.launch {
             try {
-                val reply = container.orchestrator.approveCloud(pending)
+                val reply = container.orchestrator.approveCloud(
+                    pending,
+                    onDelta = { delta -> onStreamDelta(delta) }
+                )
                 if (reply.cloudSafe && !reply.isError) markTurnInCloud(turnId)
-                addReply(reply)
+                addReply(reply, streamingTurnId)
                 recordCloudActivity(reply, pending)
                 container.settingsRepository.update { it.copy(cloudDisclosureAcknowledged = true) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                _state.update { it.copy(notice = "The cloud request could not be completed. Nothing was retried.") }
+                val id = streamingTurnId
+                if (id != null) {
+                    addReply(
+                        AssistantReply(
+                            text = "The cloud request could not be completed. Nothing was retried.",
+                            route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • not completed"),
+                            isError = true,
+                            cloudSafe = false
+                        ),
+                        id
+                    )
+                } else {
+                    _state.update {
+                        it.copy(notice = "The cloud request could not be completed. Nothing was retried.")
+                    }
+                }
             } finally {
                 _state.update { it.copy(isWorking = false) }
             }
@@ -340,18 +365,21 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
                 )
             }
         _state.update { it.copy(isWorking = true) }
+        streamingTurnId = null
         requestJob = viewModelScope.launch {
             try {
                 when (val result = container.orchestrator.begin(
-                    AssistantRequest(prompt = prompt, history = history)
+                    AssistantRequest(prompt = prompt, history = history),
+                    onDelta = { delta -> onStreamDelta(delta) }
                 )) {
                     is OrchestrationResult.Complete -> {
                         if (result.reply.cloudSafe && !result.reply.isError) {
                             markTurnInCloud(userTurnId)
                         }
-                        addReply(result.reply)
+                        addReply(result.reply, streamingTurnId)
                     }
                     is OrchestrationResult.NeedsCloudConsent -> {
+                        streamingTurnId = null
                         pendingCloudTurnId = userTurnId
                         _state.update {
                             it.copy(isWorking = false, pendingCloudConsent = result.pending)
@@ -361,14 +389,58 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
-                addLucent(
-                    "Something went wrong.",
-                    "No response was produced and nothing was retried automatically.",
-                    isError = true
-                )
+                val id = streamingTurnId
+                if (id != null) {
+                    addReply(
+                        AssistantReply(
+                            text = "Something went wrong before the reply finished. Nothing was retried automatically.",
+                            route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • not completed"),
+                            isError = true,
+                            cloudSafe = false
+                        ),
+                        id
+                    )
+                } else {
+                    addLucent(
+                        "Something went wrong.",
+                        "No response was produced and nothing was retried automatically.",
+                        isError = true
+                    )
+                }
             } finally {
                 _state.update { it.copy(isWorking = false) }
             }
+        }
+    }
+
+    private fun onStreamDelta(delta: CloudStreamDelta) {
+        if (delta.text.isEmpty() && delta.reasoning.isEmpty()) return
+        val id = streamingTurnId ?: UUID.randomUUID().toString().also { streamingTurnId = it }
+        _state.update { current ->
+            val existing = current.turns.firstOrNull { it.id == id }
+            val updated = if (existing == null) {
+                AssistantTurn(
+                    id = id,
+                    speaker = AssistantSpeaker.LUCENT,
+                    text = delta.text,
+                    reasoning = delta.reasoning.takeIf { it.isNotBlank() },
+                    streaming = true,
+                    route = RouteInfo(ProcessingKind.CLOUD, "Cloud • receiving")
+                )
+            } else {
+                existing.copy(
+                    text = existing.text + delta.text,
+                    reasoning = ((existing.reasoning ?: "") + delta.reasoning)
+                        .takeIf { it.isNotBlank() },
+                    streaming = true
+                )
+            }
+            val turns = if (existing == null) {
+                (current.turns + updated).takeLast(MAX_TURNS)
+            } else {
+                current.turns.map { if (it.id == id) updated else it }
+            }
+            current.copy(turns = turns)
         }
     }
 
@@ -408,18 +480,28 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun addReply(reply: AssistantReply) {
-        addTurn(
-            AssistantTurn(
-                speaker = AssistantSpeaker.LUCENT,
-                text = reply.text,
-                detail = reply.route.detail,
-                isError = reply.isError,
-                blocks = reply.blocks,
-                route = reply.route,
-                includeInCloud = reply.cloudSafe && reply.route.kind == ProcessingKind.CLOUD && !reply.isError
-            )
+    private fun addReply(reply: AssistantReply, streamingId: String? = null) {
+        val turn = AssistantTurn(
+            id = streamingId ?: UUID.randomUUID().toString(),
+            speaker = AssistantSpeaker.LUCENT,
+            text = reply.text,
+            detail = reply.route.detail,
+            isError = reply.isError,
+            blocks = reply.blocks,
+            route = reply.route,
+            reasoning = reply.reasoning,
+            includeInCloud = reply.cloudSafe && reply.route.kind == ProcessingKind.CLOUD && !reply.isError
         )
+        if (streamingId != null && _state.value.turns.any { it.id == streamingId }) {
+            streamingTurnId = null
+            _state.update { current ->
+                current.copy(
+                    turns = current.turns.map { if (it.id == streamingId) turn else it }
+                )
+            }
+        } else {
+            addTurn(turn)
+        }
     }
 
     private fun addResult(result: AssistantActionResult) {

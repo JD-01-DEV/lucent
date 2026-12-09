@@ -42,16 +42,17 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-08:** `assembleDebug`, 81 unit
+- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 90 unit
   tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
   device exercised onboarding, local chat/summary/quiz, relay mock + consent,
   consent scopes, history persistence, activity/deletion, Live start/stop, screen
-  own-package exclusion, a real direct Gemini request with an encrypted key, the
-  Gemini model dropdown, Markdown-rendered replies, and the Digital Assistant
-  (role/in-app/notification/tile invocation, app ambiguity, reminders, alarm,
-  timer, private notification actions, permission denial and a Doze-delayed
-  reminder). Re-run after changes; do not generalize this into OpenRouter/OpenAI/
-  Anthropic or third-party capture verification.
+  own-package exclusion, a real direct Gemini request with an encrypted key,
+  streaming replies with provider reasoning, Stop mid-stream, the Gemini model
+  dropdown, Markdown-rendered replies, and the Digital Assistant
+  (role/in-app/notification/tile invocation, streamed assistant turns, app
+  ambiguity, reminders, alarm, timer, private notification actions, permission
+  denial and a Doze-delayed reminder). Re-run after changes; do not generalize
+  this into OpenRouter/OpenAI/Anthropic or third-party capture verification.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -78,12 +79,14 @@
 - **Live is mock-only:** audio is discarded by the relay. Start/STOP and the FGS
   notification are device-verified; upstream Gemini Live and audio quality are not.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
-  Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key; OpenRouter,
-  OpenAI and Anthropic are covered by request/parse tests, not real accounts.
-  Built-in providers use a curated dropdown; custom endpoints keep manual model
-  entry. OpenAI GPT-5/6/o-series use reasoning fields, Anthropic omits sampling
-  parameters. Direct keys are encrypted on-device and cleared on provider switch.
-  Never log or URL-encode a key.
+  Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key, including
+  SSE streaming and thought display; OpenRouter, OpenAI and Anthropic are covered
+  by request/stream/parse tests, not real accounts. Built-in providers use a
+  curated dropdown; custom endpoints keep manual model entry. OpenAI
+  GPT-5/6/o-series use reasoning fields, Anthropic omits sampling parameters.
+  Direct keys are encrypted on-device and cleared on provider switch. Reasoning is
+  display-only and must never be added to future cloud context. Never log or
+  URL-encode a key.
 - **Markdown is local-only:** `MarkdownText` renders a bounded subset and never
   loads remote images; only HTTPS links are clickable. Do not replace it with a
   WebView or an image-loading library without a privacy review.

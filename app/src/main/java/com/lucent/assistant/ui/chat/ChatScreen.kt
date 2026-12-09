@@ -108,6 +108,7 @@ import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
+import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.PrivacyDot
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.RouteBadge
@@ -234,6 +235,9 @@ fun ChatScreen(
                 )
             } else {
                 val messages = state.activeThread?.messages.orEmpty()
+                val streamingLength = messages.lastOrNull()?.let {
+                    it.text.length + (it.reasoning?.length ?: 0)
+                } ?: 0
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -271,14 +275,25 @@ fun ChatScreen(
                             onReviewAction = viewModel::requestActionConfirmation
                         )
                     }
-                    if (state.isGenerating) {
+                    if (state.isGenerating && messages.none { it.streaming }) {
                         item("typing") { TypingIndicator() }
                     }
                     item("tail") { Spacer(Modifier.height(4.dp)) }
                 }
-                LaunchedEffect(messages.size, state.isGenerating, listState.layoutInfo.totalItemsCount) {
+                LaunchedEffect(
+                    messages.size,
+                    streamingLength,
+                    state.isGenerating,
+                    listState.layoutInfo.totalItemsCount
+                ) {
                     val count = listState.layoutInfo.totalItemsCount
-                    if (count > 0) listState.animateScrollToItem(count - 1)
+                    if (count > 0) {
+                        if (state.isGenerating) {
+                            listState.scrollToItem(count - 1)
+                        } else {
+                            listState.animateScrollToItem(count - 1)
+                        }
+                    }
                 }
             }
         }
@@ -679,6 +694,10 @@ private fun MessageBubble(
                                         .clip(MaterialTheme.shapes.medium)
                                 )
                                 if (message.text.isNotBlank()) Spacer(Modifier.height(10.dp))
+                            }
+                            message.reasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
+                                ReasoningSection(reasoning = reasoning, streaming = message.streaming)
+                                Spacer(Modifier.height(10.dp))
                             }
                             if (message.text.isNotBlank()) {
                                 MarkdownText(

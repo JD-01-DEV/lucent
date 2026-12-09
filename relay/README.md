@@ -13,6 +13,10 @@ encrypted on-device key; that path bypasses this relay.
 - `GET /health` — readiness and whether the relay is in mock mode.
 - `POST /v1/chat` — forwards a bounded conversation to the Gemini API when
   `GEMINI_API_KEY` is set; otherwise returns a clearly marked mock response.
+  With `"stream": true` the same endpoint returns `text/event-stream` frames with
+  `text`/`reasoning` deltas followed by a `done` frame. Mock mode streams its
+  placeholder text so the Android client's incremental rendering can be tested
+  without a key.
 - `WS /v1/live` — accepts the app handshake and streams status only. The Live
   upstream bridge is deliberately **not** enabled: the preview protocol and
   retention posture must be reviewed before audio is forwarded.

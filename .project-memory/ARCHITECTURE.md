@@ -141,6 +141,24 @@ dropdown for built-in providers and keeps manual entry for custom endpoints; an
 unknown saved model is preserved as “Saved current model”. The relay remains the
 default destination; direct mode is opt-in.
 
+### Streaming replies
+
+`CloudGateway.stream()` resolves the same relay/direct target and applies the same
+cloud-switch and consent checks as `complete()`; it never falls back between
+transports. `RelayCloudGateway` and `DirectApiCloudGateway` read provider SSE with
+OkHttp on `Dispatchers.IO`, emit `CloudStreamDelta(text, reasoning)`, and end with
+`CloudStreamEvent.Done` or `.Failure`. OpenAI-compatible streams use
+`delta.content` plus `reasoning_content`/`reasoning`/`reasoning_details`;
+Anthropic uses `text_delta` and `thinking_delta`; Gemini uses
+`:streamGenerateContent?alt=sse` and marks thought parts with `thought: true`.
+`AssistantOrchestrator.cloudReply()` forwards deltas through a suspend callback and
+accumulates the final reply, so local actions and consent flow are unchanged.
+`ChatViewModel` and `AssistantViewModel` insert a streaming placeholder, append
+deltas, and replace it with the finalized message; placeholders are excluded from
+the encrypted archive. `ReasoningSection` renders a collapsible trace only when
+`reasoning` is non-blank. Cancelling the collector cancels the HTTP call; the read
+timeout (120 s) and a 512,000-character cap still bound a stalled stream.
+
 ## Digital assistant
 
 `AssistantCommandParser` recognizes a deliberately small grammar: open app,

@@ -1,24 +1,26 @@
 # Project State
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
 ## One-line status
 
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
-cloud path (self-hosted relay or optional direct provider), Markdown-rendered
-replies, a curated model picker, an on-device Digital Assistant, and a mock Live
-voice transport. The debug app builds, 81 JVM tests pass, lint is clean, and a
-broad feature pass has run on a physical Android 16 device, including real Gemini
-output through an encrypted direct API key, Markdown rendering, the Gemini model
-dropdown, consent scopes, encrypted persistence, deletion, Live start/stop, and
-assistant app launch/reminders/alarms/timers plus the Android assistant role. The
-2026-12-08 polish pass added ambiguous-app selection, private reminder
-notifications with Done/Snooze, notification-denial handling, a verified
-Doze-delayed delivery, and an “Ask Lucent” Quick Settings tile. The relay remains
-mock-only until a server key is configured. Real Gemini Live, Gemini Nano, cloud
-vision, AISeal, third-party OAuth integrations, screen automation and a
-third-party screen-context trigger are not implemented.
+cloud path (self-hosted relay or optional direct provider), streaming
+Markdown-rendered replies with provider-supplied reasoning, a curated model
+picker, an on-device Digital Assistant, and a mock Live voice transport. The
+debug app builds, 90 JVM tests pass, lint is clean, and a broad feature pass has
+run on a physical Android 16 device, including real Gemini output through an
+encrypted direct API key, incremental streaming, the collapsible Reasoning
+section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
+scopes, encrypted persistence, deletion, Live start/stop, and assistant app
+launch/reminders/alarms/timers plus the Android assistant role. The 2026-12-08
+polish pass added ambiguous-app selection, private reminder notifications with
+Done/Snooze, notification-denial handling, a verified Doze-delayed delivery, and
+an “Ask Lucent” Quick Settings tile. The relay remains mock-only until a server
+key is configured. Real Gemini Live, Gemini Nano, cloud vision, AISeal,
+third-party OAuth integrations, screen automation and a third-party
+screen-context trigger are not implemented.
 
 ## Build and test verification
 
@@ -27,11 +29,12 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed**, 81 tests:
-  8 router, 19 cloud-provider, 6 local-engine/classifier, 5 relay-URL-policy,
-  3 retention-cutoff, 2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
-  16 Digital Assistant parser/action, 7 app matcher, 4 reminder retention/snooze.
-- `./gradlew lintDebug` — **passed** on 2026-12-08 with 0 errors and 28 warnings
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 90 tests:
+  8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
+  5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
+  4 Markdown inline, 16 Digital Assistant parser/action, 7 app matcher,
+  4 reminder retention/snooze.
+- `./gradlew lintDebug` — **passed** on 2026-12-09 with 0 errors and 28 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 on
   a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi. Onboarding,
@@ -318,6 +321,38 @@ Physical Android 16, same device, final debug build:
 - No crash-buffer entries; test reminders were deleted and no reminder jobs
   remained.
 
+## Streaming and reasoning device test (2026-12-09)
+
+Physical Android 16, same device, final debug build with a real Google Gemini
+direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
+
+- **Incremental chat streaming:** a short answer was already readable while the
+  reply was still arriving. A longer eight-paragraph request grew from ~479 to
+  ~841 rendered characters within about three seconds, then stabilized; the UI
+  showed no separate full-body swap at the end.
+- **Reasoning:** the same request displayed a collapsed **Reasoning** row before
+  the answer. Expanding it showed Gemini's own planning text ("Analyzing the
+  structural requirements…"); the answer paragraphs remained separate. Collapsing
+  restored the answer-only view. Reasoning text never appeared inside the answer.
+- **Assistant surface streaming:** a three-paragraph water-cycle request in the
+  Digital Assistant grew from ~280 to ~1,113 characters across two dumps and
+  finished with the same direct-provider detail line.
+- **Stop mid-stream:** a long request was stopped while text was arriving. The
+  turn ended with “Stopped. No further processing will continue for this turn.”,
+  kept the partial text, recorded “Stopped by you”, and stopped generating.
+- **Persistence:** after `am force-stop` and relaunch, the stopped partial reply
+  and its “Stopped by you” metadata were present exactly once. Conversation
+  history showed one thread and no duplicate placeholder row.
+- **Protocol-level relay check:** the mock relay streamed JSON SSE text chunks and
+  a terminal `{"done":true,...}` frame under `curl`; `CloudStreamingTest` covers
+  SSE parsing, reasoning separation, the streaming request flags and the
+  non-streaming path. A real relay upstream was not exercised, and the device
+  relay path was not re-tested in this pass to avoid clearing the just-entered
+  direct key.
+- Not verified: provider reasoning for OpenAI/Anthropic on device, a real relay
+  upstream, mid-stream HTTP error rendering on device, and streamed replies across
+  a process death while the placeholder is still in flight.
+
 ## Partial / scaffolded
 
 - **Live voice:** app transport and foreground lifecycle verified; relay discards
@@ -330,9 +365,11 @@ Physical Android 16, same device, final debug build:
   chat invocation reads the active window (Lucent itself), so a production
   trigger that captures while another app is foreground is still needed.
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
-  consent, encrypted key storage, the model dropdown and Markdown replies. The
-  relay path is mock-verified only. Direct OpenRouter/OpenAI/Anthropic real-key
-  calls, OAuth, user auth and production relay hardening are not done.
+  consent, encrypted key storage, the model dropdown, streaming replies and
+  provider reasoning. The relay path is mock-verified only, including its SSE
+  stream framing. Direct OpenRouter/OpenAI/Anthropic real-key calls, their
+  reasoning payloads on device, OAuth, user auth and production relay hardening
+  are not done.
 - **Third-party integrations:** no OAuth. The Digital Assistant executes standard
   Android intents and local reminders, but it cannot read or modify another app's
   content or automate its UI.
@@ -362,8 +399,9 @@ Physical Android 16, same device, final debug build:
 2. Run the trust/coverage sprint: add instrumented tests for consent scopes,
    encryption, retention and deletion; exercise OpenRouter, OpenAI and Anthropic
    direct modes with real keys, including their model dropdowns, GPT reasoning
-   payloads and Claude sampling compatibility; then test clearing a saved key by
-   switching providers and by rotating the key.
+   payloads and Claude sampling/thinking compatibility; then test clearing a saved
+   key by switching providers and by rotating the key. Re-check relay streaming on
+   device after a provider switch, and verify a mid-stream HTTP error.
 3. Reproduce an observed assistant fallback where a malformed reminder-like
    command reached cloud without a visible per-request consent dialog. Audit the
    fallback/consent path before treating assistant fallthrough as consent-safe.

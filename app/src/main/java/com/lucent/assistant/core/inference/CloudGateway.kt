@@ -8,6 +8,13 @@ import com.lucent.assistant.core.model.CloudProvider
 import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.PrivacySettings
 import com.lucent.assistant.core.privacy.RelayUrlPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -16,6 +23,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -56,12 +64,14 @@ private data class WireMessage(val role: String, val text: String)
 private data class ChatRequest(
     val messages: List<WireMessage>,
     val categories: List<String>,
+    val stream: Boolean = false,
     val client: String = "lucent-android/${BuildConfig.VERSION_NAME}"
 )
 
 @Serializable
 private data class ChatResponse(
     val text: String? = null,
+    val reasoning: String? = null,
     val model: String? = null,
     val mock: Boolean = false,
     val error: String? = null
@@ -74,10 +84,28 @@ sealed interface CloudResult {
         val text: String,
         val model: String?,
         val mock: Boolean,
-        val providerLabel: String? = null
+        val providerLabel: String? = null,
+        val reasoning: String? = null
     ) : CloudResult
 
     data class Failure(val userMessage: String) : CloudResult
+}
+
+/** One incremental piece produced by a streaming provider. */
+data class CloudStreamDelta(val text: String = "", val reasoning: String = "")
+
+sealed interface CloudStreamEvent {
+    data class Delta(val delta: CloudStreamDelta) : CloudStreamEvent
+
+    data class Done(
+        val text: String,
+        val model: String?,
+        val mock: Boolean,
+        val providerLabel: String? = null,
+        val reasoning: String? = null
+    ) : CloudStreamEvent
+
+    data class Failure(val userMessage: String) : CloudStreamEvent
 }
 
 /**
@@ -146,13 +174,53 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
                             )
                         } else {
                             continuation.resume(
-                                CloudResult.Success(text = text, model = parsed.model, mock = parsed.mock)
+                                CloudResult.Success(
+                                    text = text,
+                                    model = parsed.model,
+                                    mock = parsed.mock,
+                                    reasoning = parsed.reasoning?.trim()?.takeIf { it.isNotBlank() }
+                                )
                             )
                         }
                     }
                 }
             })
         }
+    }
+
+    /** Streams the relay's server-sent events instead of waiting for one JSON body. */
+    fun stream(
+        relayBase: String,
+        messages: List<CloudMessage>,
+        categories: Set<DataCategory>
+    ): Flow<CloudStreamEvent> {
+        val endpoint = runCatching { RelayUrlPolicy.chatEndpoint(relayBase) }.getOrElse {
+            return flowOfFailure("Cloud relay is not configured correctly.")
+        }
+        if (messages.isEmpty()) return flowOfFailure("There is nothing to send yet.")
+        val payload = ChatRequest(
+            messages = messages.takeLast(16).map { WireMessage(it.role, it.text.take(8_000)) },
+            categories = categories.map { it.name },
+            stream = true
+        )
+        val body = JSON.encodeToString(ChatRequest.serializer(), payload)
+            .toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url(endpoint)
+            .header("Accept", "text/event-stream")
+            .header("User-Agent", "Lucent-Android/${BuildConfig.VERSION_NAME}")
+            .post(body)
+            .build()
+        return streamSse(
+            client = client,
+            request = request,
+            protocol = CloudProtocol.RELAY,
+            providerLabel = "cloud relay",
+            failureForStatus = { code, _ ->
+                "The relay declined the request (HTTP $code). Nothing was retried automatically."
+            },
+            invalidMessage = "The relay returned an invalid response."
+        )
     }
 }
 
@@ -174,7 +242,11 @@ internal data class ProviderHttpRequest(
     val providerLabel: String
 )
 
-internal data class ProviderReply(val text: String, val model: String?)
+internal data class ProviderReply(
+    val text: String,
+    val model: String?,
+    val reasoning: String? = null
+)
 
 /**
  * Direct HTTPS providers. The key is sent only in the provider's auth header,
@@ -256,7 +328,8 @@ class DirectApiCloudGateway(private val client: OkHttpClient = defaultCloudHttpC
                                     text = text,
                                     model = parsed.model ?: request.model,
                                     mock = false,
-                                    providerLabel = http.providerLabel
+                                    providerLabel = http.providerLabel,
+                                    reasoning = parsed.reasoning?.trim()?.takeIf { it.isNotBlank() }
                                 )
                             )
                         }
@@ -264,6 +337,45 @@ class DirectApiCloudGateway(private val client: OkHttpClient = defaultCloudHttpC
                 }
             })
         }
+    }
+
+    /** Streams provider-native server-sent events with text and reasoning deltas. */
+    fun stream(
+        request: DirectApiRequest,
+        messages: List<CloudMessage>
+    ): Flow<CloudStreamEvent> {
+        if (request.apiKey.isBlank()) {
+            return flowOfFailure(
+                "No API key is saved for ${request.provider.spec.label}. Add one in Settings."
+            )
+        }
+        if (messages.isEmpty()) return flowOfFailure("There is nothing to send yet.")
+        val http = buildProviderRequest(request, messages, stream = true).getOrElse {
+            return flowOfFailure(it.message ?: "The provider request could not be built.")
+        }
+        val body = http.body.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val builder = Request.Builder()
+            .url(http.url)
+            .header("Accept", "text/event-stream")
+            .header("User-Agent", "Lucent-Android/${BuildConfig.VERSION_NAME}")
+            .post(body)
+        http.headers.forEach { (name, value) -> builder.header(name, value) }
+        val okhttpRequest = builder.build()
+        val apiKey = request.apiKey
+        return streamSse(
+            client = client,
+            request = okhttpRequest,
+            protocol = request.provider.spec.protocol,
+            providerLabel = http.providerLabel,
+            failureForStatus = { code, bodyText ->
+                buildString {
+                    append("${http.providerLabel} declined the request (HTTP $code).")
+                    providerErrorDetail(bodyText, apiKey)?.let { append(" $it") }
+                    append(" Nothing was retried.")
+                }
+            },
+            invalidMessage = "${http.providerLabel} returned an invalid response."
+        )
     }
 }
 
@@ -303,7 +415,37 @@ class CloudGateway(
             )
         }
     }
+
+    /** Streaming counterpart of [complete]; same routing and privacy gates. */
+    fun stream(
+        settings: PrivacySettings,
+        messages: List<CloudMessage>,
+        categories: Set<DataCategory>
+    ): Flow<CloudStreamEvent> {
+        if (!settings.cloudAssistantEnabled) {
+            return flowOfFailure(
+                "Cloud assistance is off. Nothing was sent; turn it on in Privacy Hub first."
+            )
+        }
+        val target = resolveCloudTarget(settings)
+            ?: return flowOfFailure(cloudTargetProblem(settings))
+        return when (target) {
+            is CloudTarget.Relay -> relay.stream(target.baseUrl, messages, categories)
+            is CloudTarget.Direct -> direct.stream(
+                DirectApiRequest(
+                    provider = target.provider,
+                    baseUrl = target.baseUrl,
+                    model = target.model,
+                    apiKey = settings.apiKey.value
+                ),
+                messages
+            )
+        }
+    }
 }
+
+private fun flowOfFailure(message: String): Flow<CloudStreamEvent> =
+    flow { emit(CloudStreamEvent.Failure(message)) }
 
 private const val MAX_RESPONSE_CHARS = 512_000
 private const val MAX_MESSAGES = 16
@@ -325,7 +467,8 @@ private val SYSTEM_PROMPT = listOf(
 /** Pure request construction, kept internal so it can be unit-tested offline. */
 internal fun buildProviderRequest(
     request: DirectApiRequest,
-    messages: List<CloudMessage>
+    messages: List<CloudMessage>,
+    stream: Boolean = false
 ): Result<ProviderHttpRequest> {
     if (request.apiKey.isBlank()) {
         return Result.failure(IllegalArgumentException("API key is empty."))
@@ -346,7 +489,7 @@ internal fun buildProviderRequest(
         return Result.failure(IllegalArgumentException("There is nothing to send yet."))
     }
     val headers = mutableMapOf(
-        "Accept" to "application/json",
+        "Accept" to if (stream) "text/event-stream" else "application/json",
         "Content-Type" to "application/json"
     )
     val url: String
@@ -358,20 +501,24 @@ internal fun buildProviderRequest(
             if (request.provider == CloudProvider.OPENROUTER) {
                 headers["X-Title"] = "Lucent"
             }
-            payload = openAiPayload(request.provider, request.model, safeMessages)
+            payload = openAiPayload(request.provider, request.model, safeMessages, stream)
         }
 
         CloudProtocol.ANTHROPIC -> {
             url = if (base.endsWith("/messages")) base else "$base/messages"
             headers["x-api-key"] = request.apiKey
             headers["anthropic-version"] = ANTHROPIC_VERSION
-            payload = anthropicPayload(request.model, safeMessages)
+            payload = anthropicPayload(request.model, safeMessages, stream)
         }
 
         CloudProtocol.GEMINI -> {
             val encodedModel = URLEncoder.encode(request.model, StandardCharsets.UTF_8.name())
                 .replace("+", "%20")
-            url = "$base/models/$encodedModel:generateContent"
+            url = if (stream) {
+                "$base/models/$encodedModel:streamGenerateContent?alt=sse"
+            } else {
+                "$base/models/$encodedModel:generateContent"
+            }
             headers["x-goog-api-key"] = request.apiKey
             payload = geminiPayload(request.model, safeMessages)
         }
@@ -391,10 +538,12 @@ internal fun buildProviderRequest(
 private fun openAiPayload(
     provider: CloudProvider,
     model: String,
-    messages: List<CloudMessage>
+    messages: List<CloudMessage>,
+    stream: Boolean
 ): JsonObject =
     buildJsonObject {
         put("model", model)
+        if (stream) put("stream", true)
         if (provider == CloudProvider.OPENAI && usesOpenAiReasoningFields(model)) {
             // GPT-5/6 and o-series reject temperature, and max_tokens does not
             // cover their reasoning tokens.
@@ -425,9 +574,14 @@ private fun usesOpenAiReasoningFields(model: String): Boolean {
     return listOf("gpt-5", "gpt-6", "gpt-7", "o1", "o3", "o4").any(normalized::startsWith)
 }
 
-private fun anthropicPayload(model: String, messages: List<CloudMessage>): JsonObject =
+private fun anthropicPayload(
+    model: String,
+    messages: List<CloudMessage>,
+    stream: Boolean
+): JsonObject =
     buildJsonObject {
         put("model", model)
+        if (stream) put("stream", true)
         put("max_tokens", MAX_OUTPUT_TOKENS)
         // Current Claude models reject non-default sampling parameters.
         put("system", SYSTEM_PROMPT)
@@ -441,7 +595,10 @@ private fun anthropicPayload(model: String, messages: List<CloudMessage>): JsonO
         }
     }
 
-private fun geminiPayload(model: String, messages: List<CloudMessage>): JsonObject =
+private fun geminiPayload(
+    model: String,
+    messages: List<CloudMessage>
+): JsonObject =
     buildJsonObject {
         putJsonObject("systemInstruction") {
             putJsonArray("parts") {
@@ -465,6 +622,9 @@ private fun geminiPayload(model: String, messages: List<CloudMessage>): JsonObje
             if (model.startsWith("gemini-4") || model.startsWith("gemini-3")) {
                 putJsonObject("thinkingConfig") {
                     put("thinkingLevel", "low")
+                    // Ask the API to include its thinking summary when the model
+                    // exposes one, so Lucent can show it instead of inventing it.
+                    put("includeThoughts", true)
                 }
             }
         }
@@ -488,13 +648,17 @@ internal fun parseProviderResponse(provider: CloudProvider, body: String): Provi
                 ?.get("message")
                 ?.jsonObject
             val text = message?.get("content")?.let(::contentText).orEmpty()
-            ProviderReply(text.trim(), root["model"]?.jsonPrimitive?.contentOrNull)
+            ProviderReply(
+                text.trim(),
+                root["model"]?.jsonPrimitive?.contentOrNull,
+                message?.let(::openAiReasoning)?.trim()?.takeIf { it.isNotBlank() }
+            )
         }
 
         CloudProtocol.ANTHROPIC -> {
-            val text = root["content"]
-                ?.jsonArray
-                ?.mapNotNull { element ->
+            val blocks = root["content"]?.jsonArray.orEmpty()
+            val text = blocks
+                .mapNotNull { element ->
                     val obj = element.jsonObject
                     if (obj["type"]?.jsonPrimitive?.contentOrNull == "text") {
                         obj["text"]?.jsonPrimitive?.contentOrNull
@@ -502,22 +666,56 @@ internal fun parseProviderResponse(provider: CloudProvider, body: String): Provi
                         null
                     }
                 }
-                .orEmpty()
                 .joinToString("")
-            ProviderReply(text.trim(), root["model"]?.jsonPrimitive?.contentOrNull)
+            val reasoning = blocks
+                .mapNotNull { element ->
+                    val obj = element.jsonObject
+                    if (obj["type"]?.jsonPrimitive?.contentOrNull == "thinking") {
+                        obj["thinking"]?.jsonPrimitive?.contentOrNull
+                    } else {
+                        null
+                    }
+                }
+                .joinToString("")
+            ProviderReply(
+                text.trim(),
+                root["model"]?.jsonPrimitive?.contentOrNull,
+                reasoning.trim().takeIf { it.isNotBlank() }
+            )
         }
 
         CloudProtocol.GEMINI -> {
-            val candidate = root["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
-            val text = candidate
+            val parts = root["candidates"]
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonObject
                 ?.get("content")
                 ?.jsonObject
                 ?.get("parts")
                 ?.jsonArray
-                ?.mapNotNull { part -> part.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
                 .orEmpty()
+            val text = parts
+                .mapNotNull { part ->
+                    val obj = part.jsonObject
+                    if (obj["thought"]?.jsonPrimitive?.booleanOrNull == true) null
+                    else obj["text"]?.jsonPrimitive?.contentOrNull
+                }
                 .joinToString("")
-            ProviderReply(text.trim(), root["modelVersion"]?.jsonPrimitive?.contentOrNull)
+            val reasoning = parts
+                .mapNotNull { part ->
+                    val obj = part.jsonObject
+                    if (obj["thought"]?.jsonPrimitive?.booleanOrNull == true) {
+                        obj["text"]?.jsonPrimitive?.contentOrNull
+                    } else {
+                        null
+                    }
+                }
+                .joinToString("")
+            ProviderReply(
+                text.trim(),
+                root["modelVersion"]?.jsonPrimitive?.contentOrNull,
+                reasoning.trim().takeIf { it.isNotBlank() }
+            )
         }
 
         CloudProtocol.RELAY -> null
@@ -548,11 +746,245 @@ private fun contentText(element: JsonElement): String = when (element) {
     else -> ""
 }
 
+/** Reads reasoning fields used by OpenAI-compatible providers (OpenRouter included). */
+private fun openAiReasoning(message: JsonObject): String {
+    message["reasoning_content"]?.let { return contentText(it) }
+    message["reasoning"]?.let { return contentText(it) }
+    val details = message["reasoning_details"]
+        ?.let { runCatching { it.jsonArray }.getOrNull() }
+        .orEmpty()
+    return details.mapNotNull { element ->
+        (element as? JsonObject)?.let { detail ->
+            detail["text"]?.jsonPrimitive?.contentOrNull
+                ?: detail["summary"]?.jsonPrimitive?.contentOrNull
+        }
+    }.joinToString("")
+}
+
+/** One parsed SSE event. Empty when the event carries no text or metadata. */
+internal data class StreamPiece(
+    val text: String = "",
+    val reasoning: String = "",
+    val model: String? = null,
+    val mock: Boolean = false,
+    val done: Boolean = false,
+    val error: String? = null
+)
+
+/**
+ * Parses one `data:` payload from each provider's SSE format. Pure and
+ * unit-tested so provider wire changes cannot silently break streaming.
+ */
+internal fun parseStreamData(protocol: CloudProtocol, data: String): StreamPiece? {
+    if (data == "[DONE]") return StreamPiece(done = true)
+    val root = runCatching { JSON.parseToJsonElement(data).jsonObject }.getOrNull() ?: return null
+    root.streamError()?.let { return StreamPiece(error = it) }
+    return when (protocol) {
+        CloudProtocol.RELAY -> StreamPiece(
+            text = root["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            reasoning = root["reasoning"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            model = root["model"]?.jsonPrimitive?.contentOrNull,
+            mock = root["mock"]?.jsonPrimitive?.booleanOrNull ?: false,
+            done = root["done"]?.jsonPrimitive?.booleanOrNull ?: false
+        )
+
+        CloudProtocol.OPENAI -> {
+            val delta = root["choices"]
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonObject
+                ?.get("delta")
+                ?.jsonObject
+            StreamPiece(
+                text = delta?.get("content")?.let(::contentText).orEmpty(),
+                reasoning = delta?.let(::openAiReasoning).orEmpty(),
+                model = root["model"]?.jsonPrimitive?.contentOrNull
+            )
+        }
+
+        CloudProtocol.ANTHROPIC -> {
+            val type = root["type"]?.jsonPrimitive?.contentOrNull
+            val delta = root["delta"] as? JsonObject
+            when (type) {
+                "content_block_delta" -> StreamPiece(
+                    text = if (delta?.get("type")?.jsonPrimitive?.contentOrNull == "text_delta") {
+                        delta["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    } else {
+                        ""
+                    },
+                    reasoning = if (delta?.get("type")?.jsonPrimitive?.contentOrNull == "thinking_delta") {
+                        delta["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    } else {
+                        ""
+                    }
+                )
+
+                "message_start" -> StreamPiece(
+                    model = root["message"]
+                        ?.jsonObject
+                        ?.get("model")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                )
+
+                "message_stop" -> StreamPiece(done = true)
+                else -> StreamPiece()
+            }
+        }
+
+        CloudProtocol.GEMINI -> {
+            val parts = root["candidates"]
+                ?.jsonArray
+                ?.firstOrNull()
+                ?.jsonObject
+                ?.get("content")
+                ?.jsonObject
+                ?.get("parts")
+                ?.jsonArray
+                .orEmpty()
+            val text = StringBuilder()
+            val reasoning = StringBuilder()
+            parts.forEach { element ->
+                val part = element as? JsonObject ?: return@forEach
+                val chunk = part["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (chunk.isEmpty()) return@forEach
+                if (part["thought"]?.jsonPrimitive?.booleanOrNull == true) {
+                    reasoning.append(chunk)
+                } else {
+                    text.append(chunk)
+                }
+            }
+            StreamPiece(
+                text = text.toString(),
+                reasoning = reasoning.toString(),
+                model = root["modelVersion"]?.jsonPrimitive?.contentOrNull
+            )
+        }
+    }
+}
+
+private fun JsonObject.streamError(): String? {
+    val error = this["error"] ?: return null
+    val message = when (error) {
+        is JsonObject -> error["message"]?.jsonPrimitive?.contentOrNull
+        is JsonPrimitive -> error.contentOrNull
+        else -> null
+    }
+    return message?.trim()?.take(180) ?: "The provider reported an error."
+}
+
+/**
+ * Shared SSE reader. Emits deltas as they arrive, then one terminal event.
+ * Cancelling the collector cancels the underlying HTTP call.
+ */
+private fun streamSse(
+    client: OkHttpClient,
+    request: Request,
+    protocol: CloudProtocol,
+    providerLabel: String,
+    failureForStatus: (Int, String?) -> String,
+    invalidMessage: String
+): Flow<CloudStreamEvent> = flow {
+    val call = client.newCall(request)
+    val cancellation = currentCoroutineContext()[Job]?.invokeOnCompletion {
+        runCatching { call.cancel() }
+    }
+    val text = StringBuilder()
+    val reasoning = StringBuilder()
+    var model: String? = null
+    var mock = false
+    try {
+        call.execute().use { res ->
+            if (!res.isSuccessful) {
+                val bodyText = runCatching { res.body?.string() }.getOrNull()
+                if (currentCoroutineContext().isActive) {
+                    emit(CloudStreamEvent.Failure(failureForStatus(res.code, bodyText)))
+                }
+                return@use
+            }
+            val source = res.body?.source()
+            if (source == null) {
+                if (currentCoroutineContext().isActive) {
+                    emit(CloudStreamEvent.Failure(invalidMessage))
+                }
+                return@use
+            }
+            while (currentCoroutineContext().isActive) {
+                val line = source.readUtf8Line() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data.isEmpty()) continue
+                if (data == "[DONE]") break
+                val piece = parseStreamData(protocol, data) ?: continue
+                piece.error?.let { message ->
+                    if (currentCoroutineContext().isActive) {
+                        emit(CloudStreamEvent.Failure("$providerLabel: $message"))
+                    }
+                    return@use
+                }
+                piece.model?.let { model = it }
+                if (piece.mock) mock = true
+                if (piece.text.isNotEmpty() || piece.reasoning.isNotEmpty()) {
+                    if (text.length + piece.text.length > MAX_RESPONSE_CHARS ||
+                        reasoning.length + piece.reasoning.length > MAX_RESPONSE_CHARS
+                    ) {
+                        if (currentCoroutineContext().isActive) {
+                            emit(
+                                CloudStreamEvent.Failure(
+                                    "$providerLabel returned more text than Lucent will display."
+                                )
+                            )
+                        }
+                        return@use
+                    }
+                    text.append(piece.text)
+                    reasoning.append(piece.reasoning)
+                    emit(CloudStreamEvent.Delta(CloudStreamDelta(piece.text, piece.reasoning)))
+                }
+                if (piece.done) break
+            }
+            val finalText = text.toString().trim()
+            when {
+                finalText.isBlank() -> if (currentCoroutineContext().isActive) {
+                    emit(
+                        CloudStreamEvent.Failure(
+                            "$providerLabel returned no text (possibly blocked by a safety filter)."
+                        )
+                    )
+                }
+
+                currentCoroutineContext().isActive -> emit(
+                    CloudStreamEvent.Done(
+                        text = finalText,
+                        model = model,
+                        mock = mock,
+                        providerLabel = providerLabel.takeIf { protocol != CloudProtocol.RELAY },
+                        reasoning = reasoning.toString().trim().takeIf { it.isNotBlank() }
+                    )
+                )
+            }
+        }
+    } catch (io: IOException) {
+        if (currentCoroutineContext().isActive) {
+            emit(
+                CloudStreamEvent.Failure(
+                    "Could not reach $providerLabel. Check your connection and try again. Nothing was retried."
+                )
+            )
+        }
+    } finally {
+        cancellation?.dispose()
+    }
+}.flowOn(Dispatchers.IO)
+
 internal fun defaultCloudHttpClient(): OkHttpClient = OkHttpClient.Builder()
     .connectTimeout(15, TimeUnit.SECONDS)
-    .readTimeout(75, TimeUnit.SECONDS)
+    // Streamed answers can legitimately take longer than a single request, so
+    // the overall call timeout is disabled. The read timeout still catches a
+    // stalled stream and cancellation closes the socket immediately.
+    .readTimeout(120, TimeUnit.SECONDS)
     .writeTimeout(30, TimeUnit.SECONDS)
-    .callTimeout(90, TimeUnit.SECONDS)
+    .callTimeout(0, TimeUnit.SECONDS)
     .retryOnConnectionFailure(false)
     .build()
 

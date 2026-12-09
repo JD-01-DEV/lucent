@@ -115,6 +115,10 @@ data class ChatMessage(
     val sources: List<Source> = emptyList(),
     val proposal: ActionProposal? = null,
     val isError: Boolean = false,
+    /** Provider-supplied reasoning, shown only while the turn is on screen. */
+    val reasoning: String? = null,
+    /** True only for the in-flight placeholder that is being updated by deltas. */
+    val streaming: Boolean = false,
     /**
      * False when the message was derived from local-only data (screen content,
      * on-device sensitive summaries, attachments). Such messages are excluded

@@ -8,15 +8,15 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 70 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-07, including real
-> Gemini output through an optional direct API key, Markdown-rendered replies, the
-> curated model picker, and the on-device Digital Assistant (app launch, reminders,
-> alarms, timers and the Android assistant role). Feature parity with Gemini is not
-> claimed. The reference relay is still mock-only until a server key is set; Live
-> upstream, Gemini Nano, cloud vision, AISeal and app integrations are scaffolded
-> or documented only. See `.project-memory/PROJECT_STATE.md` before relying on
-> anything.
+> **Alpha status:** the debug APK builds, 90 JVM tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-09, including real
+> Gemini output through an optional direct API key, streaming replies,
+> Markdown-rendered replies, the curated model picker, and the on-device Digital
+> Assistant (app launch, reminders, alarms, timers and the Android assistant
+> role). Feature parity with Gemini is not claimed. The reference relay is still
+> mock-only until a server key is set; Live upstream, Gemini Nano, cloud vision,
+> AISeal and app integrations are scaffolded or documented only. See
+> `.project-memory/PROJECT_STATE.md` before relying on anything.
 
 ## What works
 
@@ -38,6 +38,13 @@ explicit, revocable exception.
   custom endpoints keep manual model entry. Direct Gemini output, the model
   picker and Markdown rendering are device-verified; the reference relay is
   mock-only until a server-side API key is configured.
+- Replies stream in incrementally instead of appearing as one finished block.
+  When a provider supplies reasoning text (OpenAI-compatible reasoning fields,
+  Claude thinking deltas or Gemini thought parts), Lucent shows a collapsible
+  Reasoning section and streams it live; it never fabricates reasoning when the
+  provider exposes none. Stop cancels the HTTP call and keeps the partial text.
+- Every cloud reply remains consent-gated and local-only data (screen content,
+  images, attachments) is still structurally excluded from cloud context.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).

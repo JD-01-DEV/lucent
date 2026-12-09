@@ -81,6 +81,15 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Verify the Quick Settings tile’s locked-device path above a secure keyguard
       if the user permits a temporary lock credential; keep the current limitation
       documented otherwise.
+- [x] (2026-12-09) Add provider-native SSE streaming and a collapsible
+      reasoning display. Chat and assistant text now grow incrementally; Gemini
+      thought parts are shown only when supplied; Stop keeps the partial reply and
+      cancels the call; placeholders are excluded from the encrypted archive.
+      Added `CloudStreamingTest` (9 tests) and relay SSE mode; 90 unit tests pass.
+      Device-verified with a real Gemini key: incremental growth, reasoning
+      expand/collapse, Stop mid-stream, and persistence exactly once after a cold
+      start. OpenAI/Anthropic reasoning on device and real relay streaming remain
+      open.
 
 ## P1 — alpha hardening
 

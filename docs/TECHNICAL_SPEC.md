@@ -363,6 +363,7 @@ enter the cloud path, with the same per-request consent.
     {"role": "model", "text": "..."}
   ],
   "categories": ["GENERAL"],
+  "stream": false,
   "client": "lucent-android/0.1.0-alpha01"
 }
 ```
@@ -370,13 +371,27 @@ enter the cloud path, with the same per-request consent.
 Response:
 
 ```json
-{"text": "...", "model": "gemini-3.5-flash-lite", "mock": false}
+{"text": "...", "reasoning": "...", "model": "gemini-3.5-flash-lite", "mock": false}
 ```
 
+`reasoning` is present only when the upstream model returned thought parts.
+When `stream` is `true`, the relay answers `text/event-stream` instead:
+
+```
+data: {"text":"partial answer","reasoning":"optional partial thought"}
+
+data: {"done":true,"model":"gemini-3.5-flash-lite","mock":false}
+```
+
+Mid-stream provider errors arrive as `data: {"error":"..."}`. The client stops
+reading on `done`, `[DONE]`, stream end or cancellation. A normal reply has a 75 s
+upstream timeout; a stream gets a 180 s total cap.
+
 Rules: 512 KB body cap, 24 messages max, 8,000 chars per message, no request-body
-logging, `Cache-Control: no-store`, generic errors, 75 s upstream timeout, no
-automatic retry. In relay mode the Gemini API key exists only in the server
-environment; the client knows only the HTTPS origin.
+logging, `Cache-Control: no-store`, generic errors, 75 s upstream timeout for a
+normal reply and a 180 s total cap for a stream, no automatic retry. In relay mode
+the Gemini API key exists only in the server environment; the client knows only
+the HTTPS origin.
 
 ### 6.2 WebSocket
 
@@ -396,8 +411,15 @@ bypasses the relay:
   `Authorization: Bearer <key>`.
 - **Anthropic:** `POST <base>/messages` with `x-api-key` and
   `anthropic-version`.
-- **Gemini:** `POST <base>/models/<model>:generateContent` with
-  `x-goog-api-key`.
+- **Gemini:** `POST <base>/models/<model>:generateContent` (or
+  `:streamGenerateContent?alt=sse` when streaming) with `x-goog-api-key`.
+
+Streaming requests add `"stream": true` to the OpenAI/Anthropic body and use the
+Gemini SSE endpoint. The app sends `Accept: text/event-stream` and parses the
+provider's own event format rather than asking for a Lucent-specific envelope.
+The overall OkHttp call timeout is disabled for streams so long answers are not
+cut off; the 120 s read timeout still fails a stalled connection, and cancelling
+the collector closes the socket.
 
 Base URLs must use HTTPS; only loopback HTTP is allowed in debug builds. Request
 bodies contain the consented prompt plus cloud-safe history, never screen
@@ -412,7 +434,36 @@ use `max_completion_tokens` plus `reasoning_effort: "low"` and omit
 `2026-10-21` and omit sampling parameters because current Claude models reject
 non-default values.
 
-### 6.4 Markdown rendering and model selection
+### 6.4 Streaming and reasoning display
+
+`CloudGateway.stream()` passes through the same routing and privacy checks as
+`complete()`; there is no fallback from relay to direct or the reverse. The
+orchestrator forwards each delta through a suspend callback and accumulates the
+final text and reasoning before returning the normal `AssistantReply`. Local
+actions, screen context, attachments and consent flow are unchanged.
+
+Provider event mapping:
+
+- **OpenAI-compatible:** `choices[0].delta.content` for answer text, plus
+  `reasoning_content`, `reasoning`, or `reasoning_details[].text`.
+- **Anthropic:** `content_block_delta` events with `text_delta` or
+  `thinking_delta`; `message_stop` ends the stream.
+- **Gemini:** parts with `thought: true` are reasoning; all other text is the
+  answer. `thinkingConfig.includeThoughts` is requested only for Gemini 3/4
+  models, which accept it.
+- **Relay:** Lucent's own JSON SSE frames carrying `text`, `reasoning`, `done`,
+  `model`, `mock` and `error`.
+
+Limits: a 512,000-character cap per accumulated text/reasoning stream, a 120 s
+read timeout, and HTTP cancellation when the collector is cancelled. The UI
+shows a collapsible Reasoning section labelled “Thinking…” while deltas arrive;
+it never invents reasoning when the provider sends none. Reasoning is displayed
+and stored only as part of the encrypted reply; it is never added to future cloud
+context. Streaming placeholders are display-only and are excluded from the
+archive until the final reply replaces them. Stop keeps the partial answer,
+marks it stopped and cancels the call.
+
+### 6.5 Markdown rendering and model selection
 
 Assistant replies are parsed on-device by `MarkdownParser.kt` and rendered by
 `MarkdownText.kt`. The supported subset is headings, paragraphs, bullet and

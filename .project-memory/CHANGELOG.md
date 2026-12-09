@@ -264,3 +264,36 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   screen capture from a third-party app; camera return; Live audio. A malformed
   reminder-like command was once seen reaching cloud without an observed consent
   dialog; reproduce and audit the fallback path in the trust sprint.
+
+## 2026-12-09 — Streaming replies and provider reasoning
+
+- Added provider-native streaming: `CloudGateway.stream()` emits
+  `CloudStreamDelta(text, reasoning)` for OpenAI-compatible `stream: true`
+  responses, Anthropic `text_delta`/`thinking_delta` events, Gemini
+  `:streamGenerateContent?alt=sse` thought parts and a new relay JSON SSE mode.
+  The orchestrator forwards deltas to the chat and assistant ViewModels.
+- Added the collapsible `ReasoningSection`. Reasoning is shown only when the
+  provider actually sends it (OpenAI `reasoning_content`/`reasoning`/
+  `reasoning_details`, Anthropic thinking deltas, Gemini `thought: true` parts,
+  relay `reasoning`), is never synthesized, and is never added to future cloud
+  context. Gemini 3/4 requests opt in with `thinkingConfig.includeThoughts`.
+- Streaming placeholders are display-only and excluded from the encrypted
+  archive; the finalized reply replaces them. Stop cancels the OkHttp call, keeps
+  the partial text and records “Stopped by you”. Cloud HTTP calls now use a 120 s
+  read timeout with no overall call timeout so long streams are not cut at 90 s.
+- Chat and assistant lists follow growing replies; the typing indicator hides
+  while deltas are arriving.
+- Added `CloudStreamingTest` (9 tests) covering SSE parsing, reasoning
+  separation, stream request flags, caps and non-stream behavior. `relay/server.mjs`
+  gained the SSE `/v1/chat` mode, Gemini streaming upstream and mock streaming.
+- `assembleDebug`, `testDebugUnitTest` (90 tests) and `lintDebug` (0 errors,
+  28 warnings) pass.
+- Verified on the physical Android 16 device with a real Gemini direct key:
+  incremental chat growth (479 → 841 chars in ~3 s), incremental assistant text
+  (280 → 1,113 chars), an expandable Reasoning section containing Gemini's own
+  planning text, Stop mid-stream keeping the partial reply, and persistence of
+  the stopped reply exactly once after force-stop/relaunch. Mock relay SSE was
+  verified with `curl`.
+- Not verified: OpenAI/Anthropic reasoning on device, real relay upstream,
+  mid-stream HTTP error rendering on device, relay streaming on device after the
+  provider switch, and secure-keyguard tile behavior.

@@ -88,6 +88,7 @@ import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
 import com.lucent.assistant.ui.components.PrivacyPill
+import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.RouteBadge
 import com.lucent.assistant.ui.components.VoiceInputDialog
 import kotlinx.coroutines.launch
@@ -135,15 +136,25 @@ fun AssistantScreen(
         viewModel.confirmPendingAction()
     }
 
+    val streamingLength = state.turns.lastOrNull()?.let {
+        it.text.length + (it.reasoning?.length ?: 0)
+    } ?: 0
     LaunchedEffect(
         state.turns.size,
+        streamingLength,
         state.isWorking,
         state.pendingAction,
         state.pendingClarification,
         state.appChoices
     ) {
         val count = listState.layoutInfo.totalItemsCount
-        if (count > 0) listState.animateScrollToItem(count - 1)
+        if (count > 0) {
+            if (state.isWorking) {
+                listState.scrollToItem(count - 1)
+            } else {
+                listState.animateScrollToItem(count - 1)
+            }
+        }
     }
 
     fun requestVoice() {
@@ -490,6 +501,10 @@ private fun AssistantTurnCard(
                 }
             ) {
                 Column(Modifier.padding(15.dp)) {
+                    turn.reasoning?.takeIf { it.isNotBlank() }?.let { reasoning ->
+                        ReasoningSection(reasoning = reasoning, streaming = turn.streaming)
+                        Spacer(Modifier.height(10.dp))
+                    }
                     MarkdownText(
                         markdown = turn.text,
                         color = if (turn.isError) {

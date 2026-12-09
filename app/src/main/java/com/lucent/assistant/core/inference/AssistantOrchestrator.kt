@@ -16,6 +16,7 @@ import com.lucent.assistant.core.model.Source
 import com.lucent.assistant.core.screen.ScreenCaptureResult
 import com.lucent.assistant.core.screen.ScreenContextSource
 import com.lucent.assistant.core.screen.ScreenSnapshot
+import kotlinx.coroutines.flow.collect
 
 data class AssistantRequest(
     val prompt: String,
@@ -38,7 +39,9 @@ data class AssistantReply(
     val proposal: ActionProposal? = null,
     val isError: Boolean = false,
     val cloudSafe: Boolean = true,
-    val categories: Set<DataCategory> = emptySet()
+    val categories: Set<DataCategory> = emptySet(),
+    /** Provider-supplied reasoning; never synthesized locally. */
+    val reasoning: String? = null
 )
 
 sealed interface OrchestrationResult {
@@ -59,7 +62,10 @@ class AssistantOrchestrator(
     private val screen: ScreenContextSource
 ) {
 
-    suspend fun begin(request: AssistantRequest): OrchestrationResult {
+    suspend fun begin(
+        request: AssistantRequest,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
+    ): OrchestrationResult {
         val categories = buildSet {
             addAll(SensitivityClassifier.classify(request.prompt))
             if (request.attachment != null) add(DataCategory.IMAGE)
@@ -105,7 +111,7 @@ class AssistantOrchestrator(
             )
 
             is RoutingDecision.Cloud -> OrchestrationResult.Complete(
-                cloudReply(request, categories)
+                cloudReply(request, categories, onDelta)
             )
 
             is RoutingDecision.CloudConsentRequired -> OrchestrationResult.NeedsCloudConsent(
@@ -122,8 +128,11 @@ class AssistantOrchestrator(
         }
     }
 
-    suspend fun approveCloud(pending: PendingCloudConsent): AssistantReply =
-        cloudReply(pending.request, pending.categories)
+    suspend fun approveCloud(
+        pending: PendingCloudConsent,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
+    ): AssistantReply =
+        cloudReply(pending.request, pending.categories, onDelta)
 
     /**
      * Called only after the UI has displayed the proposal and received an
@@ -356,15 +365,41 @@ class AssistantOrchestrator(
 
     private suspend fun cloudReply(
         request: AssistantRequest,
-        categories: Set<DataCategory>
+        categories: Set<DataCategory>,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
     ): AssistantReply {
         val settingsValue = settings.settings.value
         val messages = buildCloudMessages(request)
-        val result = cloud.complete(
-            settings = settingsValue,
-            messages = messages,
-            categories = categories
-        )
+        val result = if (onDelta == null) {
+            cloud.complete(
+                settings = settingsValue,
+                messages = messages,
+                categories = categories
+            )
+        } else {
+            var terminal: CloudResult? = null
+            cloud.stream(
+                settings = settingsValue,
+                messages = messages,
+                categories = categories
+            ).collect { event ->
+                when (event) {
+                    is CloudStreamEvent.Delta -> onDelta(event.delta)
+                    is CloudStreamEvent.Done -> terminal = CloudResult.Success(
+                        text = event.text,
+                        model = event.model,
+                        mock = event.mock,
+                        providerLabel = event.providerLabel,
+                        reasoning = event.reasoning
+                    )
+
+                    is CloudStreamEvent.Failure -> terminal = CloudResult.Failure(event.userMessage)
+                }
+            }
+            terminal ?: CloudResult.Failure(
+                "The cloud request ended before a reply was produced. Nothing was retried."
+            )
+        }
         return when (result) {
             is CloudResult.Success -> AssistantReply(
                 text = result.text,
@@ -395,7 +430,8 @@ class AssistantOrchestrator(
                     emptyList()
                 },
                 cloudSafe = true,
-                categories = categories
+                categories = categories,
+                reasoning = result.reasoning
             )
 
             is CloudResult.Failure -> AssistantReply(
