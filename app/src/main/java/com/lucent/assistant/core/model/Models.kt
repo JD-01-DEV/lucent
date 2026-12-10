@@ -212,6 +212,15 @@ data class PrivacySettings(
     val trainingOptIn: Boolean = false,
     /** Read each completed assistant reply aloud with Android's default TTS. */
     val autoSpeakReplies: Boolean = false,
+    /** Start the Digital Assistant in hands-free voice conversation mode. */
+    val voiceFirstAssistant: Boolean = true,
+    /** Persist Live voice turns into encrypted Chat history instead of memory only. */
+    val saveVoiceConversations: Boolean = false,
+    /**
+     * Let a voice conversation send cloud requests, including sensitive ones,
+     * without a per-turn approval. Cloud itself must still be enabled.
+     */
+    val voiceCloudAutoApprove: Boolean = true,
     val cloudAssistantEnabled: Boolean = false,
     val cloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */

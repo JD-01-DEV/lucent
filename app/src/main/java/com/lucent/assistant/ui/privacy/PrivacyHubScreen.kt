@@ -64,8 +64,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
-import com.lucent.assistant.core.live.LiveSessionBus
-import com.lucent.assistant.core.live.LiveStatus
+import com.lucent.assistant.core.voice.VoicePhase
+import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.inference.CloudTarget
 import com.lucent.assistant.core.inference.resolveCloudTarget
 import com.lucent.assistant.core.inference.spec
@@ -100,7 +100,7 @@ fun PrivacyHubScreen(
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
     val activity by container.activityRepository.archive.collectAsStateWithLifecycle()
     val grants by container.consentManager.ledger.grants.collectAsStateWithLifecycle()
-    val liveState by LiveSessionBus.state.collectAsStateWithLifecycle()
+    val voiceState by VoiceSessionBus.state.collectAsStateWithLifecycle()
     val screenConnected by ScreenContextProvider.connected.collectAsStateWithLifecycle()
 
     var resumeTick by remember { mutableStateOf(0) }
@@ -142,7 +142,8 @@ fun PrivacyHubScreen(
     }
 
     val screenEnabled = ScreenAccess.isEnabled(context) || ScreenContextProvider.isAvailable()
-    val micLive = liveState.status == LiveStatus.CONNECTED && liveState.microphoneActive
+    val micLive = voiceState.active && voiceState.phase == VoicePhase.LISTENING
+    val ttsLive = voiceState.active && voiceState.phase == VoicePhase.SPEAKING
     val cloudTarget = resolveCloudTarget(settings)
     val cloudDestination = when (cloudTarget) {
         is CloudTarget.Relay -> "Relay: ${cloudTarget.host}"
@@ -198,8 +199,8 @@ fun PrivacyHubScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     PrivacyDot(active = micLive, label = "Microphone")
+                    PrivacyDot(active = ttsLive, label = "Speech output")
                     PrivacyDot(active = screenConnected, label = "Screen reader")
-                    PrivacyDot(active = liveState.status == LiveStatus.CONNECTED, label = "Live relay")
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(

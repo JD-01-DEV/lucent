@@ -352,3 +352,31 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   no TTS session ran on relaunch (history not replayed). A screenshot confirmed
   the stacked header. `assembleDebug`, 96 JVM tests and `lintDebug` (0 errors,
   28 warnings) pass.
+
+## 2026-12-10 — Hands-free voice conversation, voice-first assistant
+
+- Replaced the mock Live relay surface with a working hands-free conversation:
+  Android `SpeechRecognizer` captures one turn, the existing privacy router
+  answers, Android `TextToSpeech` reads the reply, and the recognizer reopens
+  automatically. A tap stops speech; there is no barge-in, so the microphone is
+  cancelled while TTS speaks.
+- Added a shared `VoiceRecognizer` wrapper, `VoiceReplyEffect`,
+  `VoiceSessionBus` phase state, and a TTS completion callback. Added visible
+  Listening/Thinking/Speaking/Paused/Confirmation status in Live and the Digital
+  Assistant, plus Privacy Hub dots for microphone and speech output.
+- Added global **Settings → Voice conversation** controls: voice-first assistant,
+  save-vs-temporary transcripts, hands-free cloud sends, and Auto-speak. Voice
+  transcripts are memory-only unless saving and chat history are both enabled.
+- Made the Digital Assistant voice-first when microphone consent already exists,
+  with a visible voice bar, Stop/End controls, background pause with mic-tap
+  resume, and a text fallback that pauses the loop. Side-effecting actions still
+  require the on-screen confirmation card.
+- Retired the PCM16 `LiveSessionService`, `LiveSessionBus`, the manifest service,
+  and the foreground-service microphone permissions. The relay's `/v1/live`
+  endpoint remains documented as an unused legacy seam.
+- Device-verified on the physical Android 16 device: mic consent, Listening,
+  routed cloud reply, TTS Speaking, Stop interrupting back to Listening,
+  automatic listening after TTS, temporary retention, the timer confirmation
+  card with Cancel returning to Listening, voice-first assistant startup, and a
+  typed voice turn. `assembleDebug`, 96 JVM tests and `lintDebug` (0 errors,
+  34 warnings) pass.

@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-09
+Last updated: 2026-12-10
 
 ## One-line status
 
@@ -10,18 +10,21 @@ cloud path (self-hosted relay or optional direct provider), streaming
 Markdown-rendered replies with provider-supplied reasoning, a curated model
 picker, an on-device Digital Assistant, Android-default voice dictation and
 spoken replies, per-message Copy/Edit/Speak tools, a persistent Auto-speak
-toggle, and a mock Live voice transport. The debug app builds, 96 JVM tests pass, lint is clean, and a broad feature pass has
+toggle, and hands-free STT/TTS voice conversation on Live and in the assistant.
+The debug app builds, 96 JVM tests pass, lint has 0 errors, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
-scopes, encrypted persistence, deletion, Live start/stop, and assistant app
+scopes, encrypted persistence, deletion, hands-free voice conversation, and assistant app
 launch/reminders/alarms/timers plus the Android assistant role. The 2026-12-08
 polish pass added ambiguous-app selection, private reminder notifications with
 Done/Snooze, notification-denial handling, a verified Doze-delayed delivery, and
-an “Ask Lucent” Quick Settings tile. The relay remains mock-only until a server
-key is configured. Real Gemini Live, Gemini Nano, cloud vision, AISeal,
-third-party OAuth integrations, screen automation and a third-party
-screen-context trigger are not implemented.
+an “Ask Lucent” Quick Settings tile. The 2026-12-10 voice pass replaced the
+relay PCM mock with Android STT/TTS conversation, added global voice settings and
+a voice-first assistant, and removed the foreground Live relay service. The relay
+remains mock-only until a server key is configured. A real Gemini Live audio
+bridge, Gemini Nano, cloud vision, AISeal, third-party OAuth integrations, screen
+automation and a third-party screen-context trigger are not implemented.
 
 ## Build and test verification
 
@@ -35,7 +38,7 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
   4 Markdown inline, 5 speech text/chunking, 17 Digital Assistant parser/action,
   7 app matcher, 4 reminder retention/snooze.
-- `./gradlew lintDebug` — **passed** on 2026-12-09 with 0 errors and 28 warnings
+- `./gradlew lintDebug` — **passed** on 2026-12-10 with 0 errors and 34 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08 and
   2026-12-09 on a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi.
@@ -44,15 +47,18 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   consent, relay validation/clear, direct-provider selection and key entry, real
   Gemini output, the Gemini model dropdown, Markdown-rendered replies, encrypted
   photo attachment, history persistence, activity, chats/activity/all-data
-  deletion, Live start/stop with a microphone foreground notification,
-  screen-context own-package exclusion, and the Digital Assistant (invocation,
+  deletion, screen-context own-package exclusion, and the Digital Assistant (invocation,
   app launch and ambiguity chooser, reminders, alarms, timers, assistant role,
   notification actions, permission denial, Doze delay, Quick Settings tile,
   Android default STT/TTS and per-message Copy/Edit/Speak) were exercised with no
   crash-buffer entries after the fixes below. The later 2026-12-09 polish pass
   verified the assistant-only Speak row, the persistent Auto-speak toggle (new
   reply spoken with it on, silence with it off, no history replay after relaunch)
-  and the Chat header label stacked below the screen indicator.
+  and the Chat header label stacked below the screen indicator. The later
+  2026-12-10 pass verified the Live hands-free loop end-to-end with typed input for
+  deterministic testing: consent, Listening, routed reply, TTS interrupt/resume,
+  automatic listening after TTS, temporary retention, the action confirmation
+  card, and voice-first assistant startup with a visible voice-status bar.
 - **Relay runtime — verified** on 2026-12-05 with Node 26.14.0: health, mock chat,
   invalid-request handling and Live WebSocket start/stop passed, and prompt
   content did not appear in logs. **App-to-relay requests verified** in mock mode
@@ -63,7 +69,7 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   attachment. No plaintext key appeared in app-private files or logcat. The
   2026-12-07 build added the model dropdown and Markdown rendering (below).
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
-  real relay upstream, Live audio quality or upstream Gemini Live,
+  real relay upstream, a real barge-in/Gemini Live audio bridge,
   power-button assistant invocation (OEM-reserved on the test device), Quick
   Settings tile behavior above a secure keyguard (the test device has no secure
   lock credential), camera capture/return, screen capture while a third-party app
@@ -136,8 +142,11 @@ green JVM build.
   code and HTTPS links. Remote images render as alt text and are never fetched.
 - Accessibility screen provider/service with password redaction and strict
   node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
-- Live foreground service streaming PCM16 to a relay WebSocket, in-memory
-  transcript bus, STOP, persistent notification, and API 29/30+ handling.
+- Hands-free voice conversation: Android `SpeechRecognizer` loop, Android
+  `TextToSpeech` playback with completion callbacks, tap-to-interrupt/stop,
+  lifecycle pause, silence retry with Resume, visible phase bar, and a shared
+  in-memory `VoiceSessionBus` used by Privacy Hub/Settings indicators. The Live
+  tab now owns this loop; the old PCM relay service and bus were removed.
 - Chat ViewModel: threads, encryption, screen questions, cloud consent,
   action confirmation, cancellation, attachments, data-deletion refresh.
 - Compose UI: chat with rich cards/image attachments/history sheet, onboarding,
@@ -422,9 +431,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 ## Partial / scaffolded
 
-- **Live voice:** app transport and foreground lifecycle verified; relay discards
-  audio; no upstream Gemini Live, no translation, no notification-denial test and
-  no independent audio-framing verification.
+- **Voice conversation:** turn-based STT/TTS verified on the physical device,
+  including automatic listening after TTS and tap-to-interrupt. There is no
+  barge-in, no bidirectional Gemini Live audio, no 45+ language translation, and
+  the recognizer/TTS quality depends on the system service selected in Android.
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
 - **Images:** photo-picker encryption and display verified; camera launched but
   capture/return was not completed; no vision understanding.
@@ -442,10 +452,11 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   content or automate its UI.
 - **Speech limits:** voice input and speech output use whichever recognizer and
   TTS engine the user has selected in Android Settings. The recognizer may be
-  cloud-backed, and TTS may need a network voice download. Auto-speak uses the
-  same system engine and speaks only newly finished replies. Lucent stores no
-  audio or synthesized speech, but it cannot guarantee the system service is
-  offline.
+  cloud-backed, and TTS may need a network voice download. Auto-speak and the
+  hands-free loop use the same system engine and speak only newly finished
+  replies. Lucent stores no audio or synthesized speech, but it cannot guarantee
+  the system service is offline. Voice transcripts are memory-only unless the
+  user turns on both chat history and **Save voice conversations**.
 - **Digital Assistant limits:** deterministic command set only; unknown phrasing
   falls back to the normal assistant. Power-button/corner gestures are OEM/system
   controlled; the Quick Settings tile is the role-independent entry point, but
@@ -480,8 +491,9 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
    the one-time cloud disclosure, and “remember to …”/“don’t forget to …” now stay
    local, but the user-facing distinction is subtle. Keep the sensitive-only model
    unless this policy is deliberately changed.
-4. Complete camera capture/return and Live audio-framing tests; verify Live on
-   Android 13+/16 with notification permission denied.
+4. Complete camera capture/return; the legacy `/v1/live` PCM endpoint is unused
+   and should either be removed from the relay or kept documented as a future
+   bidirectional-audio seam.
 5. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
 6. Harden the relay with authentication, rate limiting and a TLS deployment
@@ -494,7 +506,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 ## Defaults
 
 - Cloud off, history on, auto-delete 3 months, training off, no telemetry.
-- Sensitive cloud requests ask every time; screen/images never use cloud.
+- Voice-first assistant on; voice transcripts temporary unless the user enables
+  saving; hands-free cloud sends on, but only after the global cloud opt-in.
+- Sensitive text/typed cloud requests ask every time; a hands-free voice turn may
+  auto-send when **Hands-free cloud sends** is enabled. Screen/images never use cloud.
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
   provider switch. All cloud endpoints require HTTPS (debug loopback exception).
 - Assistant commands parse on-device; side-effecting actions require confirmation.

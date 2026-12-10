@@ -155,20 +155,20 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-09 (Gradle 8.10.2, JDK 17, SDK 35).
+- `assembleDebug`: **passed** on 2026-12-10 (Gradle 8.10.2, JDK 17, SDK 35).
 - `testDebugUnitTest`: **passed**, 96 tests: 8 router, 19 cloud-provider,
   9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 5 speech
   text/chunking, 17 Digital Assistant parser/action, 7 app matcher, 4 reminder
   retention/snooze.
-- `lintDebug`: **passed** on 2026-12-09 with 0 errors and 28 warnings (dependency
-  updates, Compose style, and a frequently-changing-state performance warning).
+- `lintDebug`: **passed** on 2026-12-10 with 0 errors and 34 warnings (dependency
+  updates, Compose style, and frequently-changing-state performance warnings).
   Re-run after UI changes.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,
-  history persistence, activity and deletion, Live start/stop with microphone FGS
-  notification, screen own-package exclusion and FLAG_SECURE. The 2026-12-06 pass
+  history persistence, activity and deletion, screen own-package exclusion and
+  FLAG_SECURE. The 2026-12-06 pass
   added a real direct Gemini key, real replies, sensitive approve/decline, a
   transient 503 surfaced without a key leak, and a local-only attachment. The
   2026-12-07 pass added the Gemini model dropdown, Markdown rendering, and the
@@ -177,12 +177,16 @@ for normal development.
   one-minute timer in Fossify Clock, and a past-time refusal). The 2026-12-08 pass
   verified app ambiguity, private reminder notifications with working Snooze and
   cold-start Done, notification denial with a saved-reminder warning, Doze-delayed
-  delivery with the screen off, and the Quick Settings tile. No crash-buffer
-  entries in the final pass. Secure-keyguard tile behavior, microphone/camera
-  denial, third-party screen capture, power-button invocation, camera
-  capture/return and Live audio quality remain unverified; direct
-  OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch also
-  remain unverified.
+  delivery with the screen off, and the Quick Settings tile. The 2026-12-09 pass
+  added streaming/provider reasoning, Stop mid-stream, Android STT/TTS, message
+  tools and Auto-speak. The 2026-12-10 pass exercised the hands-free voice loop on
+  Live and in the assistant (consent, Listening, routed reply, TTS interrupt,
+  auto-listen after TTS, temporary retention, action confirmation, voice-first
+  startup). No crash-buffer entries in the final pass. Secure-keyguard tile
+  behavior, microphone/camera denial, third-party screen capture, power-button
+  invocation, camera capture/return, voice background/revocation regression tests,
+  and direct OpenAI/Anthropic/OpenRouter keys plus saved-key clearing on provider
+  switch remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

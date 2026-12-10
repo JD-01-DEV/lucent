@@ -37,7 +37,9 @@
 - Local engine: `core/inference/OnDeviceEngine.kt`.
 - Nano seam: `GeminiNanoEngine` in the same file.
 - Screen: `service/ScreenContextService.kt`, `core/screen/ScreenContext.kt`.
-- Live: `service/LiveSessionService.kt`, `core/live/LiveSessionBus.kt`.
+- Voice: `ui/live/LiveViewModel.kt`, `ui/live/LiveScreen.kt`,
+  `ui/components/VoiceRecognizer.kt`, `ui/components/VoiceReply.kt`,
+  `core/voice/VoiceSessionBus.kt`.
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
 - Relay: `relay/server.mjs`, `relay/README.md`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
@@ -45,11 +47,12 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-09:** `assembleDebug`, 96 unit
-  tests and `lintDebug` passed with the checked-in wrapper. A physical Android 16
-  device exercised onboarding, local chat/summary/quiz, relay mock + consent,
-  consent scopes, history persistence, activity/deletion, Live start/stop, screen
-  own-package exclusion, a real direct Gemini request with an encrypted key,
+- **Build and device pass verified on 2026-12-10:** `assembleDebug`, 96 unit
+  tests and `lintDebug` (0 errors) passed with the checked-in wrapper. A physical
+  Android 16 device exercised onboarding, local chat/summary/quiz, relay mock +
+  consent, consent scopes, history persistence, activity/deletion, hands-free
+  voice conversation, screen own-package exclusion, a real direct Gemini request
+  with an encrypted key,
   streaming replies with provider reasoning, Stop mid-stream, the Gemini model
   dropdown, Markdown-rendered replies, Android default STT/TTS, per-message
   Copy/Edit/Speak, and the Digital Assistant
@@ -80,8 +83,11 @@
 - **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
   foreground; the service excludes its own package, so the target app is not read.
   Fix the trigger, not the redaction/bounds.
-- **Live is mock-only:** audio is discarded by the relay. Start/STOP and the FGS
-  notification are device-verified; upstream Gemini Live and audio quality are not.
+- **Voice is turn-based, not Gemini Live:** the app uses Android STT/TTS and does
+  not stream audio to the relay. There is no barge-in. The recognizer may be
+  network-backed and TTS may need a downloaded voice; Lucent stores neither.
+  Leaving the screen must release both, and voice turns must stay memory-only
+  unless history + save-voice are both enabled.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key, including
   SSE streaming and thought display; OpenRouter, OpenAI and Anthropic are covered
@@ -120,8 +126,8 @@
 3. Run the trust/coverage sprint: real-key OpenRouter/OpenAI/Anthropic tests,
    model dropdowns, GPT reasoning and Claude sampling compatibility, saved-key
    clearing on provider switch, then the assistant fallback-consent audit.
-4. Complete camera capture/return and independently validate Live audio framing;
-   verify Live on Android 13+/16 with notification permission denied.
+4. Complete camera capture/return and add voice regression tests for background
+   pause/resume, microphone revocation, and TTS failure.
 5. Add relay auth and a deployment example; only then test a real relay upstream.
 6. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.

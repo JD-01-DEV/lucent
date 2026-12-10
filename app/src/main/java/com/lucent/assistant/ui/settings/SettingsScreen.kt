@@ -19,9 +19,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mail
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Search
@@ -29,9 +32,11 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,9 +58,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.BuildConfig
-import com.lucent.assistant.core.live.LiveSessionBus
-import com.lucent.assistant.core.live.LiveStatus
-import com.lucent.assistant.service.LiveSessionService
+import com.lucent.assistant.core.voice.VoicePhase
+import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ClickableInfoRow
 import com.lucent.assistant.ui.components.PrivacyPill
@@ -72,14 +76,15 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
-    val liveState by LiveSessionBus.state.collectAsStateWithLifecycle()
-    val micLive = liveState.status == LiveStatus.CONNECTED && liveState.microphoneActive
+    val voiceState by VoiceSessionBus.state.collectAsStateWithLifecycle()
+    // The recognizer only runs during LISTENING; speaking and thinking phases
+    // are still an active voice session, but the microphone itself is off.
+    val micLive = voiceState.active && voiceState.phase == VoicePhase.LISTENING
+    val voiceActive = voiceState.active
 
     var notice by remember { mutableStateOf<String?>(null) }
     var showPrivacySummary by remember { mutableStateOf(false) }
     var showOnboardingAgain by remember { mutableStateOf(false) }
-
-    val active = liveState.status == LiveStatus.CONNECTED || liveState.status == LiveStatus.CONNECTING
 
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
     var roleRefresh by remember { mutableIntStateOf(0) }
@@ -238,6 +243,111 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
 
             SectionCard(
+                title = "Voice conversation",
+                subtitle = "Hands-free STT and TTS. Audio and synthesized speech are never stored."
+            ) {
+                VoiceSettingRow(
+                    title = "Open the assistant hands-free",
+                    description = "Start listening and continue turn by turn when the Digital Assistant opens. Chat stays text-first.",
+                    icon = Icons.Outlined.Mic
+                ) {
+                    Switch(
+                        checked = settings.voiceFirstAssistant,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update { it.copy(voiceFirstAssistant = enabled) }
+                                notice = if (enabled) {
+                                    "The assistant will open with the microphone ready when consent allows."
+                                } else {
+                                    "The assistant opens in text mode. Tap the microphone to start a voice session."
+                                }
+                            }
+                        }
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                VoiceSettingRow(
+                    title = "Save voice conversations",
+                    description = when {
+                        !settings.historyEnabled ->
+                            "Chat history is off, so voice turns stay temporary even if this is on."
+                        settings.saveVoiceConversations ->
+                            "Transcripts are appended to encrypted Chat history in this app."
+                        else ->
+                            "Temporary. Transcripts stay in memory and disappear when the screen or session ends."
+                    },
+                    icon = Icons.Outlined.Security
+                ) {
+                    Switch(
+                        checked = settings.saveVoiceConversations && settings.historyEnabled,
+                        enabled = settings.historyEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update { it.copy(saveVoiceConversations = enabled) }
+                                notice = if (enabled) {
+                                    "Saved voice turns use the same encrypted Chat storage as typing."
+                                } else {
+                                    "Voice conversations are temporary again. Nothing new is written to disk."
+                                }
+                            }
+                        }
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                VoiceSettingRow(
+                    title = "Hands-free cloud sends",
+                    description = when {
+                        !settings.cloudAssistantEnabled ->
+                            "Cloud is off. Voice turns answer locally only."
+                        settings.voiceCloudAutoApprove ->
+                            "General and sensitive voice requests may go to the cloud without a per-turn prompt."
+                        else ->
+                            "Sensitive voice requests pause for an on-screen approval."
+                    },
+                    icon = Icons.Outlined.Cloud
+                ) {
+                    Switch(
+                        checked = settings.voiceCloudAutoApprove,
+                        enabled = settings.cloudAssistantEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update { it.copy(voiceCloudAutoApprove = enabled) }
+                                notice = if (enabled) {
+                                    "Voice turns will not stop for per-request cloud approval. The global cloud opt-in still applies."
+                                } else {
+                                    "Sensitive voice turns pause for on-screen approval."
+                                }
+                            }
+                        }
+                    )
+                }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                VoiceSettingRow(
+                    title = "Read replies aloud",
+                    description = "Use Android's default text-to-speech engine for replies in Chat and the assistant.",
+                    icon = Icons.Outlined.GraphicEq
+                ) {
+                    Switch(
+                        checked = settings.autoSpeakReplies,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update { it.copy(autoSpeakReplies = enabled) }
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Voice uses the system speech service. Lucent does not keep recordings, raw audio, or " +
+                        "synthesized-speech files. Side-effecting actions still need an on-screen confirmation.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard(
                 title = "App integrations",
                 subtitle = "Planned; no OAuth tokens or connectors are present in this alpha."
             ) {
@@ -259,11 +369,15 @@ fun SettingsScreen(
 
             SectionCard(
                 title = "Session",
-                subtitle = "End “this chat” permissions and any active Live stream."
+                subtitle = "End “this chat” permissions and any active voice session."
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PrivacyPill(
-                        if (micLive) "Microphone live" else "No microphone session",
+                        when {
+                            micLive -> "Microphone live"
+                            voiceActive -> "Voice session active"
+                            else -> "No microphone session"
+                        },
                         icon = Icons.Outlined.StopCircle,
                         tint = if (micLive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                     )
@@ -274,8 +388,8 @@ fun SettingsScreen(
                     onClick = {
                         scope.launch {
                             container.consentManager.endSession()
-                            if (active) LiveSessionService.stop(context)
-                            notice = "Session grants revoked. Always-grants remain until you revoke them in Privacy Hub."
+                            notice = "Session grants revoked. Close the assistant or Live screen to release the " +
+                                "microphone. Always-grants remain until you revoke them in Privacy Hub."
                         }
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -409,6 +523,25 @@ private fun IntegrationRow(
             }
             Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+}
+
+@Composable
+private fun VoiceSettingRow(
+    title: String,
+    description: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    control: @Composable () -> Unit
+) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(8.dp))
+        control()
     }
 }
 

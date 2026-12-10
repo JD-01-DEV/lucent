@@ -36,7 +36,10 @@
 - Spoken replies, synthesized by Android's default TTS engine on explicit request;
   Lucent does not store audio or synthesized speech.
 - Clipboard copies, written only when you tap Copy; Lucent does not retain them.
-- Live audio, streamed only during a session and not saved by Lucent.
+- Voice conversation transcripts: memory only by default. If you enable
+  **Save voice conversations** *and* chat history, completed text turns are
+  written to the same encrypted Chat archive. Raw audio and synthesized speech
+  are never stored by Lucent.
 - Activity metadata (event type, route, coarse category, time), if history is on.
 - App settings, consent scopes, relay URL and, if you opt in, an encrypted
   direct-provider API key.
@@ -66,7 +69,7 @@
 | Optional cloud answers | Prompt, cloud-safe history | Explicit consent |
 | Voice dictation | Microphone audio | Explicit consent |
 | Speech output | Selected message text | User action |
-| Live voice session | Audio stream | Explicit consent |
+| Hands-free voice conversation | Microphone audio (system STT), transcript text | Explicit consent |
 | Safety and abuse prevention | Coarse categories, relay metadata | Legitimate interests / legal obligation |
 | User controls and deletion | Settings, activity metadata | Consent / legal obligation |
 
@@ -77,11 +80,14 @@ local requirements.]`
 
 - Per-use scopes: once, this chat, always.
 - Android runtime permissions are requested lazily, with an in-app explanation.
-- Cloud has a separate opt-in; sensitive categories require a one-time approval
-  for every request.
+- Cloud has a separate opt-in; sensitive categories normally require a one-time
+  approval for every request. Hands-free voice can skip the per-turn prompt only
+  when the user enables **Hands-free cloud sends** in Settings; the global cloud
+  opt-in still applies, and the setting is disclosed next to the control.
 - The privacy hub shows active indicators, permission state, route receipts and
   deletion controls.
-- Ending a session revokes "this chat" grants and stops Live.
+- Ending a session revokes "this chat" grants; leaving Live or the assistant
+  stops the recognizer and any spoken reply.
 - Withdrawing consent prevents future processing; it does not erase data already
   processed by an independent relay operator, except as described below.
 
@@ -91,7 +97,8 @@ local requirements.]`
   delete them.
 - Activity metadata: same retention setting; capped on-device.
 - Screen snapshots: memory only, discarded after the local reply.
-- Live audio/captions: memory only, discarded when the session/process ends.
+- Voice transcripts: memory only unless saving is enabled; audio and synthesized
+  speech are never stored by Lucent.
 - Spoken replies: not stored by Lucent; the system TTS engine governs any
   downloaded voice or network use.
 - Clipboard copies: not retained by Lucent; Android and the receiving app control

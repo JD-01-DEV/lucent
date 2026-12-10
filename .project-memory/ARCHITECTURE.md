@@ -16,7 +16,8 @@ UI (Compose)
   │         maps, dialer, clock alarms/timers)
   │           └── ReminderRepository → ReminderScheduler (WorkManager)
   ├── MarkdownText / MarkdownParser (local reply rendering)
-  ├── LiveScreen (LiveSessionBus/Service)
+  ├── LiveScreen + LiveViewModel (hands-free voice loop)
+  ├── VoiceSessionBus (phase/mic/TTS indicators)
   ├── PrivacyHubScreen
   ├── SettingsScreen
   └── OnboardingScreen
@@ -58,8 +59,10 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   provider from `PrivacySettings`, builds provider-specific requests, parses
   responses, redacts errors and refuses to run when cloud is off.
 - **Repositories/stores** encrypt at rest and expose StateFlows.
-- **Services** own OS integration: Accessibility snapshots and Live foreground
-  audio. They publish only in-memory state.
+- **Services** own OS integration: Accessibility snapshots and the assistant
+  tile. They publish only in-memory state. Voice is a screen-owned ViewModel
+  loop, not a background service: `SpeechRecognizer`, `TextToSpeech` and
+  `VoiceSessionBus` status are released when the surface leaves composition.
 
 ## Key invariants
 
@@ -99,8 +102,12 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 - Store reads/writes use a per-store `Mutex` and `Dispatchers.IO`.
 - `ChatViewModel` launches generation in `viewModelScope`; STOP cancels the job and
   appends a local "stopped" message.
-- `LiveSessionService` runs its own `SupervisorJob + Dispatchers.IO`, streams
-  100 ms PCM16 frames, and keeps transcripts only in `LiveSessionBus` memory.
+- `LiveViewModel` owns the Live voice transcript in memory, calls the same
+  `AssistantOrchestrator`, and persists turns only when both history and
+  **Save voice conversations** are enabled. `AssistantScreen` keeps its own loop
+  state and forwards speech completion back into the recognizer start.
+- Voice phase, microphone and TTS indicators live in `VoiceSessionBus` and are
+  cleared when the owning surface disposes.
 - The Activity-scoped `ChatViewModel` survives tab switches.
 
 ## Storage

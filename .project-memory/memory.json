@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-09",
+  "updatedAt": "2026-12-10",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Streaming replies, provider reasoning, reminder synonyms, Android-default STT/TTS and per-message Copy/Edit/Speak are device-verified. Next: trust/coverage sprint \u2014 real-key OpenRouter/OpenAI/Anthropic tests (including reasoning payloads), saved-key clearing on provider switch, instrumented consent/retention/deletion tests, and a policy decision on whether every general cloud turn needs per-request consent.",
+  "currentFocus": "Hands-free STT/TTS voice conversation, global voice settings, and a voice-first Digital Assistant are device-verified. Next: voice regression tests for background/revocation, instrumented consent/retention/deletion tests, real-key OpenRouter/OpenAI/Anthropic verification, and the remaining screen-context trigger gap.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-09",
+    "verifiedAt": "2026-12-10",
     "unitTestCount": 96,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (96 tests) and lintDebug (0 errors, 28 warnings) passed on 2026-12-09 with Gradle 8.10.2, JDK 17 and Android SDK 35. The debug APK ran on a physical Android 16 device: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted photo attachment, history persistence, activity/deletion, Live start/stop with FGS notification, screen own-package exclusion, a real direct Gemini request with an encrypted key, streaming replies, provider reasoning display, Stop mid-stream, the Gemini model dropdown, Markdown rendering, and the Digital Assistant (role/in-app/notification/tile invocation, app ambiguity chooser, streamed assistant turns, encrypted reminder create/list/delete/delivery, private Done/Snooze actions, notification denial, Doze-delayed delivery, alarm and timer handoff, past-time refusal, a locally clarified \u201cremember to \u2026\u201d reminder, Android default STT/TTS, and per-message Copy/Edit/Speak. Sensitive approve/decline, transient 503 handling, model switch and local-only attachment behavior were verified; app-private files and logs contained no plaintext key, prompt or output. Power-button hold is OEM-reserved; secure-keyguard tile behavior is unverified. OpenAI/Anthropic/OpenRouter real keys and their reasoning on device, saved-key clearing on provider switch, relay streaming/upstream, mid-stream error rendering, Live upstream, third-party screen capture and camera capture/return remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (96 tests) and lintDebug (0 errors, 34 warnings) passed on 2026-12-10 with Gradle 8.10.2, JDK 17 and Android SDK 35. Device pass: onboarding, local chat/summary/quiz, relay mock + sensitive consent, consent scopes, encrypted attachment, history persistence, activity/deletion, hands-free voice conversation (consent, Listening, routed reply, TTS interrupt/resume, auto-listen after TTS, temporary retention, action confirmation, voice-first assistant startup), screen own-package exclusion, real direct Gemini streaming/reasoning, and the Digital Assistant. No audio or synthesized speech is stored. Power-button hold is OEM-reserved; secure-keyguard tile behavior, mic/camera denial, third-party screen capture, camera capture/return, voice background/revocation regression tests, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -31,7 +31,6 @@
     "consent ledger with once/session/always scopes",
     "privacy router and cloud consent flow",
     "local-only Accessibility screen snapshots",
-    "Live PCM16 transport to relay mock with foreground indicator",
     "Privacy Hub activity/retention/deletion controls",
     "Compose chat, onboarding, Live, Privacy and Settings UI",
     "self-hosted Node relay with health, chat and Live mock endpoints",
@@ -52,12 +51,11 @@
     "Digital Assistant parser/action tests (17), app matcher tests (7) and reminder retention/snooze tests (4)",
     "provider-native SSE streaming for OpenAI-compatible, Anthropic, Gemini and the relay, with incremental chat/assistant rendering",
     "collapsible provider-supplied reasoning (OpenAI reasoning fields, Claude thinking deltas, Gemini thought parts), never synthesized or sent back as cloud context",
-    "Stop mid-stream keeping partial text with a \u201cStopped by you\u201d route; streamed placeholders excluded from the encrypted archive",
+    "Stop mid-stream keeping partial text with a “Stopped by you” route; streamed placeholders excluded from the encrypted archive",
     "consent once/session/always scopes exercised on device; session ended on new chat",
     "encrypted photo-picker attachment and honest no-vision response",
     "history persistence across restart after fixing cold-start retention data loss",
     "chat/activity/all-data deletion; full wipe also removes consent and relay settings",
-    "Live start/stop, microphone FGS notification and service teardown",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
     "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (96 passing)",
@@ -68,13 +66,17 @@
     "technical spec, privacy outline, project memory",
     "streaming parser/request tests (9) covering SSE, reasoning separation, caps and non-stream behavior",
     "Android default STT/TTS: system SpeechRecognizer behind the consent ledger and system TextToSpeech with per-message Speak/Stop; no audio stored",
-    "per-message Copy/Edit/Speak tools on Chat and Digital Assistant bubbles; edit truncates later turns and resubmits through the normal router"
+    "per-message Copy/Edit/Speak tools on Chat and Digital Assistant bubbles; edit truncates later turns and resubmits through the normal router",
+    "hands-free Android STT/TTS voice conversation on Live and in the assistant: speak → route → speak reply → listen again, tap to interrupt, no barge-in",
+    "global voice settings: voice-first assistant, save-vs-temporary transcripts, hands-free cloud sends, Auto-speak",
+    "visible voice phase bar and Privacy Hub microphone/speech-output indicators via VoiceSessionBus",
+    "voice transcripts persisted only when history and save-voice are both enabled; no audio or synthesized speech stored",
+    "legacy LiveSessionService/LiveSessionBus and foreground microphone permissions removed; /v1/live documented as unused"
   ],
   "scaffoldedOrMissing": [
     "OpenAI/Anthropic reasoning display on device and real-key OpenRouter/OpenAI/Anthropic streaming tests",
     "real relay streaming/upstream and mid-stream HTTP error rendering on device",
     "real Gemini Nano inference",
-    "real Gemini Live upstream and 45+ language translation",
     "cloud vision / image understanding",
     "AISeal isolation",
     "OAuth app integrations",
@@ -86,11 +88,12 @@
     "real model output through the relay (mock only so far)",
     "real-key OpenRouter, OpenAI and Anthropic direct calls",
     "clearing a saved direct key by switching providers (code path exists, device test pending)",
-    "Live upstream Gemini audio and audio-framing verification",
     "microphone/camera denial and revoke-in-Android-Settings fail-closed tests",
     "camera capture/return (system camera launched)",
     "instrumented tests",
-    "emulator testing (blocked: no KVM, TCG crashes)"
+    "emulator testing (blocked: no KVM, TCG crashes)",
+    "bidirectional Gemini Live audio bridge and barge-in (voice is turn-based STT/TTS)",
+    "voice regression tests for background pause/resume, mic revocation and TTS failure"
   ],
   "privacyInvariants": [
     "screen content and attachments never go to cloud",
@@ -106,14 +109,20 @@
     "reminder notifications are private on the lock screen with a generic public version; fired reminders are retained encrypted for at most 24 hours for Done/Snooze",
     "the Quick Settings tile uses unlockAndRun so assistant content is not shown above the keyguard",
     "no training pipeline",
-    "deletion removes encrypted files and attachment ciphertext; all-data wipe also clears reminders, consent and relay settings"
+    "deletion removes encrypted files and attachment ciphertext; all-data wipe also clears reminders, consent and relay settings",
+    "voice audio and synthesized speech are never written to disk; transcripts are memory-only unless history + save-voice are both enabled",
+    "hands-free cloud auto-approval applies only to voice turns and only when the user enables it; the global cloud opt-in still applies"
   ],
   "defaults": {
     "cloudAssistantEnabled": false,
     "historyEnabled": true,
     "autoDeleteMonths": 3,
     "trainingOptIn": false,
-    "telemetry": false
+    "telemetry": false,
+    "voiceFirstAssistant": true,
+    "saveVoiceConversations": false,
+    "voiceCloudAutoApprove": true,
+    "autoSpeakReplies": false
   },
   "keyFiles": [
     "app/src/main/java/com/lucent/assistant/LucentApp.kt",
@@ -133,7 +142,6 @@
     "app/src/main/java/com/lucent/assistant/core/data/Repositories.kt",
     "app/src/main/java/com/lucent/assistant/core/crypto/EncryptedStores.kt",
     "app/src/main/java/com/lucent/assistant/service/ScreenContextService.kt",
-    "app/src/main/java/com/lucent/assistant/service/LiveSessionService.kt",
     "app/src/main/java/com/lucent/assistant/ui/chat/ChatViewModel.kt",
     "app/src/main/java/com/lucent/assistant/ui/chat/ChatScreen.kt",
     "app/src/main/java/com/lucent/assistant/ui/components/ReasoningSection.kt",
@@ -146,21 +154,26 @@
     "app/src/main/java/com/lucent/assistant/ui/components/VoiceInputDialog.kt",
     "app/src/main/java/com/lucent/assistant/ui/components/SpeechPlayback.kt",
     "app/src/main/java/com/lucent/assistant/ui/components/SpeechText.kt",
-    "app/src/main/java/com/lucent/assistant/ui/components/MessageActions.kt"
+    "app/src/main/java/com/lucent/assistant/ui/components/MessageActions.kt",
+    "app/src/main/java/com/lucent/assistant/ui/live/LiveViewModel.kt",
+    "app/src/main/java/com/lucent/assistant/ui/live/LiveScreen.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/VoiceRecognizer.kt",
+    "app/src/main/java/com/lucent/assistant/ui/components/VoiceReply.kt",
+    "app/src/main/java/com/lucent/assistant/core/voice/VoiceSessionBus.kt"
   ],
   "nextTasks": [
+    "add voice regression coverage for background pause/resume, microphone revocation and TTS failure",
     "decide whether every general (non-sensitive) cloud turn should require per-request consent",
     "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including model dropdowns, streaming and reasoning payloads",
     "test clearing a saved key by switching providers and key rotation",
     "re-check relay streaming on device after a provider switch and verify a mid-stream HTTP error",
     "make screen-context invocation work while another app is foreground",
     "test microphone/camera denial and revoke-in-Settings fail-closed",
-    "complete camera capture/return and independently validate Live audio framing",
     "add instrumented consent/encryption/retention/deletion tests",
     "verify the Quick Settings tile above a secure keyguard if the user permits a temporary credential",
     "exercise a real relay upstream only after the server key and privacy review",
     "harden relay with auth, rate limiting and TLS deployment docs",
-    "review Nano/ML Kit GenAI and Live upstream only after privacy review"
+    "decide whether to remove the unused relay /v1/live endpoint or keep it as a future bidirectional-audio seam"
   ],
   "environment": {
     "preinstalledBuildTools": false,

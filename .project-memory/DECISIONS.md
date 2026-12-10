@@ -457,3 +457,43 @@ date, status, context, decision and consequences.
   writes only a boolean to encrypted settings; no audio or transcript copy is
   stored by this path. Stopping playback remains available through the speaking
   reply's **Stop** button.
+
+## D-031 — Hands-free voice conversation replaces the relay PCM mock
+
+- Date: 2026-12-10
+- Status: accepted
+- Context: the Live tab only streamed PCM to a mock relay and required an
+  external server, so it could not answer. The user asked for a working
+  hands-free voice conversation as the default Digital Assistant interaction.
+- Decision: use Android's default `SpeechRecognizer` and `TextToSpeech` in a
+  turn-based loop shared by Live and the assistant. After a reply finishes
+  speaking, start the next listening turn. Cancel the recognizer whenever TTS is
+  speaking (no barge-in). A tap stops speech or ends the session. Retire the PCM
+  service/bus and the foreground microphone notification.
+- Why: system speech keeps the app dependency-free, matches the existing consent
+  ledger, and avoids a relay prerequisite. A turn-based loop is predictable and
+  keeps microphone use visible.
+- Consequence: voice is not a bidirectional Gemini Live audio bridge; latency and
+  language support depend on the system service. Leaving the surface must always
+  release STT/TTS.
+
+## D-032 — Global voice retention and hands-free cloud policy
+
+- Date: 2026-12-10
+- Status: accepted
+- Context: voice turns need a clear save policy, and per-turn cloud dialogs break
+  a hands-free loop. The existing invariant requires per-request consent for
+  sensitive cloud content.
+- Decision: add one global **Save voice conversations** setting, effective only
+  when chat history is on; otherwise voice turns are memory-only. Add
+  **Hands-free cloud sends**, default on, which lets voice turns auto-approve
+  sensitive cloud requests; the global cloud opt-in and the one-time cloud
+  disclosure still apply, and the exception is stated in Settings. Typed turns
+  keep the normal per-request consent behavior. Side-effecting actions still stop
+  for an on-screen confirmation.
+- Why: the user asked for no per-turn approval interruptions while keeping cloud
+  off by default and visible. A single global setting is easier to audit than a
+  per-session toggle.
+- Consequence: voice transcripts can be persisted only by explicit opt-in, and
+  sensitive voice content can leave the device without a per-turn prompt when the
+  user enables hands-free cloud sends. Both choices are revocable in Settings.

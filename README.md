@@ -14,9 +14,9 @@ explicit, revocable exception.
 > Markdown-rendered replies, the curated model picker, and the on-device Digital
 > Assistant (app launch, reminders, alarms, timers and the Android assistant
 > role). Feature parity with Gemini is not claimed. The reference relay is still
-> mock-only until a server key is set; Live upstream, Gemini Nano, cloud vision,
-> AISeal and app integrations are scaffolded or documented only. See
-> `.project-memory/PROJECT_STATE.md` before relying on anything.
+> mock-only until a server key is set; a real Gemini Live audio bridge, Gemini
+> Nano, cloud vision, AISeal and app integrations are scaffolded or documented
+> only. See `.project-memory/PROJECT_STATE.md` before relying on anything.
 
 ## What works
 
@@ -50,13 +50,23 @@ explicit, revocable exception.
   `TextToSpeech` engine. A persistent **Auto-speak** toggle reads new replies
   automatically, off by default and without replaying history. Neither path
   stores audio or speech in the app.
+- Hands-free conversation on the **Live** tab and in the Digital Assistant:
+  speak one turn, Lucent routes it through the normal privacy router, reads the
+  reply with TTS, then reopens the microphone automatically. A tap stops speech
+  or ends the session; there is no barge-in, so the recognizer is off while TTS
+  is speaking. The assistant opens voice-first by default and falls back to
+  typing. **Settings → Voice conversation** controls voice-first startup,
+  save-vs-temporary transcripts, hands-free cloud sends and Auto-speak. Voice
+  transcripts are temporary unless saving is enabled *and* chat history is on.
 - User prompts have **Copy** and **Edit**; assistant replies have **Copy** and
   **Speak/Stop**. Editing replaces that prompt and everything after it, then
   resubmits through the same routing and streaming path.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
   Capturing a third-party app on demand is still a known gap.
 - Encrypted image attachments (stored, not yet understood).
-- Live voice transport to a relay mock, with a foreground microphone indicator.
+- Voice conversations are owned by the screen: leaving Live or the assistant
+  stops the recognizer and any spoken reply. The legacy relay PCM transport was
+  removed.
 - Privacy Hub: per-use scopes, permission revocation, activity receipts, retention
   (3/36 months / manual), chat/activity/all-data deletion, cloud disclosure.
 - Onboarding with local-first explanation and separate history/cloud controls.
@@ -75,6 +85,13 @@ Gemini-style surface from:
 - the “Ask Lucent” Quick Settings tile (requires an unlocked device);
 - a reminder notification, whose Done and Snooze 10 min actions work without
   opening the app.
+
+When microphone consent is already granted, the assistant opens in hands-free
+mode: it listens, speaks each reply, and listens again. Typing remains available
+and pauses the voice loop. The **Voice conversation** settings can disable
+voice-first startup. Side-effecting actions still stop for an on-screen
+confirmation card even when the request arrived by voice, and an ambiguous app
+choice still requires an explicit tap.
 
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,

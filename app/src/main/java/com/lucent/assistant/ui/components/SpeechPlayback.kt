@@ -26,6 +26,7 @@ class SpeechPlayback internal constructor(context: Context) {
     private var engine: TextToSpeech? = null
     private var released = false
     private var lastUtteranceId: String? = null
+    private var completion: ((Boolean) -> Unit)? = null
 
     var available by mutableStateOf(false)
         private set
@@ -67,6 +68,9 @@ class SpeechPlayback internal constructor(context: Context) {
                         if (utteranceId == lastUtteranceId) {
                             speakingId = null
                             lastUtteranceId = null
+                            val callback = completion
+                            completion = null
+                            callback?.invoke(true)
                         }
                     }
                 }
@@ -76,7 +80,10 @@ class SpeechPlayback internal constructor(context: Context) {
                     main.post {
                         speakingId = null
                         lastUtteranceId = null
+                        val callback = completion
+                        completion = null
                         error = "Speech output stopped unexpectedly."
+                        callback?.invoke(false)
                     }
                 }
 
@@ -96,7 +103,16 @@ class SpeechPlayback internal constructor(context: Context) {
         return speak(text, id)
     }
 
-    fun speak(text: String, id: String): Boolean {
+    /**
+     * Speaks [text] and optionally reports completion. [onComplete] receives
+     * true when the last chunk finishes and false if the engine reports an
+     * error. Stopping playback cancels the callback.
+     */
+    fun speak(
+        text: String,
+        id: String,
+        onComplete: ((Boolean) -> Unit)? = null
+    ): Boolean {
         val tts = engine
         if (!available || tts == null) {
             error = "Speech output is unavailable on this device."
@@ -107,6 +123,7 @@ class SpeechPlayback internal constructor(context: Context) {
         if (chunks.isEmpty()) return false
 
         error = null
+        completion = onComplete
         lastUtteranceId = "$id#${chunks.lastIndex}"
         speakingId = id
         chunks.forEachIndexed { index, chunk ->
@@ -119,6 +136,7 @@ class SpeechPlayback internal constructor(context: Context) {
             if (result != TextToSpeech.SUCCESS) {
                 speakingId = null
                 lastUtteranceId = null
+                completion = null
                 error = "Speech output could not start."
                 return false
             }
@@ -127,6 +145,7 @@ class SpeechPlayback internal constructor(context: Context) {
     }
 
     fun stop() {
+        completion = null
         runCatching { engine?.stop() }
         speakingId = null
         lastUtteranceId = null
@@ -134,6 +153,7 @@ class SpeechPlayback internal constructor(context: Context) {
 
     fun shutdown() {
         released = true
+        completion = null
         speakingId = null
         lastUtteranceId = null
         runCatching { engine?.stop() }

@@ -26,6 +26,15 @@ future. Keep this list ordered. Mark done with a date.
       under the screen indicator. Device-verified new replies speak with the
       toggle on, stay silent with it off, and history is not replayed after a
       relaunch.
+- [x] (2026-12-10) Replace the mock Live relay with a hands-free STT/TTS
+      conversation loop, add global voice settings (voice-first assistant,
+      temporary-vs-saved transcripts, hands-free cloud sends, Auto-speak), make
+      the assistant voice-first, add visible phase/mic/TTS indicators, and retire
+      the PCM service/bus. Device-verified consent, Listening, routed reply, TTS
+      interrupt/resume, auto-listen after TTS, temporary retention, action
+      confirmation gating, and voice-first startup.
+- [ ] Add a voice-specific regression test for background pause/resume and
+      microphone revocation during an active conversation.
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
       prompts use cloud under the one-time disclosure (per-request consent is for
       sensitive categories), and the likely phrasing was a reminder synonym the
@@ -43,8 +52,8 @@ future. Keep this list ordered. Mark done with a date.
       removes consent and relay settings and returns to onboarding.
 - [x] (2026-12-05) Verify Live start, STOP, microphone foreground notification and
       service teardown on Android 16 against the mock relay.
-- [ ] Test notification-permission denial for Live and independently validate
-      audio framing/streaming (not just the UI state).
+- [x] (2026-12-10) Remove the unused Live PCM transport, FGS microphone
+      permission and notification path after replacing it with system STT/TTS.
 - [x] (2026-12-05) Run the Node relay (26.14.0) and verify health, mock chat,
       invalid-request 400, live framing and absence of prompt-body logging.
       Size-limit behavior is covered by code review, not an explicit test.
@@ -119,7 +128,8 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Replace the privacy-policy outline placeholders and obtain legal review.
 - [x] (2026-12-05) Verify secure-window behavior: `screencap` showed a black
       frame except the status bar because of `FLAG_SECURE`.
-- [ ] Handle configuration changes for the Live UI and active session state.
+- [ ] Handle configuration changes for the Live/assistant voice loop (rotation,
+      process death) without leaving the recognizer or TTS active.
 - [x] (2026-12-04) Add notification permission handling to the Live start flow
       (request at first use, continue with OS-only FGS indicator if denied).
 - [x] (2026-12-05) Exercise app-to-relay cloud requests from the device in mock

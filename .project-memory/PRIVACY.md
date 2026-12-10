@@ -8,6 +8,8 @@
    cloud in this build.
 3. **Sensitive categories never auto-escalate.** With cloud off or unconfigured,
    the request is blocked; with cloud on, a fresh per-request dialog is required.
+   The only exception is an explicit **Hands-free cloud sends** opt-in for voice
+   turns, which must be visible in Settings next to the global cloud control.
 4. **Cloud is off by default.** Two independent controls: cloud enabled + a valid
    HTTPS relay or configured direct provider. Debug loopback HTTP is the only
    exception.
@@ -35,7 +37,13 @@
     dialer require confirmation. Ambiguous app names require an explicit
     label/package choice, never a silent first match. Alarms/timers use
     `EXTRA_SKIP_UI=true` only after Lucent's confirmation.
-13. **Reminder notifications are private by default.** The lock screen sees only
+13. **Voice audio is transient.** `SpeechRecognizer` audio and `TextToSpeech`
+    output are handled by Android's system services; Lucent never writes audio,
+    recordings or synthesized speech to disk. Voice transcripts are memory-only
+    unless the user turns on both history and **Save voice conversations**, in
+    which case the text joins the same encrypted Chat archive. Leaving Live or
+    the assistant stops the recognizer and speech.
+14. **Reminder notifications are private by default.** The lock screen sees only
     “Reminder / Unlock to view”; the text is in the private notification. Done and
     Snooze act without opening the conversation. The Quick Settings tile uses
     `unlockAndRun`, so assistant content is not shown above the keyguard.
@@ -54,6 +62,7 @@
 | Notes | journal, personal notes | Sensitive: local or per-request cloud |
 | Assistant commands | app names, reminder text, destinations, numbers | Local only; reminders encrypted at rest |
 | General | public/how-to questions | Local demo or opt-in cloud |
+| Voice transcript | recognized speech, spoken reply text | Memory only by default; encrypted Chat only with history + save-voice enabled; no audio stored |
 
 ## Consent scopes
 
@@ -71,7 +80,8 @@ fails closed.
 - `privacy-settings.enc` — settings, always-grants, relay origin, and an optional
   direct-provider key. The whole envelope is AES-256-GCM encrypted; no plaintext
   key is written.
-- `chats.enc` — threads/messages, encrypted, only if history is enabled.
+- `chats.enc` — threads/messages, encrypted, only if history is enabled. Saved
+  voice turns use the same archive and honor the same retention/deletion rules.
 - `activity.enc` — metadata archive, encrypted, capped 500 entries.
 - `attachments/<id>.enc` — per-image AES-GCM ciphertext.
 - `reminders.enc` — reminder text, trigger time and fired state; encrypted. Only
@@ -84,7 +94,8 @@ fails closed.
 ## Network map
 
 - `POST https://<relay>/v1/chat` — only after policy + explicit consent.
-- `WSS wss://<relay>/v1/live` — microphone session; relay mock discards audio.
+- The legacy `WSS /v1/live` relay endpoint is unused by the app; voice uses
+  Android's system speech services, which may have their own network behavior.
 - Direct mode (opt-in): `POST https://<provider>/...` to the selected
   OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules.
 - No other network destinations. No analytics, ads, crash reporting, fonts or

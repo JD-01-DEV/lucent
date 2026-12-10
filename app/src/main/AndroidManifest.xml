@@ -10,10 +10,6 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Live sessions are microphone foreground services. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-
     <!-- The assistant works on devices without a camera or microphone. -->
     <uses-feature
         android:name="android.hardware.camera.any"
@@ -98,11 +94,6 @@
                 android:name="android.accessibilityservice"
                 android:resource="@xml/accessibility_service_config" />
         </service>
-
-        <service
-            android:name=".service.LiveSessionService"
-            android:exported="false"
-            android:foregroundServiceType="microphone" />
 
         <!-- Quick Settings entry point, independent of OEM assistant gestures. -->
         <service

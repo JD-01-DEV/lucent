@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Settings
@@ -55,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,11 +70,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucent.assistant.AppContainer
@@ -83,6 +88,9 @@ import com.lucent.assistant.core.assistant.formatTrigger
 import com.lucent.assistant.core.model.RichBlock
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.voice.VoicePhase
+import com.lucent.assistant.core.voice.VoiceSessionBus
+import com.lucent.assistant.core.voice.VoiceSessionState
 import com.lucent.assistant.ui.components.AutoSpeakEffect
 import com.lucent.assistant.ui.components.AutoSpeakToggle
 import com.lucent.assistant.ui.components.BrandMark
@@ -95,9 +103,11 @@ import com.lucent.assistant.ui.components.MessageActions
 import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.RouteBadge
-import com.lucent.assistant.ui.components.VoiceInputDialog
+import com.lucent.assistant.ui.components.VoiceRecognizer
+import com.lucent.assistant.ui.components.VoiceReplyEffect
 import com.lucent.assistant.ui.components.copyTextToClipboard
 import com.lucent.assistant.ui.components.rememberSpeechPlayback
+import com.lucent.assistant.ui.components.rememberVoiceRecognizer
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -116,6 +126,14 @@ fun AssistantScreen(
     val speech = rememberSpeechPlayback()
     var copiedTurnId by remember { mutableStateOf<String?>(null) }
     var editingTurn by remember { mutableStateOf<AssistantTurn?>(null) }
+    var voiceActive by remember { mutableStateOf(false) }
+    var voicePaused by remember { mutableStateOf(false) }
+    var voiceSpeaking by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    var voiceNonce by remember { mutableStateOf(0) }
+    var voiceRetries by remember { mutableStateOf(0) }
+    var voiceSuspended by remember { mutableStateOf(false) }
+    var inlineNotice by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(copiedTurnId) {
         if (copiedTurnId != null) {
@@ -128,7 +146,7 @@ fun AssistantScreen(
         it.speaker == AssistantSpeaker.LUCENT && !it.streaming && !it.isError && it.text.isNotBlank()
     }
     AutoSpeakEffect(
-        enabled = settings.autoSpeakReplies,
+        enabled = !voiceActive && settings.autoSpeakReplies,
         playback = speech,
         conversationKey = "assistant",
         messageId = autoSpeakTurn?.id,
@@ -136,10 +154,212 @@ fun AssistantScreen(
         busy = state.isWorking
     )
 
-    var showVoice by remember { mutableStateOf(false) }
+    val voice = rememberVoiceRecognizer(object : VoiceRecognizer.Listener {
+        override fun onReady() {
+            voiceRetries = 0
+        }
+
+        override fun onEndOfSpeech() = Unit
+
+        override fun onPartial(text: String) {
+            voicePartial = text.take(500)
+        }
+
+        override fun onFinal(text: String) {
+            voicePartial = ""
+            val prompt = text.trim()
+            if (prompt.isBlank()) {
+                voiceNonce++
+                return
+            }
+            val pending = state.pendingCloudConsent
+            if (pending != null) {
+                if (settings.voiceCloudAutoApprove) {
+                    voicePaused = true
+                    viewModel.approveCloudConsent()
+                } else {
+                    voicePaused = true
+                    inlineNotice = "Review the cloud disclosure on screen."
+                }
+                return
+            }
+            if (state.pendingAction != null || state.appChoices.isNotEmpty()) {
+                voicePaused = true
+                inlineNotice = "Confirm the action on screen."
+                return
+            }
+            if (state.isWorking) return
+            voicePaused = true
+            viewModel.submit(prompt)
+        }
+
+        override fun onError(code: Int) {
+            when (code) {
+                android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                    voiceRetries++
+                    if (voiceRetries >= 3) {
+                        voicePaused = true
+                        inlineNotice = "I didn't hear anything. Tap the microphone to resume."
+                    } else {
+                        scope.launch {
+                            delay(450)
+                            voiceNonce++
+                        }
+                    }
+                }
+
+                android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    voiceActive = false
+                    voicePaused = false
+                    inlineNotice = "Microphone permission is not active."
+                }
+
+                android.speech.SpeechRecognizer.ERROR_NETWORK,
+                android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                    voiceActive = false
+                    voicePaused = false
+                    inlineNotice = "The system speech service is unavailable. Typing still works."
+                }
+
+                else -> {
+                    voiceRetries++
+                    if (voiceRetries >= 3) {
+                        voicePaused = true
+                        inlineNotice = "Speech recognition paused. Tap the microphone to resume."
+                    } else {
+                        scope.launch {
+                            delay(500)
+                            voiceNonce++
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun onRmsChanged(level: Float) = Unit
+    })
+
+    val latestVoiceReply = state.turns.lastOrNull {
+        it.speaker == AssistantSpeaker.LUCENT && !it.streaming && !it.isError && it.text.isNotBlank()
+    }
+    VoiceReplyEffect(
+        active = voiceActive,
+        playback = speech,
+        replyId = latestVoiceReply?.id,
+        replyText = latestVoiceReply?.text,
+        busy = state.isWorking,
+        onStart = { voiceSpeaking = true },
+        onFinished = { success ->
+            voiceSpeaking = false
+            if (success) {
+                voicePaused = false
+                voiceNonce++
+            } else {
+                voiceActive = false
+                voicePaused = false
+                inlineNotice = "Speech output stopped. Tap the microphone to try again."
+            }
+        }
+    )
+
+    val canListen = voiceActive &&
+        !voicePaused &&
+        !voiceSpeaking &&
+        !state.isWorking &&
+        speech.speakingId == null &&
+        state.pendingCloudConsent == null &&
+        state.pendingAction == null &&
+        state.appChoices.isEmpty()
+    LaunchedEffect(canListen, voiceNonce, voiceActive) {
+        if (canListen) {
+            if (!voice.start()) {
+                voiceActive = false
+                voicePaused = false
+                inlineNotice = "Speech recognition is unavailable on this device."
+            }
+        } else {
+            voice.cancel()
+        }
+    }
+
+    // Hands-free cloud: sensitive voice turns are approved automatically when
+    // the global voice setting allows it. The base cloud opt-in still applies.
+    LaunchedEffect(state.pendingCloudConsent, voiceActive, settings.voiceCloudAutoApprove) {
+        if (voiceActive && settings.voiceCloudAutoApprove && state.pendingCloudConsent != null) {
+            voicePaused = true
+            viewModel.approveCloudConsent()
+        }
+    }
+
+    // If a turn fails without a speakable reply, reopen the microphone instead
+    // of leaving the session silently paused.
+    LaunchedEffect(state.isWorking, state.turns.size, voiceActive) {
+        val last = state.turns.lastOrNull()
+        if (voiceActive && !state.isWorking && voicePaused && last?.isError == true &&
+            state.pendingCloudConsent == null && state.pendingAction == null
+        ) {
+            voicePaused = false
+            voiceNonce++
+        }
+    }
+
+    LaunchedEffect(voiceActive, voicePaused, voiceSpeaking, state.isWorking, state.pendingCloudConsent, state.pendingAction) {
+        if (!voiceActive) {
+            VoiceSessionBus.clear("assistant")
+            return@LaunchedEffect
+        }
+        val phase = when {
+            state.pendingCloudConsent != null -> VoicePhase.AWAITING_CONSENT
+            state.pendingAction != null -> VoicePhase.AWAITING_ACTION
+            state.appChoices.isNotEmpty() -> VoicePhase.AWAITING_ACTION
+            voiceSpeaking -> VoicePhase.SPEAKING
+            state.isWorking -> VoicePhase.THINKING
+            voicePaused -> VoicePhase.PAUSED
+            else -> VoicePhase.LISTENING
+        }
+        VoiceSessionBus.update(
+            VoiceSessionState(
+                active = true,
+                phase = phase,
+                source = "assistant",
+                detail = voicePartial.take(80)
+            )
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { VoiceSessionBus.clear("assistant") }
+    }
+
+    LaunchedEffect(Unit) {
+        if (settings.voiceFirstAssistant && container.consentManager.canUse(Capability.MICROPHONE)) {
+            delay(450)
+            if (!voiceActive) {
+                voiceActive = true
+                voicePaused = false
+                voiceNonce++
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && voiceActive) {
+                voiceSuspended = true
+                voicePaused = true
+                voicePartial = ""
+                voice.cancel()
+                speech.stop()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     var showMicConsent by remember { mutableStateOf(false) }
     var pendingMicScope by remember { mutableStateOf(GrantScope.SESSION) }
-    var inlineNotice by remember { mutableStateOf<String?>(null) }
 
     BackHandler(onBack = onClose)
 
@@ -163,7 +383,10 @@ fun AssistantScreen(
                 if (pendingMicScope == GrantScope.ONCE) {
                     container.consentManager.consumeOnce(Capability.MICROPHONE)
                 }
-                showVoice = true
+                voiceActive = true
+                voicePaused = false
+                voiceSuspended = false
+                voiceNonce++
             }
         } else {
             inlineNotice = "Microphone permission was not granted. Nothing was captured."
@@ -200,8 +423,26 @@ fun AssistantScreen(
     }
 
     fun requestVoice() {
+        if (voiceActive) {
+            if (voiceSuspended) {
+                voiceSuspended = false
+                voicePaused = false
+                voiceNonce++
+                return
+            }
+            voiceActive = false
+            voicePaused = false
+            voiceSuspended = false
+            voicePartial = ""
+            voice.cancel()
+            speech.stop()
+            return
+        }
         if (container.consentManager.canUse(Capability.MICROPHONE)) {
-            showVoice = true
+            voiceActive = true
+            voicePaused = false
+            voiceSuspended = false
+            voiceNonce++
         } else {
             showMicConsent = true
         }
@@ -209,6 +450,7 @@ fun AssistantScreen(
 
     fun submitText(text: String) {
         focusManager.clearFocus()
+        if (voiceActive) voicePaused = true
         viewModel.submit(text)
     }
 
@@ -330,6 +572,46 @@ fun AssistantScreen(
                 }
             }
 
+            if (voiceActive) {
+                AssistantVoiceBar(
+                    phase = when {
+                        state.pendingCloudConsent != null -> "Cloud approval needed"
+                        state.pendingAction != null -> "Confirmation needed"
+                        state.appChoices.isNotEmpty() -> "Choose an app on screen"
+                        voiceSpeaking -> "Speaking reply"
+                        state.isWorking -> "Thinking"
+                        voicePaused -> "Voice paused"
+                        else -> "Listening"
+                    },
+                    detail = when {
+                        state.pendingCloudConsent != null -> "Review the cloud disclosure on screen."
+                        state.pendingAction != null -> "Side-effecting actions always need an on-screen check."
+                        state.appChoices.isNotEmpty() -> "Pick one of the apps above to continue."
+                        voiceSpeaking -> "Tap Stop to interrupt and take the next turn."
+                        state.isWorking -> "Preparing a reply through the privacy router."
+                        voicePaused -> "Tap the microphone to resume, or type instead."
+                        voicePartial.isNotBlank() -> voicePartial
+                        else -> "Speak naturally. Lucent listens again after each reply."
+                    },
+                    speaking = voiceSpeaking,
+                    onStopSpeech = {
+                        speech.stop()
+                        voiceSpeaking = false
+                        voicePaused = false
+                        voiceNonce++
+                    },
+                    onEnd = {
+                        voiceActive = false
+                        voicePaused = false
+                        voiceSuspended = false
+                        voicePartial = ""
+                        voice.cancel()
+                        speech.stop()
+                    }
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+
             AssistantComposer(
                 input = state.input,
                 busy = state.isWorking,
@@ -370,21 +652,14 @@ fun AssistantScreen(
                         if (chosen == GrantScope.ONCE) {
                             container.consentManager.consumeOnce(Capability.MICROPHONE)
                         }
-                        showVoice = true
+                        voiceActive = true
+                        voicePaused = false
+                        voiceSuspended = false
+                        voiceNonce++
                     }
                 } else {
                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
-            }
-        )
-    }
-
-    if (showVoice) {
-        VoiceInputDialog(
-            onDismiss = { showVoice = false },
-            onUseText = { text ->
-                viewModel.onInputChange(text)
-                viewModel.submit(text)
             }
         )
     }
@@ -396,6 +671,50 @@ fun AssistantScreen(
             onDecline = viewModel::declineCloudConsent,
             onApprove = viewModel::approveCloudConsent
         )
+    }
+}
+
+@Composable
+private fun AssistantVoiceBar(
+    phase: String,
+    detail: String,
+    speaking: Boolean,
+    onStopSpeech: () -> Unit,
+    onEnd: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 2.dp),
+        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
+        shape = RoundedCornerShape(14.dp)
+    ) {
+        Row(
+            Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                if (speaking) Icons.Outlined.GraphicEq else Icons.Outlined.Mic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(9.dp))
+            Column(Modifier.weight(1f)) {
+                Text(phase, style = MaterialTheme.typography.labelLarge)
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (speaking) {
+                TextButton(onClick = onStopSpeech) { Text("Stop") }
+            }
+            TextButton(onClick = onEnd) { Text("End") }
+        }
     }
 }
 

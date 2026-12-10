@@ -36,9 +36,12 @@
 | **Activity metadata** | Event type, label, route, category, timestamp; never content. |
 | **STT** | Speech-to-text through Android's default `SpeechRecognizer`; the system service may use the network and Lucent stores no audio. |
 | **TTS** | Text-to-speech through Android's default `TextToSpeech` engine; nothing is persisted. |
+| **Voice conversation** | Turn-based loop shared by Live and the assistant: one STT turn → router → TTS reply → listen again. The recognizer is off while TTS speaks. |
+| **Hands-free cloud sends** | Voice setting that lets sensitive voice turns use cloud without a per-turn prompt; still requires the global cloud opt-in. |
+| **VoiceSessionBus** | In-memory phase/source/partial state used for microphone and TTS indicators; no audio or transcript storage. |
 | **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |
 | **Auto-speak** | Persistent, off-by-default setting that reads each newly finished assistant reply; enabling it or opening a conversation baselines existing history. |
-| **PCM16** | 16-bit little-endian PCM audio; Live uses 16 kHz mono, 100 ms frames. |
+| **Legacy `/v1/live`** | Unused relay PCM16 WebSocket endpoint retained in the reference server; the app no longer connects to it. |
 | **Mock upstream** | Relay returns a labeled placeholder because no model key/bridge is configured. |
 | **Cloud transcript** | `buildCloudMessages()` output; only cloud-safe history plus the consented prompt. |
 | **Project memory** | The twelve files in `.project-memory/` that carry durable context. |

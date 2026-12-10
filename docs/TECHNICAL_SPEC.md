@@ -10,7 +10,8 @@ Lucent is a privacy-first Android assistant. It combines:
 
 - encrypted, multimodal chat (text + local image attachment);
 - local screen understanding through an AccessibilityService;
-- a Gemini Live–style voice session over a self-hosted relay;
+- hands-free voice conversation built on Android's default speech recognizer
+  and text-to-speech, with turn-based listening only while TTS is silent;
 - on-device content tasks (extractive summaries and quizzes);
 - an on-device Digital Assistant for common device actions, reminders, alarms and
   timers, exposed through Android's assistant role and an in-app surface;
@@ -32,7 +33,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
-| Live voice | Scaffolded transport | PCM16 streamed to `/v1/live`; relay discards audio and has no upstream Live bridge. 45+ language handling is **not** implemented. |
+| Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. No barge-in; a tap stops speech. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
 | Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
 | Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
@@ -61,7 +62,7 @@ flowchart LR
         SCREEN["ScreenContextService<br/>AccessibilityService"]
         STORE["Encrypted stores<br/>AES-256-GCM + Keystore"]
         CONSENT["ConsentManager / Ledger"]
-        LIVE["LiveSessionService<br/>PCM16 WebSocket"]
+        LIVE["Voice loop<br/>SpeechRecognizer + TextToSpeech<br/>VoiceSessionBus status"]
         WORK["RetentionWorker"]
     end
 
@@ -90,7 +91,8 @@ flowchart LR
     UI --> CONSENT
     VM --> STORE
     WORK --> STORE
-    LIVE -->|"WSS /v1/live (mock upstream)"| RELAY
+    VM --> LIVE
+    ASST --> LIVE
     SCREEN -.->|"in-memory snapshot"| ORCH
 ```
 
@@ -105,12 +107,12 @@ com.lucent.assistant
 │   ├── crypto/               Keystore AES-GCM stores, AtomicFile writes
 │   ├── data/                 Repositories, attachments, retention lifecycle
 │   ├── inference/            Router, orchestrator, local engine, Nano seam, cloud gateway
-│   ├── live/                 In-memory Live bus and state
+│   ├── voice/                In-memory voice session status bus
 │   ├── model/                Serializable domain models
 │   ├── privacy/              Consent ledger/manager, relay URL policy
 │   ├── screen/               Screen provider, accessibility helpers
 │   └── worker/               Daily retention worker
-├── service/                  LiveSessionService, ScreenContextService
+├── service/                  ScreenContextService, AssistantTileService
 └── ui/                       Chat, Live, Privacy Hub, Settings, onboarding, assistant, components
 ```
 
@@ -190,29 +192,35 @@ sequenceDiagram
     Note over P: Snapshot discarded after reply;<br/>never written to disk.
 ```
 
-### 4.4 Live voice
+### 4.4 Hands-free voice conversation
 
 ```mermaid
 sequenceDiagram
     participant U as User
-    participant S as LiveSessionService
-    participant R as Relay /v1/live
+    participant R as VoiceRecognizer
+    participant VM as Live / Assistant VM
+    participant O as Orchestrator + router
+    participant T as SpeechPlayback (TTS)
 
-    U->>S: Start Live (mic consent)
-    S->>S: Start foreground + persistent mic notification
-    S->>R: WSS connect
-    S->>R: {"type":"start","encoding":"pcm16",...}
-    loop 100 ms chunks
-        S->>R: binary PCM16 (16 kHz mono)
-    end
-    R-->>S: status / transcript JSON (mock in this alpha)
-    U->>S: Stop
-    S->>R: close; audio and captions removed from memory
+    U->>R: Speak one turn (mic consent)
+    R-->>VM: final transcript
+    VM->>O: text turn (same router as Chat)
+    O-->>VM: reply / cloud consent / action proposal
+    VM->>T: speak reply
+    T-->>VM: onDone
+    VM->>R: start next listening turn
+    Note over R,T: The recognizer is cancelled while TTS speaks (no barge-in).
 ```
 
-**Alpha limitation:** the relay accepts and discards binary audio. There is no
-upstream Gemini Live session, so real-time model audio and 45+ language support
-are not delivered. The UI says this.
+Turns are in memory only. When **Save voice conversations** and chat history are
+both on, completed turns are written to the same encrypted Chat archive as typed
+messages. The assistant opens voice-first when microphone consent already exists;
+otherwise the first tap uses the normal consent dialog. A failed or silent
+recognition retries a few times, then pauses with an on-screen Resume control.
+
+**Alpha limitations:** Android's speech service may use the network and may vary
+by device. There is no bidirectional Gemini Live audio bridge or 45+ language
+translation; turn-taking is sequential and barge-in is intentionally disabled.
 
 ### 4.5 Retention and deletion
 
@@ -446,14 +454,14 @@ normal reply and a 180 s total cap for a stream, no automatic retry. In relay mo
 the Gemini API key exists only in the server environment; the client knows only
 the HTTPS origin.
 
-### 6.2 WebSocket
+### 6.2 Legacy WebSocket endpoint (unused by the app)
 
-`WSS /v1/live`
-
-- Client sends JSON `{"type":"start","encoding":"pcm16","sampleRate":16000,"channels":1}`.
-- Client sends binary PCM16 frames (~100 ms).
-- Server sends `{"type":"status"|"transcript"|"error", ...}`.
-- Reference relay discards audio and only emits mock status.
+The reference relay still exposes `WSS /v1/live` for future bidirectional-audio
+work, but the Android app no longer connects to it. Voice conversation now uses
+Android's `SpeechRecognizer` and `TextToSpeech` locally. The legacy endpoint
+accepts `{"type":"start","encoding":"pcm16","sampleRate":16000,"channels":1}`,
+binary PCM16 frames and returns mock `status`/`transcript` events while
+discarding audio. Do not treat it as a working model bridge.
 
 ### 6.3 Direct provider protocol (optional)
 
@@ -537,12 +545,11 @@ model-listing endpoint or add a network destination.
 
 | Permission / component | Why |
 |---|---|
-| `INTERNET` | Opt-in cloud chat and Live relay. |
+| `INTERNET` | Opt-in cloud chat. |
 | `ACCESS_NETWORK_STATE` | Refuse cloud requests offline; no queuing. |
-| `RECORD_AUDIO` | Dictation and Live; requested at first use. |
+| `RECORD_AUDIO` | Dictation and hands-free voice; requested at first use. |
 | `CAMERA` | Take a photo on explicit tap only. |
-| `POST_NOTIFICATIONS` | Persistent Live microphone indicator and reminder delivery. |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE` | Live session while backgrounded. |
+| `POST_NOTIFICATIONS` | Reminder delivery; Android's own microphone indicator covers voice. |
 | `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
 | `BIND_QUICK_SETTINGS_TILE` | Restricts the “Ask Lucent” tile service to the system. |
 | `RoleManager.ROLE_ASSISTANT` | Opt-in system role request; enables assistant invocation. |
@@ -614,7 +621,8 @@ fun `screen context can never route to cloud`() {
    engine itself is implemented and bounded.
 2. **No Nano model:** adapter is a seam only.
 3. **No cloud vision:** images stay local and cannot be described.
-4. **No real Live upstream:** relay is mock-only; no 45+ language translation.
+4. **No real Gemini Live audio bridge:** voice conversation is turn-based
+   STT/TTS, not bidirectional streaming audio; no 45+ language translation.
 5. **No third-party app integrations:** OAuth connectors (Gmail, Calendar,
    Photos) do not exist. The Digital Assistant can launch apps and use standard
    Android intents, but it cannot read or modify another app's content or automate
@@ -681,7 +689,8 @@ Instrumented UI/permission tests are still not included. Re-check
   blocked).
 - Assistant Markdown never shows raw emphasis/fence markers and never triggers a
   remote image fetch; only HTTPS links are clickable.
-- Live has a persistent foreground notification while the microphone is active.
+- Voice sessions are screen-owned: leaving Live or the assistant stops the
+  recognizer and TTS. Android's microphone and TTS indicators remain authoritative.
 - Digital-assistant commands are parsed on-device; only unrecognized prompts can
   enter the existing cloud path with consent.
 - Side-effecting assistant actions require confirmation, and reminders are
