@@ -221,6 +221,13 @@ data class PrivacySettings(
      * without a per-turn approval. Cloud itself must still be enabled.
      */
     val voiceCloudAutoApprove: Boolean = true,
+    /**
+     * Experimental: when the assistant is invoked from another app, render the
+     * sheet over that app's dimmed screen instead of bringing Lucent forward.
+     * Off by default. Lucent still cannot read the other app unless the user
+     * also enables screen context.
+     */
+    val assistantOverOtherApps: Boolean = false,
     val cloudAssistantEnabled: Boolean = false,
     val cloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */

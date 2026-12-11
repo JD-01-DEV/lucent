@@ -22,7 +22,8 @@
 | **Streaming placeholder** | In-memory `ChatMessage`/`AssistantTurn` marked `streaming = true` while deltas arrive; replaced by the final reply and never archived in that state. |
 | **Reasoning trace** | Provider-supplied thinking text (OpenAI reasoning fields, Claude `thinking_delta`, Gemini `thought` parts). Display-only and excluded from future cloud context; never synthesized. |
 | **Safety gate** | Confirmation requirement before a side-effecting action; the Digital Assistant executes a reviewed local command set after “Run”, while third-party content actions remain unconnected. |
-| **Digital Assistant** | The full-screen assistant surface and on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation and the dialer. |
+| **Digital Assistant** | The dark frosted-glass bottom sheet plus on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation and the dialer. |
+| **Over-app mode** | Optional presentation that hosts the same assistant sheet in a permission-gated `SYSTEM_ALERT_WINDOW` foreground service so the caller app stays visible. Off by default; in-app fallback when the grant is missing. |
 | **Command parser** | `AssistantCommandParser`; deterministic, local-only grammar that returns a typed action or `AskAssistant`. |
 | **App matcher** | `AppMatcher`; pure exact-label/package → prefix → substring ranking. Multiple matches in the winning tier return `Ambiguous`, which the UI renders as a label + package chooser. |
 | **Reminder** | Locally stored text + trigger time, encrypted in `reminders.enc`; WorkManager posts a notification, with no exact-alarm permission. Fired reminders are retained encrypted for 24 hours so Done/Snooze survive process death. |

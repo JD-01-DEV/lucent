@@ -110,8 +110,9 @@ Runtime checks performed on 2026-12-05 (mock mode, no upstream key):
 A physical Android 16 (SDK 36), `arm64-v8a`, 720×1570 @ 320 dpi device was
 connected over ADB Wi-Fi and used for the 2026-12-05 feature pass, the
 2026-12-06 direct-provider test, the 2026-12-07 Markdown/model-picker and
-Digital Assistant passes, and the 2026-12-08 assistant-polish pass. The debug
-APK installs, launches and stays running.
+Digital Assistant passes, the 2026-12-08 assistant-polish pass, the 2026-12-09
+streaming/speech pass, the 2026-12-10 voice pass, and the 2026-12-11
+frosted-sheet/overlay pass. The debug APK installs, launches and stays running.
 
 Commands used:
 
@@ -155,13 +156,13 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-10 (Gradle 8.10.2, JDK 17, SDK 35).
+- `assembleDebug`: **passed** on 2026-12-11 (Gradle 8.10.2, JDK 17, SDK 35).
 - `testDebugUnitTest`: **passed**, 96 tests: 8 router, 19 cloud-provider,
   9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 5 speech
   text/chunking, 17 Digital Assistant parser/action, 7 app matcher, 4 reminder
   retention/snooze.
-- `lintDebug`: **passed** on 2026-12-10 with 0 errors and 34 warnings (dependency
+- `lintDebug`: **passed** on 2026-12-11 with 0 errors and 30 warnings (dependency
   updates, Compose style, and frequently-changing-state performance warnings).
   Re-run after UI changes.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
@@ -182,11 +183,18 @@ for normal development.
   tools and Auto-speak. The 2026-12-10 pass exercised the hands-free voice loop on
   Live and in the assistant (consent, Listening, routed reply, TTS interrupt,
   auto-listen after TTS, temporary retention, action confirmation, voice-first
-  startup). No crash-buffer entries in the final pass. Secure-keyguard tile
-  behavior, microphone/camera denial, third-party screen capture, power-button
-  invocation, camera capture/return, voice background/revocation regression tests,
-  and direct OpenAI/Anthropic/OpenRouter keys plus saved-key clearing on provider
-  switch remain unverified.
+  startup). The 2026-12-11 pass verified the frosted PEEK/HALF/FULL assistant
+  sheet, chips and inline screen-access notice, photo attach/remove, the Settings
+  toggle, and the permission-gated overlay over Settings: Settings stayed the top
+  resumed activity, typing produced a real Gemini reply, mic scope and Live
+  worked, the photo picker round-trip restored the sheet, screen context read 28
+  Settings elements locally, and back/close stopped the FGS. With the setting off,
+  invocation reopened the in-Lucent sheet. No crash-buffer entries in the final
+  pass. Secure-keyguard tile and overlay behavior, password redaction on a real
+  third-party screen, microphone/camera denial, power-button invocation, camera
+  capture/return, voice background/revocation regression tests, and direct
+  OpenAI/Anthropic/OpenRouter keys plus saved-key clearing on provider switch
+  remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

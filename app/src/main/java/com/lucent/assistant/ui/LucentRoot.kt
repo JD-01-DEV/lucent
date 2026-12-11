@@ -45,7 +45,10 @@ import com.lucent.assistant.ui.settings.SettingsScreen
 import kotlinx.coroutines.launch
 
 @Composable
-fun LucentRoot(container: AppContainer) {
+fun LucentRoot(
+    container: AppContainer,
+    assistantLaunch: Boolean = false
+) {
     val loaded by container.settingsRepository.loaded.collectAsStateWithLifecycle()
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -68,7 +71,10 @@ fun LucentRoot(container: AppContainer) {
                 }
             }
         )
-        else -> MainShell(container)
+        else -> MainShell(
+            container = container,
+            assistantLaunch = assistantLaunch
+        )
     }
 }
 
@@ -95,9 +101,12 @@ private fun SplashScreen() {
 }
 
 @Composable
-private fun MainShell(container: AppContainer) {
+private fun MainShell(
+    container: AppContainer,
+    assistantLaunch: Boolean
+) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var showAssistant by rememberSaveable { mutableStateOf(false) }
+    var showAssistant by rememberSaveable { mutableStateOf(assistantLaunch) }
     var handledAssistantRequest by rememberSaveable { mutableStateOf(0L) }
     val assistantRequests by container.assistantInvocation.requests.collectAsStateWithLifecycle()
 
@@ -108,56 +117,57 @@ private fun MainShell(container: AppContainer) {
         }
     }
 
-    if (showAssistant) {
-        AssistantScreen(
-            container = container,
-            onClose = { showAssistant = false }
-        )
-        return
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text("Chat") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Outlined.GraphicEq, contentDescription = null) },
-                    label = { Text("Live") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
-                    label = { Text("Privacy") }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
-                    label = { Text("Settings") }
-                )
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            bottomBar = {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null) },
+                        label = { Text("Chat") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Icon(Icons.Outlined.GraphicEq, contentDescription = null) },
+                        label = { Text("Live") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Icon(Icons.Outlined.Shield, contentDescription = null) },
+                        label = { Text("Privacy") }
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                        label = { Text("Settings") }
+                    )
+                }
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when (selectedTab) {
+                    0 -> ChatScreen(
+                        container = container,
+                        onOpenPrivacy = { selectedTab = 2 },
+                        onOpenAssistant = { container.assistantInvocation.request() }
+                    )
+                    1 -> LiveScreen(container = container, onOpenSettings = { selectedTab = 3 })
+                    2 -> PrivacyHubScreen(container = container, onOpenSettings = { selectedTab = 3 })
+                    else -> SettingsScreen(container = container, onOpenPrivacy = { selectedTab = 2 })
+                }
             }
         }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when (selectedTab) {
-                0 -> ChatScreen(
-                    container = container,
-                    onOpenPrivacy = { selectedTab = 2 },
-                    onOpenAssistant = { container.assistantInvocation.request() }
-                )
-                1 -> LiveScreen(container = container, onOpenSettings = { selectedTab = 3 })
-                2 -> PrivacyHubScreen(container = container, onOpenSettings = { selectedTab = 3 })
-                else -> SettingsScreen(container = container, onOpenPrivacy = { selectedTab = 2 })
-            }
+
+        if (showAssistant) {
+            AssistantScreen(
+                container = container,
+                onClose = { showAssistant = false }
+            )
         }
     }
 }

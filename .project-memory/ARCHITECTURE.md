@@ -9,7 +9,7 @@ minSdk 29 / target 35. Manual dependency injection via `AppContainer` in
 ```text
 UI (Compose)
   ├── ChatScreen + ChatViewModel
-  ├── AssistantScreen + AssistantViewModel
+  ├── AssistantSheet/AssistantScreen + AssistantViewModel
   │     ├── AssistantCommandParser → AssistantActionExecutor
   │     ├── AppMatcher (tiered, ambiguity chooser)
   │     └── standard Android intents (apps, Settings, camera, search,
@@ -41,8 +41,10 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   Assistant text is rendered locally by `MarkdownText`; links open only for
   HTTPS and images are alt text, never remote fetches.
 - **ChatViewModel** owns thread state, persistence and consent-dialog state.
-- **AssistantViewModel** owns the full-screen assistant transcript, pending
-  confirmation, ambiguity choices, cloud-consent handoff and reminder actions.
+- **AssistantViewModel** owns the assistant transcript, pending confirmation,
+  ambiguity choices, cloud-consent handoff and reminder actions. The same sheet is
+  hosted by `MainActivity` (in-app) or by `AssistantOverlayService` over another
+  app.
   `AssistantCommandParser` is pure and deterministic; `AppMatcher` is pure and
   ranks exact label/package, then prefix, then substring, returning an ambiguity
   list instead of guessing. `AssistantActionExecutor` is the only place that
@@ -55,6 +57,15 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   availability and network state; it returns Local / Cloud / CloudConsentRequired
   / Blocked. It never performs I/O.
 - **ConsentManager** intersects the app ledger with Android runtime permissions.
+- **AssistantOverlayService** is the optional over-app host: a special-use
+  foreground service owning a `TYPE_APPLICATION_OVERLAY` `ComposeView`, with its
+  own lifecycle/view-model/saved-state/back owners. It is gated by
+  `Settings.canDrawOverlays` and the off-by-default setting. Activity-result
+  requests route through the transparent `AssistantBridgeActivity`; activity
+  launches use a PendingIntent with the Android 14+ BAL opt-in. The overlay is
+  `FLAG_SECURE`. For an explicit screen query, `ScreenContextProvider`'s capture
+  wrapper hides this overlay, captures the topmost non-Lucent application window,
+  then restores the sheet.
 - **CloudGateway** is the only network client. It chooses the relay or a direct
   provider from `PrivacySettings`, builds provider-specific requests, parses
   responses, redacts errors and refuses to run when cloud is off.
@@ -180,7 +191,9 @@ returns a result card. `AssistantViewModel` inserts confirmation cards for
 side-effecting actions and only calls the executor after “Run”; local action turns
 are marked not cloud-safe. `AssistantInvocationBus` lets the activity, Settings,
 Chat, reminder notification and `AssistantTileService` ask the Compose shell to
-show the full-screen surface. The tile uses `unlockAndRun` when locked.
+show the assistant sheet. The tile uses `unlockAndRun` when locked. Activity
+invocations with the optional over-app setting use `AssistantOverlayService`
+instead of composing the sheet inside Lucent.
 `ReminderActionReceiver` handles Done/Snooze, loads the encrypted archive before
 mutating (a broadcast may cold-start the process), and posts private notifications
 from `ReminderWorker`. `MainActivity` handles `ACTION_ASSIST` and

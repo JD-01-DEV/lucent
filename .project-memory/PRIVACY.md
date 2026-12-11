@@ -47,6 +47,13 @@
     “Reminder / Unlock to view”; the text is in the private notification. Done and
     Snooze act without opening the conversation. The Quick Settings tile uses
     `unlockAndRun`, so assistant content is not shown above the keyguard.
+15. **Over-app presentation is opt-in and non-invasive.** The overlay requires
+    Android's per-app Display over other apps permission and an off-by-default
+    setting; either being absent keeps the sheet inside Lucent. The overlay window
+    is `FLAG_SECURE`, shows a generic ongoing notification, and does not read the
+    app underneath. A screen read still requires an explicit screen chip; only
+    then is the overlay hidden briefly so the AccessibilityService can read the
+    topmost non-Lucent application window, and the snapshot is memory-only.
 
 ## Data categories
 
@@ -130,9 +137,11 @@ fails closed.
   retention apply, and the provider sees the device's network address.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
-- Screen capture trigger currently runs from Lucent's foreground UI, so the
-  intended third-party screen is not captured; fix the trigger without introducing
-  background capture.
+- Over-app screen capture hides Lucent's overlay for the explicit read. A user may
+  see a brief flash of the app underneath, and an OEM may gate or hide overlay
+  windows differently. There is still no background capture, shortcut trigger or
+  area selection; password redaction on a real third-party screen and keyguard
+  behavior remain unverified.
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
 - Reminder notifications are private on the lock screen, but there is no

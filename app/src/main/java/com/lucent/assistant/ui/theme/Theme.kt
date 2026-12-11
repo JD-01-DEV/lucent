@@ -37,7 +37,7 @@ private val LightColors = lightColorScheme(
     onErrorContainer = androidx.compose.ui.graphics.Color(0xFF410002)
 )
 
-private val DarkColors = darkColorScheme(
+internal val LucentDarkColors = darkColorScheme(
     primary = LucentVioletLight,
     onPrimary = androidx.compose.ui.graphics.Color(0xFF2A1268),
     primaryContainer = androidx.compose.ui.graphics.Color(0xFF3F2A82),
@@ -146,7 +146,21 @@ fun LucentTheme(
     content: @Composable () -> Unit
 ) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
+        colorScheme = if (darkTheme) LucentDarkColors else LightColors,
+        typography = LucentTypography,
+        shapes = LucentShapes,
+        content = content
+    )
+}
+
+/**
+ * Always-dark palette used by the assistant sheet, matching the translucent
+ * Gemini-style surface. The rest of the app keeps following the system theme.
+ */
+@Composable
+fun LucentAssistantTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = LucentDarkColors,
         typography = LucentTypography,
         shapes = LucentShapes,
         content = content

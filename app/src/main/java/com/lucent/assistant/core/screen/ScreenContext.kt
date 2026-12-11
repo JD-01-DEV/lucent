@@ -27,7 +27,7 @@ sealed interface ScreenCaptureResult {
 
 interface ScreenContextSource {
     fun isAvailable(): Boolean
-    fun capture(): ScreenCaptureResult
+    suspend fun capture(): ScreenCaptureResult
 }
 
 /**
@@ -45,9 +45,21 @@ object ScreenContextProvider : ScreenContextSource {
     private val _activePackage = MutableStateFlow<String?>(null)
     val activePackage: StateFlow<String?> = _activePackage.asStateFlow()
 
+    /**
+     * Optional wrapper around a capture. The over-app overlay uses it to hide
+     * its own window for a moment so Android exposes the app underneath to
+     * accessibility, then restores the sheet.
+     */
+    @Volatile
+    private var captureWrapper: (suspend (() -> ScreenCaptureResult) -> ScreenCaptureResult)? = null
+
     fun attach(delegate: () -> ScreenCaptureResult) {
         captureDelegate = delegate
         _connected.value = true
+    }
+
+    fun setCaptureWrapper(wrapper: (suspend (() -> ScreenCaptureResult) -> ScreenCaptureResult)?) {
+        captureWrapper = wrapper
     }
 
     fun detach() {
@@ -62,11 +74,12 @@ object ScreenContextProvider : ScreenContextSource {
 
     override fun isAvailable(): Boolean = captureDelegate != null
 
-    override fun capture(): ScreenCaptureResult =
-        captureDelegate?.invoke()
-            ?: ScreenCaptureResult.Unavailable(
-                "Screen context is off. Enable Lucent screen context in Android Accessibility settings, then return here."
-            )
+    override suspend fun capture(): ScreenCaptureResult {
+        val delegate = captureDelegate ?: return ScreenCaptureResult.Unavailable(
+            "Screen context is off. Enable Lucent screen context in Android Accessibility settings, then return here."
+        )
+        return captureWrapper?.invoke(delegate) ?: delegate()
+    }
 }
 
 object ScreenAccess {

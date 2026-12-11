@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-10
+Last updated: 2026-12-11
 
 ## One-line status
 
@@ -8,9 +8,11 @@ Lucent is a privacy-first Android assistant alpha with encrypted local chat,
 local screen context, extractive on-device summaries/quizzes, a consent-gated
 cloud path (self-hosted relay or optional direct provider), streaming
 Markdown-rendered replies with provider-supplied reasoning, a curated model
-picker, an on-device Digital Assistant, Android-default voice dictation and
-spoken replies, per-message Copy/Edit/Speak tools, a persistent Auto-speak
-toggle, and hands-free STT/TTS voice conversation on Live and in the assistant.
+picker, an on-device Digital Assistant presented as a dark frosted-glass bottom
+sheet with an optional permission-gated over-app overlay, Android-default voice
+dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
+Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
+assistant.
 The debug app builds, 96 JVM tests pass, lint has 0 errors, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
@@ -21,27 +23,31 @@ polish pass added ambiguous-app selection, private reminder notifications with
 Done/Snooze, notification-denial handling, a verified Doze-delayed delivery, and
 an “Ask Lucent” Quick Settings tile. The 2026-12-10 voice pass replaced the
 relay PCM mock with Android STT/TTS conversation, added global voice settings and
-a voice-first assistant, and removed the foreground Live relay service. The relay
-remains mock-only until a server key is configured. A real Gemini Live audio
-bridge, Gemini Nano, cloud vision, AISeal, third-party OAuth integrations, screen
-automation and a third-party screen-context trigger are not implemented.
+a voice-first assistant, and removed the foreground Live relay service. The
+2026-12-11 assistant-sheet pass rebuilt the surface around PEEK/HALF/FULL stops,
+inline answers, screen chips and a pill composer, and added an optional
+`SYSTEM_ALERT_WINDOW` host so the sheet can sit over another app. The relay remains
+mock-only until a server key is configured. A real Gemini Live audio bridge,
+Gemini Nano, cloud vision, AISeal, third-party OAuth integrations and screen
+automation are not implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-09 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-11 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-09, 96 tests:
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-11, 96 tests:
   8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
   5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
   4 Markdown inline, 5 speech text/chunking, 17 Digital Assistant parser/action,
   7 app matcher, 4 reminder retention/snooze.
-- `./gradlew lintDebug` — **passed** on 2026-12-10 with 0 errors and 34 warnings
+- `./gradlew lintDebug` — **passed** on 2026-12-11 with 0 errors and 30 warnings
   (see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08 and
-  2026-12-09 on a physical Android 16 (SDK 36), arm64-v8a device over ADB Wi-Fi.
+- **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
+  2026-12-09, 2026-12-10 and 2026-12-11 on a physical Android 16 (SDK 36),
+  arm64-v8a device over ADB Wi-Fi.
   Onboarding,
   local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
   consent, relay validation/clear, direct-provider selection and key entry, real
@@ -68,12 +74,22 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   sensitive consent (approve and decline), model change, and a local-only image
   attachment. No plaintext key appeared in app-private files or logcat. The
   2026-12-07 build added the model dropdown and Markdown rendering (below).
+- **2026-12-11 assistant-sheet pass — verified** on the physical device: the
+  frosted PEEK/HALF/FULL sheet, chips, inline screen-access card, local timer
+  confirmation, photo attach/remove with encrypted preview, sheet expand/close,
+  back, the Settings toggle, and the overlay over Settings. With the overlay open,
+  Settings stayed the top resumed activity with `mViewVisibility=0x0`; typing and
+  a real Gemini reply, inline scope cards, Live listening/stop, the photo-picker
+  round-trip, screen-context capture (28 Settings elements, local-only) and
+  back-to-Settings all worked. Turning the setting off reopened the in-Lucent
+  sheet and started no overlay service; a cold-start overlay no longer leaks a
+  queued sheet into the next in-app launch.
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
   real relay upstream, a real barge-in/Gemini Live audio bridge,
   power-button assistant invocation (OEM-reserved on the test device), Quick
   Settings tile behavior above a secure keyguard (the test device has no secure
-  lock credential), camera capture/return, screen capture while a third-party app
-  is foreground, password-redaction on a real third-party screen, relay
+  lock credential), camera capture/return, password-redaction on a real
+  third-party screen, overlay behavior above a secure keyguard, relay
   auth/TLS/rate limiting, real Nano/vision/OAuth/AISeal, and release signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
@@ -118,6 +134,17 @@ green JVM build.
   confirming a second scheduled reminder survived.
 - A failed encrypted-store read now logs only the filename and exception class,
   never plaintext, to make future key/envelope mismatches diagnosable.
+- **Overlay cold-start false negative:** an assistant invocation right after a
+  cold start read the default `assistantOverOtherApps=false` before the encrypted
+  settings finished loading, so it silently opened in Lucent. `MainActivity` now
+  waits for `PrivacySettingsRepository.awaitLoaded()` before choosing the host.
+- **Background activity starts from the overlay:** launching the photo picker or
+  Accessibility settings from the service was blocked by Android 14+ BAL rules.
+  Those user actions now go through `PendingIntent.getActivity` with the creator
+  opt-in, and a transparent `AssistantBridgeActivity` handles activity results.
+- **Over-app screen read:** accessibility hid the app window under the full-screen
+  overlay, so a screen chip returned “no other app window”. The capture wrapper
+  hides Lucent's overlay for the explicit read, retries briefly, then restores it.
 
 ## Implemented and verified (source + build)
 
@@ -142,6 +169,16 @@ green JVM build.
   code and HTTPS links. Remote images render as alt text and are never fetched.
 - Accessibility screen provider/service with password redaction and strict
   node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
+  In over-app mode the overlay is hidden only for the explicit capture, then
+  restored.
+- Dark frosted-glass assistant sheet: draggable PEEK/HALF/FULL stops, aura,
+  header controls, screen chips, inline notices/answers and a pill composer with
+  photo, dictation and Live actions. Same sheet and voice stack in both hosts.
+- Optional over-app host: `SYSTEM_ALERT_WINDOW` gated by the user’s Display over
+  apps permission and an off-by-default setting; `AssistantOverlayService`
+  (special-use FGS + Compose overlay, FLAG_SECURE, ongoing notification),
+  transparent `AssistantBridgeActivity` for picker/permission/deep-link results
+  with PendingIntent BAL opt-in, and an in-Lucent fallback.
 - Hands-free voice conversation: Android `SpeechRecognizer` loop, Android
   `TextToSpeech` playback with completion callbacks, tap-to-interrupt/stop,
   lifecycle pause, silence retry with Resume, visible phase bar, and a shared
@@ -152,8 +189,9 @@ green JVM build.
 - Compose UI: chat with rich cards/image attachments/history sheet, onboarding,
   Live, Privacy Hub, Settings, shared components and privacy dialogs.
 - On-device Digital Assistant: deterministic command/time parser, action executor,
-  full-screen Gemini-style surface with suggestions, confirmation cards and an
-  ambiguity chooser, assistant-role request/status, `ACTION_ASSIST` /
+  frosted-glass bottom sheet with PEEK/HALF/FULL stops, suggestions, confirmation
+  cards and an ambiguity chooser, optional over-app overlay host,
+  assistant-role request/status, `ACTION_ASSIST` /
   `ACTION_VOICE_COMMAND`, Settings/Chat/notification and “Ask Lucent” Quick
   Settings invocation. App/Settings/camera/web search launch directly; ambiguous
   app names require a label/package choice; reminders, alarms, timers, navigation
@@ -209,8 +247,9 @@ Physical Android 16, arm64-v8a, 720×1570 @ 320 dpi, ADB over Wi-Fi:
   STOP removed the service and notification and reported that no audio or
   transcript was saved.
 - Screen context was enabled through Android Accessibility; the service bound and
-  “Ask about this screen” correctly refused Lucent's own package. The third-party
-  trigger gap remains. `uiautomator dump` temporarily unbinds accessibility
+  “Ask about this screen” correctly refused Lucent's own package. (The third-party
+  trigger was later addressed by the 2026-12-11 sheet/overlay pass and verified
+  over Settings.) `uiautomator dump` temporarily unbinds accessibility
   services, so indicator snapshots taken during a dump can read “Screen off”; this
   is a test artifact, not a background-capture failure.
 - Voice input consent was exercised; the on-device recognizer reported “Nothing
@@ -438,9 +477,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
 - **Images:** photo-picker encryption and display verified; camera launched but
   capture/return was not completed; no vision understanding.
-- **Screen context:** local snapshot engine works and excludes Lucent, but the
-  chat invocation reads the active window (Lucent itself), so a production
-  trigger that captures while another app is foreground is still needed.
+- **Screen context:** the local snapshot engine works, excludes Lucent and reads
+  the app underneath the sheet on demand, including in over-app mode by hiding
+  the overlay for that capture. It is still triggered only by the screen chips;
+  there is no background capture, accessibility shortcut or automation.
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
   consent, encrypted key storage, the model dropdown, streaming replies and
   provider reasoning. The relay path is mock-verified only, including its SSE
@@ -472,14 +512,15 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   physical device or a KVM-capable host.
 - **Real Nano / Live / cloud vision:** external SDK and upstream work, plus a
   privacy review, are required.
-- **Third-party screen capture trigger:** needs explicit user-action design.
+- **Overlay on constrained devices:** some OEMs may additionally gate
+  `TYPE_APPLICATION_OVERLAY`; without the grant Lucent falls back in-app.
 - **Production relay:** auth, rate limiting and TLS termination are not built.
 
 ## Next move
 
-1. Make screen context invocation usable from another app (accessibility
-   shortcut or notification action) without background capture, then verify
-   password redaction and bounds on a real third-party screen.
+1. Verify password redaction and bounds on a real third-party screen, and
+   exercise the overlay over a non-Settings app and above a secure keyguard if a
+   temporary credential is permitted.
 2. Run the trust/coverage sprint: add instrumented tests for consent scopes,
    encryption, retention and deletion; exercise OpenRouter, OpenAI and Anthropic
    direct modes with real keys, including their model dropdowns, GPT reasoning
@@ -500,8 +541,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
    example.
 7. Pin a Gemini Nano preview SDK only when terms and device support are verified.
 8. If the user permits a temporary secure lock credential, verify the Quick
-   Settings tile’s `unlockAndRun` behavior above a secure keyguard; otherwise keep
-   the limitation documented.
+   Settings tile’s `unlockAndRun` behavior above a secure keyguard and the overlay
+   not appearing above the keyguard; otherwise keep the limitation documented.
+9. Add a small manual overlay regression script (invoke over Settings, type, chip,
+   photo, back) because the window is FLAG_SECURE and cannot be screenshotted.
 
 ## Defaults
 

@@ -9,14 +9,16 @@ explicit, revocable exception.
 > security reviews and privacy decisions.
 
 > **Alpha status:** the debug APK builds, 96 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-09, including real
+> pass has run on a physical Android 16 device as of 2026-12-11, including real
 > Gemini output through an optional direct API key, streaming replies,
-> Markdown-rendered replies, the curated model picker, and the on-device Digital
-> Assistant (app launch, reminders, alarms, timers and the Android assistant
-> role). Feature parity with Gemini is not claimed. The reference relay is still
-> mock-only until a server key is set; a real Gemini Live audio bridge, Gemini
-> Nano, cloud vision, AISeal and app integrations are scaffolded or documented
-> only. See `.project-memory/PROJECT_STATE.md` before relying on anything.
+> Markdown-rendered replies, the curated model picker, the frosted-glass
+> assistant sheet, optional “over other apps” presentation, and the on-device
+> Digital Assistant (app launch, reminders, alarms, timers and the Android
+> assistant role). Feature parity with Gemini is not claimed. The reference relay
+> is still mock-only until a server key is set; a real Gemini Live audio bridge,
+> Gemini Nano, cloud vision, AISeal and app integrations are scaffolded or
+> documented only. See `.project-memory/PROJECT_STATE.md` before relying on
+> anything.
 
 ## What works
 
@@ -25,12 +27,15 @@ explicit, revocable exception.
   blockquotes, bold/italic/strikethrough, inline code and HTTPS links. Remote
   images are never fetched; image syntax appears as alt text.
 - On-device extractive summarizer and quiz generator (no network).
-- Digital Assistant: a full-screen, Gemini-style surface that runs a deterministic
+- Digital Assistant: a dark frosted-glass bottom sheet with a draggable PEEK /
+  HALF / FULL stop, inline answers and a pill composer. It runs a deterministic
   local command parser for opening apps, Settings sections, the camera, web search,
   navigation, the dialer, reminders, alarms and timers. Ambiguous app names open a
   chooser with package names instead of guessing. Low-risk actions run immediately;
   side-effecting actions show a confirmation card first. Unrecognized requests fall
-  through to the normal local/cloud router.
+  through to the normal local/cloud router. An optional, permission-gated over-app
+  mode can host the same sheet in a `SYSTEM_ALERT_WINDOW`; it is off by default and
+  falls back inside Lucent.
 - Cloud answers through a self-hosted relay or an optional direct provider
   (OpenRouter, Google Gemini, OpenAI, Anthropic, custom OpenAI-compatible and
   custom Claude-compatible endpoints), off by default, with per-request consent
@@ -62,7 +67,9 @@ explicit, revocable exception.
   **Speak/Stop**. Editing replaces that prompt and everything after it, then
   resubmits through the same routing and streaming path.
 - Local-only screen context through an AccessibilityService, bounded and redacted.
-  Capturing a third-party app on demand is still a known gap.
+  “Ask about this screen” reads the app underneath the sheet on demand, including
+  in over-app mode; hiding the sheet for the read is the only extra step. Nothing
+  is captured in the background, and the raw window is held only for the reply.
 - Encrypted image attachments (stored, not yet understood).
 - Voice conversations are owned by the screen: leaving Live or the assistant
   stops the recognizer and any spoken reply. The legacy relay PCM transport was
@@ -74,8 +81,8 @@ explicit, revocable exception.
 
 ## Digital Assistant
 
-Lucent can act as the Android digital assistant. It opens as a full-screen,
-Gemini-style surface from:
+Lucent can act as the Android digital assistant. It opens as a dark frosted-glass
+bottom sheet from:
 
 - the Android assistant role (corner swipe verified; power-button behavior is
   controlled by the device manufacturer and did not invoke Lucent on the realme
@@ -86,12 +93,36 @@ Gemini-style surface from:
 - a reminder notification, whose Done and Snooze 10 min actions work without
   opening the app.
 
+The sheet leaves most of the app visible, dims the background, and expands with
+inline answers. **Ask about this screen** and **Summarize** use local screen
+context; **Select area** explains that area selection is not available yet. The
+composer attaches a photo with **+**, dictates one message with the mic, or starts
+the hands-free Live loop with the sparkle. The top-right control expands or
+collapses the sheet, and a back gesture closes it.
+
 When microphone consent is already granted, the assistant opens in hands-free
 mode: it listens, speaks each reply, and listens again. Typing remains available
 and pauses the voice loop. The **Voice conversation** settings can disable
 voice-first startup. Side-effecting actions still stop for an on-screen
 confirmation card even when the request arrived by voice, and an ambiguous app
 choice still requires an explicit tap.
+
+### Over other apps
+
+By default the sheet is drawn inside Lucent. Settings → Assistant presentation →
+**Show over other apps** is optional and off by default. Turning it on asks
+Android for the per-app **Display over other apps** permission (the app never
+forces it). With the permission, an assistant invocation from another app opens
+the sheet in a `TYPE_APPLICATION_OVERLAY` hosted by a foreground service, so the
+caller stays visible underneath. Without the permission the same invocation falls
+back to the in-Lucent sheet. The overlay is `FLAG_SECURE`, shows an ongoing
+low-importance notification while open, and is dismissed by close or back.
+
+Over-app mode does not grant access to the other app. Screen context remains a
+separate, explicit AccessibilityService permission, is read only when the person
+taps a screen chip, and is processed locally. To read the app underneath,
+Lucent's own overlay is hidden for a moment during that explicit capture, then
+restored. Raw window data is never persisted or sent to a cloud provider.
 
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,

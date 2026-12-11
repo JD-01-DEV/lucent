@@ -380,3 +380,30 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   card with Cancel returning to Listening, voice-first assistant startup, and a
   typed voice turn. `assembleDebug`, 96 JVM tests and `lintDebug` (0 errors,
   34 warnings) pass.
+
+## 2026-12-11 — Frosted assistant sheet and permission-gated over-app overlay
+
+- Rebuilt the Digital Assistant as a dark frosted-glass bottom sheet over a dimmed
+  background: 28dp top radius, inner highlights, animated aura, PEEK/HALF/FULL
+  drag stops, top-right expand/close, header actions, inline answers, screen chips
+  and a pill composer (photo, dictation, Live). Forced-dark `LucentAssistantTheme`
+  independent of the app theme; touch targets stay at least 48dp.
+- Added the screen chips: “Ask about this screen” and “Summarize” run local screen
+  context, prompting with an inline disclosure when Screen access is unavailable;
+  “Select area” reports that area selection is not implemented.
+- Added optional “Show over other apps” (off by default). It requests Android’s
+  per-app Display over other apps permission and, when granted, hosts the same
+  sheet in `TYPE_APPLICATION_OVERLAY` from a special-use foreground service with
+  `FLAG_SECURE` and an ongoing Close notification. Missing permission falls back
+  to the in-Lucent sheet.
+- Added `AssistantBridgeActivity` for the system photo picker and runtime
+  permission prompts, with `PendingIntent` BAL opt-in for activity launches.
+- Fixed cold-start host selection by awaiting encrypted settings before choosing
+  the host, and stopped leaking a queued in-app invocation after an overlay start.
+- Made over-app screen context work by hiding the overlay only for the explicit
+  capture and restoring it after; screen content remains in-memory, local-only and
+  excluded from cloud context.
+- Settings gained the Assistant presentation toggle with permission request,
+  status copy and a Grant permission shortcut.
+- Rebuilt, ran 96 JVM tests and `lintDebug` (0 errors, 30 warnings), installed on
+  the physical Android 16 device, and verified the sheet and overlay over Settings.

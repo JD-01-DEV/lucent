@@ -1,5 +1,6 @@
 package com.lucent.assistant.ui.assistant
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -19,6 +20,7 @@ import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
 import com.lucent.assistant.core.model.ActivityEntry
+import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.ActivityEventType
 import com.lucent.assistant.core.model.ChatMessage
 import com.lucent.assistant.core.model.MessageRole
@@ -49,6 +51,8 @@ data class AssistantTurn(
     val reminders: List<Reminder> = emptyList(),
     val blocks: List<RichBlock> = emptyList(),
     val route: RouteInfo? = null,
+    /** Encrypted local image attached to this (user) turn, if any. */
+    val attachment: Attachment? = null,
     /** Streamed provider reasoning, if any. Never invented locally. */
     val reasoning: String? = null,
     val streaming: Boolean = false,
@@ -65,6 +69,8 @@ sealed interface Clarification {
 data class AssistantUiState(
     val input: String = "",
     val turns: List<AssistantTurn> = emptyList(),
+    val pendingAttachment: Attachment? = null,
+    val attachmentBusy: Boolean = false,
     val isWorking: Boolean = false,
     val pendingAction: AssistantAction? = null,
     val pendingCloudConsent: PendingCloudConsent? = null,
@@ -109,10 +115,17 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         _state.value = AssistantUiState()
     }
 
-    fun submit(text: String = _state.value.input, replacingTurnId: String? = null) {
+    fun submit(
+        text: String = _state.value.input,
+        replacingTurnId: String? = null,
+        includeScreen: Boolean = false
+    ) {
         val prompt = text.trim()
-        if (prompt.isBlank() || _state.value.isWorking) return
+        val pendingAttachment = _state.value.pendingAttachment
+        // An image alone is a valid turn; everything else needs text.
+        if ((prompt.isBlank() && pendingAttachment == null) || _state.value.isWorking) return
         if (_state.value.pendingCloudConsent != null) return
+        if (prompt.isBlank() && (includeScreen || _state.value.pendingClarification != null)) return
 
         if (_state.value.appChoices.isNotEmpty() &&
             (prompt.equals("cancel", ignoreCase = true) || prompt.equals("never mind", ignoreCase = true))
@@ -128,14 +141,25 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
 
-        val action = parseAssistantCommand(prompt)
+        // A screen question or an attachment always goes to the local model path;
+        // its text must never be reinterpreted as a device command.
+        val action = if (includeScreen || pendingAttachment != null) {
+            AssistantAction.AskAssistant(prompt)
+        } else {
+            parseAssistantCommand(prompt)
+        }
+        val displayText = prompt.ifBlank { "Shared an image" }
         val existing = replacingTurnId
             ?.let { id -> _state.value.turns.indexOfFirst { it.id == id } }
             ?.takeIf { it >= 0 }
         val userTurn = if (existing != null) {
-            _state.value.turns[existing].copy(text = prompt)
+            _state.value.turns[existing].copy(text = displayText)
         } else {
-            AssistantTurn(speaker = AssistantSpeaker.USER, text = prompt)
+            AssistantTurn(
+                speaker = AssistantSpeaker.USER,
+                text = displayText,
+                attachment = pendingAttachment
+            )
         }
         if (existing != null) {
             // Drop the edited turn and everything after it, then rerun from here.
@@ -145,7 +169,15 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             addTurn(userTurn)
         }
-        _state.update { it.copy(input = "", pendingAction = null, appChoices = emptyList(), notice = null) }
+        _state.update {
+            it.copy(
+                input = "",
+                pendingAttachment = null,
+                pendingAction = null,
+                appChoices = emptyList(),
+                notice = null
+            )
+        }
 
         when (action) {
             is AssistantAction.ReminderNeedsTime -> {
@@ -193,11 +225,42 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
 
-            is AssistantAction.AskAssistant -> askAssistant(prompt, userTurn.id)
+            is AssistantAction.AskAssistant -> askAssistant(
+                prompt = displayText,
+                userTurnId = userTurn.id,
+                includeScreen = includeScreen,
+                attachment = pendingAttachment
+            )
 
             else -> runAction(action)
         }
     }
+
+    fun submitScreenQuery(text: String) {
+        if (text.isBlank()) return
+        submit(text, includeScreen = true)
+    }
+
+    fun attachImage(uri: Uri) {
+        viewModelScope.launch {
+            _state.update { it.copy(attachmentBusy = true, notice = null) }
+            val result = container.attachmentManager.saveImage(uri)
+            _state.update {
+                it.copy(
+                    attachmentBusy = false,
+                    pendingAttachment = result.getOrNull(),
+                    notice = result.exceptionOrNull()?.message
+                )
+            }
+        }
+    }
+
+    fun removePendingAttachment() {
+        _state.update { it.copy(pendingAttachment = null) }
+    }
+
+    suspend fun loadAttachment(id: String): ByteArray? =
+        container.attachmentManager.load(id)
 
     /** Edits a user turn in place and reruns the routing from that point. */
     fun editAndResend(turnId: String, newText: String) {
@@ -378,7 +441,12 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun askAssistant(prompt: String, userTurnId: String) {
+    private fun askAssistant(
+        prompt: String,
+        userTurnId: String,
+        includeScreen: Boolean = false,
+        attachment: Attachment? = null
+    ) {
         // The current user turn is deliberately excluded: it is sent once as the
         // prompt, and is only added to future cloud context after a cloud reply
         // succeeds. A declined or failed request never becomes context.
@@ -396,7 +464,12 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         requestJob = viewModelScope.launch {
             try {
                 when (val result = container.orchestrator.begin(
-                    AssistantRequest(prompt = prompt, history = history),
+                    AssistantRequest(
+                        prompt = prompt,
+                        history = history,
+                        includeScreen = includeScreen,
+                        attachment = attachment
+                    ),
                     onDelta = { delta -> onStreamDelta(delta) }
                 )) {
                     is OrchestrationResult.Complete -> {

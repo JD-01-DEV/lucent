@@ -497,3 +497,45 @@ date, status, context, decision and consequences.
 - Consequence: voice transcripts can be persisted only by explicit opt-in, and
   sensitive voice content can leave the device without a per-turn prompt when the
   user enables hands-free cloud sends. Both choices are revocable in Settings.
+
+## D-033 — Over-app assistant uses a permission-gated system overlay
+
+- Date: 2026-12-11
+- Status: accepted
+- Context: a translucent activity opened from `ACTION_ASSIST` still brings its
+  own task forward, so the caller's window disappears behind it. The user asked
+  for a genuinely translucent assistant over other apps and approved asking for
+  Android's **Display over other apps** permission.
+- Decision: keep the in-Lucent sheet as the default host and add an optional
+  `SYSTEM_ALERT_WINDOW` host. A `specialUse` foreground service owns a
+  `TYPE_APPLICATION_OVERLAY` ComposeView with `FLAG_SECURE`, the same
+  `AssistantScreen` and view model. The setting is off by default; enabling it
+  opens the per-app overlay permission screen and only persists after the grant.
+  Without the permission, invocation falls back in-app. Activity-result APIs go
+  through a transparent `AssistantBridgeActivity`, and all activity launches use
+  a PendingIntent with the Android 14+ creator BAL opt-in.
+- Why: this is the only ordinary third-party mechanism that can draw over another
+  app without hiding it. Reusing the sheet avoids a second UI and keeps consent,
+  voice and privacy behavior identical.
+- Consequence: the overlay requires a foreground notification and the special-use
+  FGS declaration. OEMs may gate the permission. The overlay cannot be shown on
+  the lock screen and that remains unverified without a secure credential.
+
+## D-034 — Hide Lucent's overlay only for an explicit screen read
+
+- Date: 2026-12-11
+- Status: accepted
+- Context: once a full-screen application overlay is visible, accessibility
+  reports the covered app window as non-interactive, so the screen chip returned
+  “no other app window”.
+- Decision: `ScreenContextProvider` exposes a capture wrapper. Only while a
+  screen query explicitly runs, the overlay service sets its ComposeView to
+  `GONE`, waits for accessibility to expose the caller, captures the topmost
+  non-Lucent application window (with a few short retries), then restores and
+  refocuses the sheet. There is still no background capture or timer.
+- Why: it preserves the local-only, on-demand invariant while making over-app
+  screen questions work. Capturing before the chip tap or keeping a rolling
+  snapshot would violate the explicit-user-action rule.
+- Consequence: the user may see a brief flash of the app underneath during the
+  read. The snapshot stays in memory for one reply and is never persisted or sent
+  to cloud.

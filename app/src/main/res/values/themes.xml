@@ -9,4 +9,16 @@
         <item name="android:fontFamily">sans</item>
         <item name="android:colorAccent">#6C4DFF</item>
     </style>
+
+    <!--
+        Transparent host for the overlay's bridge activity, which only starts the
+        system photo picker or a runtime permission prompt and reports the
+        result. The assistant overlay itself is created by the service.
+    -->
+    <style name="Theme.Lucent.Assistant" parent="Theme.Lucent">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

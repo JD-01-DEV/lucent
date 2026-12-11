@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Optional over-app presentation. Requested through Android's per-app
+         "Display over other apps" screen only when the person opts in. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- The assistant works on devices without a camera or microphone. -->
     <uses-feature
@@ -56,6 +61,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.Lucent">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -112,6 +118,29 @@
         <receiver
             android:name=".core.assistant.ReminderActionReceiver"
             android:exported="false" />
+
+        <!-- Hosts the assistant sheet in a system overlay window so it can sit
+             over another app. Only started when the person enables the optional
+             setting and grants "Display over other apps". -->
+        <service
+            android:name=".service.AssistantOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="assistant_overlay" />
+        </service>
+
+        <!-- Transparent helper so the overlay can use the system photo picker
+             and runtime permission prompts, which need an Activity token. -->
+        <activity
+            android:name=".service.AssistantBridgeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.lucent.assistant.bridge"
+            android:theme="@style/Theme.Lucent.Assistant"
+            android:windowSoftInputMode="adjustNothing" />
 
     </application>
 </manifest>

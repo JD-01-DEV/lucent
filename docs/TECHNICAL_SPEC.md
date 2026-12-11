@@ -596,7 +596,41 @@ private companion object {
 Password fields become `"[password field]"`; Lucent's own package is excluded;
 the JSON is held in memory only and discarded after the local reply.
 
-### 8.3 Routing invariant test
+### 8.3 Over-app assistant host
+
+The assistant is a bottom sheet. By default it is composed inside
+`MainActivity`. The optional “Show over other apps” setting adds a second host
+without changing the sheet, view model or voice stack:
+
+- `SYSTEM_ALERT_WINDOW` is declared but never requested implicitly. Enabling the
+  setting opens `Settings.ACTION_MANAGE_OVERLAY_PERMISSION` for this package and
+  only stores the preference after Android reports the grant.
+- `AssistantOverlayService` is a `specialUse` foreground service that owns a
+  `ComposeView` in a `TYPE_APPLICATION_OVERLAY` window. It implements the
+  lifecycle, view-model-store, saved-state and back-dispatcher owners itself.
+  The window is full-screen, translucent, `FLAG_SECURE` and drawn above the
+  caller; the sheet and its dim scrim live inside it.
+- If the permission is missing, invocation still works: `MainActivity` opens the
+  in-Lucent sheet and shows a short explanation. The preference being off also
+  keeps the in-Lucent path.
+- Activity-result APIs (system photo picker, runtime permission prompts) and
+  deep links need an Activity token. A transparent `AssistantBridgeActivity`
+  receives those requests and reports results back to the service. Launches use
+  `PendingIntent.getActivity` with
+  `setPendingIntentCreatorBackgroundActivityStartMode(ALLOWED)` so Android 14+
+  does not block the start while only the overlay window is visible.
+- Reading the app underneath: accessibility marks the caller's window
+  non-interactive while a full-screen overlay covers it. For an explicit screen
+  query only, `ScreenContextProvider` calls a wrapper that hides Lucent's overlay
+  for a moment, captures the topmost non-Lucent application window, then restores
+  the sheet. The read is still in-memory, package-filtered, bounded, and local
+  only; it cannot route to cloud.
+- Closing the sheet removes the window and stops the foreground service. An
+  ongoing low-importance notification with a Close action mirrors the visible
+  overlay. The window is `FLAG_SECURE`, keeping chat content out of screenshots
+  and recents.
+
+### 8.4 Routing invariant test
 
 ```kotlin
 @Test
@@ -614,11 +648,12 @@ fun `screen context can never route to cloud`() {
 
 ## 9. Known limitations and risks
 
-1. **Screen capture invocation:** the service excludes Lucent's own UI, so asking
-   from the chat while Lucent is foreground reads Lucent, not the app underneath.
-   A production flow needs an accessibility shortcut / notification action or an
-   overlay trigger that captures while the target app is foreground. The snapshot
-   engine itself is implemented and bounded.
+1. **Screen capture invocation:** the service excludes Lucent's own UI. In-app
+   questions read the app under the sheet only when it is not Lucent; over-app
+   mode hides the overlay for the explicit capture and then restores it. If no
+   non-Lucent application window exists (for example on the launcher or while
+   another full-screen overlay is on top), the reply explains that nothing was
+   read. Wait for the accessibility service to bind after enabling it.
 2. **No Nano model:** adapter is a seam only.
 3. **No cloud vision:** images stay local and cannot be described.
 4. **No real Gemini Live audio bridge:** voice conversation is turn-based
@@ -653,9 +688,9 @@ A workstation with JDK 17 and Android SDK 35 can run:
 Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
 quiz generation, relay-URL policy, retention, Markdown block parsing and inline
-styling, plus the Digital Assistant command/time parser. On 2026-12-07 all three
+styling, plus the Digital Assistant command/time parser. On 2026-12-11 all three
 commands passed on JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK,
-70 JVM unit tests passed, and lint reported 0 errors and 27 warnings. The same
+96 JVM unit tests passed, and lint reported 0 errors and 30 warnings. The same
 build was installed on a physical Android 16 device; real Gemini output,
 per-request consent, attachment-local-only behavior, the provider model dropdown
 and Markdown rendering of a table, lists, inline code and a fenced block were
@@ -670,6 +705,16 @@ alarm appeared in Fossify Clock; and a one-minute timer started there. A
 compound reminder phrase kept “meet in the office” as its text, and a past time
 was refused without saving. Power-button hold is OEM-controlled on the realme
 test device and did not open Lucent. Absence of key/prompt leakage was rechecked.
+The 2026-12-11 assistant-sheet pass added and device-verified: the PEEK/HALF/FULL
+frosted sheet, screen chips and the inline screen-access notice, local timer
+confirmation, photo attach/remove with an encrypted preview, sheet expand/close
+and back, the Settings toggle, and the permission-gated overlay over Settings.
+Over-app checks used `uiautomator` (the window is `FLAG_SECURE`): with the overlay
+open, Settings remained the top resumed activity and `mViewVisibility=0x0`, while
+the Lucent window was drawn above it; typing and a Gemini reply, inline mic scope,
+Live listening/stop, the photo picker round-trip, screen-context capture (28
+Settings elements, local-only) and back-to-Settings all passed. With the setting
+off, invocation reopened the in-Lucent sheet and started no overlay service.
 Instrumented UI/permission tests are still not included. Re-check
 `PROJECT_STATE.md` before assuming a later change still builds.
 

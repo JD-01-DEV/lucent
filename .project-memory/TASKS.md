@@ -13,9 +13,17 @@ future. Keep this list ordered. Mark done with a date.
       error and the API 29 foreground-service type.
 - [x] (2026-12-04) Generate and commit the Gradle 8.10.2 wrapper.
 - [x] (2026-12-04) Initialize git and create the initial commit.
-- [ ] Make screen context invocation usable while a third-party app is foreground
-      (accessibility shortcut, notification action, or reviewed overlay) without
-      background capture.
+- [x] (2026-12-11) Rebuild the assistant as a dark frosted-glass bottom sheet and
+      add the optional over-app host. `SYSTEM_ALERT_WINDOW` is permission-gated and
+      off by default; a special-use FGS hosts the same sheet in a
+      `TYPE_APPLICATION_OVERLAY`, with a transparent bridge for picker/permission
+      results and an in-Lucent fallback. Screen context reads the app underneath
+      by hiding the overlay only for that explicit capture. Device-verified over
+      Settings (typing/Gemini reply, chips, mic scope, Live, photo picker, 28
+      screen elements, back/close) and the in-app fallback; 96 tests, 0 lint errors.
+- [ ] Verify the overlay over a non-Settings app, password redaction on a real
+      third-party screen, and keyguard behavior if a temporary credential is
+      permitted.
 - [x] (2026-12-09) Add Android-default STT/TTS and per-message Copy/Edit/Speak
       tools to Chat and the Digital Assistant. Voice uses the system
       `SpeechRecognizer`; speech uses the system `TextToSpeech` engine and stores
@@ -83,7 +91,7 @@ future. Keep this list ordered. Mark done with a date.
       for custom endpoints. Updated OpenAI reasoning payloads and Anthropic
       sampling/API version; device-verified the Gemini dropdown.
 - [x] (2026-12-07) Add the on-device Digital Assistant: deterministic parser,
-      action executor, full-screen surface, assistant-role request, in-app and
+      action executor, assistant surface, assistant-role request, in-app and
       notification invocation, confirmed side-effecting actions, and 16 parser
       tests. Device-verified app launch, reminders, alarm, timer and corner swipe.
 - [x] (2026-12-07) Add encrypted reminders scheduled with WorkManager, a reminder

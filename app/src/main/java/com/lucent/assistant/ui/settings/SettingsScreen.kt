@@ -2,9 +2,11 @@ package com.lucent.assistant.ui.settings
 
 import android.app.role.RoleManager
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mail
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
@@ -85,6 +88,14 @@ fun SettingsScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var showPrivacySummary by remember { mutableStateOf(false) }
     var showOnboardingAgain by remember { mutableStateOf(false) }
+    var overlayRefresh by remember { mutableIntStateOf(0) }
+    var pendingOverlayEnable by remember { mutableStateOf(false) }
+    val canDrawOverlays = remember(overlayRefresh) { Settings.canDrawOverlays(context) }
+    val overlayLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        overlayRefresh++
+    }
 
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
     var roleRefresh by remember { mutableIntStateOf(0) }
@@ -102,7 +113,24 @@ fun SettingsScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) roleRefresh++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                roleRefresh++
+                overlayRefresh++
+                if (pendingOverlayEnable) {
+                    pendingOverlayEnable = false
+                    val granted = Settings.canDrawOverlays(context)
+                    scope.launch {
+                        container.settingsRepository.update {
+                            it.copy(assistantOverOtherApps = granted)
+                        }
+                        notice = if (granted) {
+                            "Over-app assistant enabled. The sheet can now appear over another app."
+                        } else {
+                            "Display over other apps was not granted. The assistant stays inside Lucent."
+                        }
+                    }
+                }
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -340,6 +368,101 @@ fun SettingsScreen(
                 Text(
                     "Voice uses the system speech service. Lucent does not keep recordings, raw audio, or " +
                         "synthesized-speech files. Side-effecting actions still need an on-screen confirmation.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard(
+                title = "Assistant presentation",
+                subtitle = "How the assistant appears when another app asks for it."
+            ) {
+                VoiceSettingRow(
+                    title = "Show over other apps",
+                    description = when {
+                        settings.assistantOverOtherApps && canDrawOverlays ->
+                            "When another app invokes the assistant, the sheet appears over that app. " +
+                                "Android keeps a small ongoing notification while the overlay is open."
+                        settings.assistantOverOtherApps ->
+                            "Android's Display over other apps permission is missing, so the assistant " +
+                                "opens inside Lucent for now."
+                        else ->
+                            "Off. The assistant opens inside Lucent and the app behind is never drawn. " +
+                                "Android needs the Display over other apps permission to enable this."
+                    },
+                    icon = Icons.Outlined.PictureInPictureAlt
+                ) {
+                    Switch(
+                        checked = settings.assistantOverOtherApps,
+                        onCheckedChange = { enabled ->
+                            when {
+                                !enabled -> {
+                                    scope.launch {
+                                        container.settingsRepository.update {
+                                            it.copy(assistantOverOtherApps = false)
+                                        }
+                                        notice = "The assistant opens inside Lucent again."
+                                    }
+                                }
+
+                                Settings.canDrawOverlays(context) -> {
+                                    scope.launch {
+                                        container.settingsRepository.update {
+                                            it.copy(assistantOverOtherApps = true)
+                                        }
+                                        notice = "The sheet may now appear over another app when it invokes the assistant."
+                                    }
+                                }
+
+                                else -> {
+                                    pendingOverlayEnable = true
+                                    notice = "Grant Display over other apps to finish enabling this."
+                                    runCatching {
+                                        overlayLauncher.launch(
+                                            Intent(
+                                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                                Uri.parse("package:${context.packageName}")
+                                            )
+                                        )
+                                    }.onFailure {
+                                        pendingOverlayEnable = false
+                                        notice = "Android did not open the Display over other apps screen."
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
+                if (settings.assistantOverOtherApps && !canDrawOverlays) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                pendingOverlayEnable = true
+                                runCatching {
+                                    overlayLauncher.launch(
+                                        Intent(
+                                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                    )
+                                }.onFailure {
+                                    pendingOverlayEnable = false
+                                    notice = "Android did not open the Display over other apps screen."
+                                }
+                            }
+                        ) { Text("Grant permission") }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "This does not grant Lucent access to the other app. Screen context stays a separate, " +
+                        "explicit permission and is read locally only when you ask about the screen. " +
+                        "The overlay is FLAG_SECURE, so chat content stays out of screenshots and recents.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

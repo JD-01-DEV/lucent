@@ -23,6 +23,13 @@
 - Assistant role/invocation wiring: `MainActivity.kt`, `ui/LucentRoot.kt`,
   `ui/settings/SettingsScreen.kt`, `service/AssistantTileService.kt`,
   `AndroidManifest.xml`.
+- Assistant sheet: `ui/assistant/AssistantSheet.kt` (host, stops, aura, header,
+  chips, composer), `ui/assistant/AssistantScreen.kt` (state, chips, voice loops,
+  dialogs and overlay inline cards), `AssistantOverlayHost.kt`.
+- Over-app host: `service/AssistantOverlayService.kt` (special-use FGS +
+  `TYPE_APPLICATION_OVERLAY` ComposeView, back dispatcher, notification),
+  `service/AssistantBridgeActivity.kt` (picker/permission/deep-link results),
+  `ui/theme/Theme.kt` (`LucentAssistantTheme`).
 - Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
 - Speech: `ui/components/VoiceInputDialog.kt` (system STT),
   `SpeechPlayback.kt` (system TTS), `SpeechText.kt` (Markdown flattening and
@@ -47,8 +54,8 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-10:** `assembleDebug`, 96 unit
-  tests and `lintDebug` (0 errors) passed with the checked-in wrapper. A physical
+- **Build and device pass verified on 2026-12-11:** `assembleDebug`, 96 unit
+  tests and `lintDebug` (0 errors, 30 warnings) passed with the checked-in wrapper. A physical
   Android 16 device exercised onboarding, local chat/summary/quiz, relay mock +
   consent, consent scopes, history persistence, activity/deletion, hands-free
   voice conversation, screen own-package exclusion, a real direct Gemini request
@@ -58,8 +65,11 @@
   Copy/Edit/Speak, and the Digital Assistant
   (role/in-app/notification/tile invocation, streamed assistant turns, app
   ambiguity, reminders, alarm, timer, private notification actions, permission
-  denial and a Doze-delayed reminder). Re-run after changes; do not generalize
-  this into OpenRouter/OpenAI/Anthropic or third-party capture verification.
+  denial and a Doze-delayed reminder). The 2026-12-11 pass added the frosted
+  PEEK/HALF/FULL sheet, over-app overlay over Settings (typing + Gemini reply,
+  chips, mic scope, Live, photo picker, screen context), the Settings toggle and
+  the in-app fallback. Re-run after changes; do not generalize this into
+  OpenRouter/OpenAI/Anthropic or other OEMs.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -80,9 +90,15 @@
   while Lucent holds `ROLE_ASSISTANT`, and the “Ask Lucent” tile is the
   role-independent entry point. Do not add click injection or broad package
   visibility without review.
-- **Screen context trigger gap:** invoking from the chat means Lucent's own UI is
-  foreground; the service excludes its own package, so the target app is not read.
-  Fix the trigger, not the redaction/bounds.
+- **Screen context/overlay:** the service excludes Lucent's own package. In
+  over-app mode the capture wrapper hides the overlay for the explicit screen
+  query, waits/retries for accessibility, then restores it; do not capture on
+  invocation or keep a rolling snapshot. The snapshot stays in memory for one
+  reply. The overlay setting is off by default and requires the per-app Display
+  over other apps grant; without it, the in-Lucent sheet is the fallback. Keep
+  `PendingIntent` BAL opt-in for bridge/picker/settings launches and do not add
+  `startActivity` directly from the service. The overlay is `FLAG_SECURE`; verify
+  it with `uiautomator`, not screenshots.
 - **Voice is turn-based, not Gemini Live:** the app uses Android STT/TTS and does
   not stream audio to the relay. There is no barge-in. The recognizer may be
   network-backed and TTS may need a downloaded voice; Lucent stores neither.
@@ -118,9 +134,10 @@
 
 ## Safe next changes
 
-1. Add a screen-context trigger that captures only on explicit user action while
-   another app is foreground (e.g., notification action or accessibility
-   shortcut), then verify password redaction and bounds on a real third-party screen.
+1. Verify password redaction and bounds on a real third-party screen, exercise
+   the overlay over a non-Settings app, and test keyguard behavior if a temporary
+   secure credential is permitted. Add a small `uiautomator` overlay smoke script
+   because the window cannot be screenshotted.
 2. Add instrumented tests for consent/encryption/retention/deletion and verify
    microphone/camera denial plus Settings revocation fail-closed.
 3. Run the trust/coverage sprint: real-key OpenRouter/OpenAI/Anthropic tests,

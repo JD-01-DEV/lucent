@@ -3,6 +3,7 @@ package com.lucent.assistant.service
 import android.accessibilityservice.AccessibilityService
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import com.lucent.assistant.core.model.RichItem
 import com.lucent.assistant.core.screen.ScreenCaptureResult
 import com.lucent.assistant.core.screen.ScreenContextProvider
@@ -15,6 +16,8 @@ import org.json.JSONObject
  * screen". The service:
  *  - never captures in the background or on a timer;
  *  - skips password fields and Lucent's own UI;
+ *  - when Lucent itself is the active window (for example the assistant sheet
+ *    over another app), reads the topmost visible non-Lucent app window;
  *  - keeps the snapshot in memory, with no file, log, or network write;
  *  - bounds traversal to 220 nodes / 32 KB.
  *
@@ -49,18 +52,55 @@ class ScreenContextService : AccessibilityService() {
         super.onDestroy()
     }
 
+    /**
+     * Prefers the active window, but falls back to the topmost visible
+     * application window that does not belong to Lucent. That lets the
+     * bottom-sheet assistant read the app underneath it without ever capturing
+     * Lucent's own UI, the keyboard or system overlays.
+     */
+    private fun selectCapturableRoot(): Pair<AccessibilityNodeInfo, String>? {
+        val ownPackage = applicationContext.packageName
+
+        fun usable(pkg: String): Boolean = pkg.isNotBlank() && pkg != ownPackage
+
+        val active = rootInActiveWindow
+        val activePackage = active?.packageName?.toString().orEmpty()
+        if (active != null && usable(activePackage)) return active to activePackage
+
+        val visibleWindows = try {
+            windows
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        val ordered = visibleWindows.sortedByDescending {
+            try {
+                it.layer
+            } catch (_: Throwable) {
+                0
+            }
+        }
+        for (window in ordered) {
+            if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val root = try {
+                window.root
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val packageName = root.packageName?.toString().orEmpty()
+            if (usable(packageName)) return root to packageName
+        }
+        return null
+    }
+
     private fun captureSnapshot(): ScreenCaptureResult {
         return try {
-            val root = rootInActiveWindow
+            val selected = selectCapturableRoot()
                 ?: return ScreenCaptureResult.Unavailable(
-                    "No active window could be read. Open the app you want to ask about and try again."
+                    "No other app window could be read. Open the app you want to ask about, or enable Lucent screen context, then try again."
                 )
-            val packageName = root.packageName?.toString().orEmpty()
-            if (packageName == applicationContext.packageName) {
-                return ScreenCaptureResult.Unavailable(
-                    "Lucent's own screen is excluded from screen context. Open another app, then try again."
-                )
-            }
+            val root = selected.first
+            val packageName = selected.second
 
             val elements = JSONArray()
             val preview = mutableListOf<RichItem>()

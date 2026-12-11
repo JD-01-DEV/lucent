@@ -1,23 +1,33 @@
 package com.lucent.assistant.ui.assistant
 
 import android.Manifest
+import android.app.Activity
+import android.graphics.BitmapFactory
 import android.os.Build
+import android.speech.SpeechRecognizer
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,11 +37,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -39,6 +46,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Settings
@@ -46,12 +54,9 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,14 +73,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,14 +93,16 @@ import com.lucent.assistant.core.assistant.AssistantAction
 import com.lucent.assistant.core.assistant.LaunchableApp
 import com.lucent.assistant.core.assistant.Reminder
 import com.lucent.assistant.core.assistant.formatTrigger
+import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.RichBlock
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.screen.ScreenAccess
+import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.voice.VoiceSessionState
 import com.lucent.assistant.ui.components.AutoSpeakEffect
-import com.lucent.assistant.ui.components.AutoSpeakToggle
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.EditMessageDialog
@@ -100,22 +110,27 @@ import com.lucent.assistant.ui.components.ExplicitCloudDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
 import com.lucent.assistant.ui.components.MessageActions
-import com.lucent.assistant.ui.components.PrivacyPill
 import com.lucent.assistant.ui.components.ReasoningSection
 import com.lucent.assistant.ui.components.RouteBadge
+import com.lucent.assistant.ui.components.ScreenConsentInfoDialog
 import com.lucent.assistant.ui.components.VoiceRecognizer
 import com.lucent.assistant.ui.components.VoiceReplyEffect
 import com.lucent.assistant.ui.components.copyTextToClipboard
 import com.lucent.assistant.ui.components.rememberSpeechPlayback
 import com.lucent.assistant.ui.components.rememberVoiceRecognizer
+import com.lucent.assistant.ui.theme.LucentAssistantTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AssistantScreen(
     container: AppContainer,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    overApps: Boolean = false,
+    overlayHost: AssistantOverlayHost? = null
 ) {
+    val inOverlay = overlayHost != null
     val viewModel: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
@@ -124,6 +139,9 @@ fun AssistantScreen(
     val focusManager = LocalFocusManager.current
     val listState = rememberLazyListState()
     val speech = rememberSpeechPlayback()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var stop by remember { mutableStateOf(AssistantSheetStop.PEEK) }
     var copiedTurnId by remember { mutableStateOf<String?>(null) }
     var editingTurn by remember { mutableStateOf<AssistantTurn?>(null) }
     var voiceActive by remember { mutableStateOf(false) }
@@ -133,7 +151,23 @@ fun AssistantScreen(
     var voiceNonce by remember { mutableStateOf(0) }
     var voiceRetries by remember { mutableStateOf(0) }
     var voiceSuspended by remember { mutableStateOf(false) }
+    var dictating by remember { mutableStateOf(false) }
+    var dictationBase by remember { mutableStateOf("") }
     var inlineNotice by remember { mutableStateOf<String?>(null) }
+    var showMicConsent by remember { mutableStateOf(false) }
+    var pendingMicScope by remember { mutableStateOf(GrantScope.SESSION) }
+    var pendingMicUse by remember { mutableStateOf(MicUse.LIVE) }
+    var showScreenInfo by remember { mutableStateOf(false) }
+    var screenAvailable by remember {
+        mutableStateOf(ScreenContextProvider.isAvailable() || ScreenAccess.isEnabled(context))
+    }
+
+    val hasConversation = state.turns.isNotEmpty() ||
+        state.isWorking ||
+        state.pendingAction != null ||
+        state.pendingCloudConsent != null ||
+        state.pendingClarification != null ||
+        state.appChoices.isNotEmpty()
 
     LaunchedEffect(copiedTurnId) {
         if (copiedTurnId != null) {
@@ -142,15 +176,36 @@ fun AssistantScreen(
         }
     }
 
-    val autoSpeakTurn = state.turns.lastOrNull {
+    // Grow the sheet as soon as there is something to read, so the answer lands
+    // inside the sheet instead of being hidden behind the peek position.
+    LaunchedEffect(hasConversation) {
+        if (hasConversation && stop == AssistantSheetStop.PEEK) {
+            stop = AssistantSheetStop.HALF
+        }
+    }
+    LaunchedEffect(voiceActive) {
+        if (voiceActive && stop == AssistantSheetStop.PEEK) {
+            stop = AssistantSheetStop.HALF
+        }
+    }
+    LaunchedEffect(showMicConsent, showScreenInfo, state.pendingCloudConsent) {
+        if (inOverlay &&
+            (showMicConsent || showScreenInfo || state.pendingCloudConsent != null) &&
+            stop == AssistantSheetStop.PEEK
+        ) {
+            stop = AssistantSheetStop.HALF
+        }
+    }
+
+    val baseAutoSpeakTurn = state.turns.lastOrNull {
         it.speaker == AssistantSpeaker.LUCENT && !it.streaming && !it.isError && it.text.isNotBlank()
     }
     AutoSpeakEffect(
         enabled = !voiceActive && settings.autoSpeakReplies,
         playback = speech,
         conversationKey = "assistant",
-        messageId = autoSpeakTurn?.id,
-        text = autoSpeakTurn?.text,
+        messageId = baseAutoSpeakTurn?.id,
+        text = baseAutoSpeakTurn?.text,
         busy = state.isWorking
     )
 
@@ -195,12 +250,12 @@ fun AssistantScreen(
 
         override fun onError(code: Int) {
             when (code) {
-                android.speech.SpeechRecognizer.ERROR_NO_MATCH,
-                android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                SpeechRecognizer.ERROR_NO_MATCH,
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
                     voiceRetries++
                     if (voiceRetries >= 3) {
                         voicePaused = true
-                        inlineNotice = "I didn't hear anything. Tap the microphone to resume."
+                        inlineNotice = "I didn't hear anything. Tap the sparkle to resume Live mode."
                     } else {
                         scope.launch {
                             delay(450)
@@ -209,14 +264,14 @@ fun AssistantScreen(
                     }
                 }
 
-                android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
                     voiceActive = false
                     voicePaused = false
                     inlineNotice = "Microphone permission is not active."
                 }
 
-                android.speech.SpeechRecognizer.ERROR_NETWORK,
-                android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> {
                     voiceActive = false
                     voicePaused = false
                     inlineNotice = "The system speech service is unavailable. Typing still works."
@@ -226,7 +281,7 @@ fun AssistantScreen(
                     voiceRetries++
                     if (voiceRetries >= 3) {
                         voicePaused = true
-                        inlineNotice = "Speech recognition paused. Tap the microphone to resume."
+                        inlineNotice = "Speech recognition paused. Tap the sparkle to resume."
                     } else {
                         scope.launch {
                             delay(500)
@@ -258,7 +313,7 @@ fun AssistantScreen(
             } else {
                 voiceActive = false
                 voicePaused = false
-                inlineNotice = "Speech output stopped. Tap the microphone to try again."
+                inlineNotice = "Speech output stopped. Tap the sparkle to try again."
             }
         }
     )
@@ -343,27 +398,86 @@ fun AssistantScreen(
         }
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && voiceActive) {
-                voiceSuspended = true
-                voicePaused = true
-                voicePartial = ""
-                voice.cancel()
-                speech.stop()
+    // Dictation is a single utterance that fills the composer; it never speaks
+    // and never sends automatically. Live mode owns the continuous loop.
+    val dictation = rememberVoiceRecognizer(object : VoiceRecognizer.Listener {
+        override fun onReady() = Unit
+        override fun onEndOfSpeech() = Unit
+        override fun onPartial(text: String) {
+            viewModel.onInputChange(joinDictation(dictationBase, text))
+        }
+
+        override fun onFinal(text: String) {
+            viewModel.onInputChange(joinDictation(dictationBase, text))
+            dictating = false
+        }
+
+        override fun onError(code: Int) {
+            dictating = false
+            viewModel.onInputChange(dictationBase)
+            inlineNotice = when (code) {
+                SpeechRecognizer.ERROR_NO_MATCH -> "I didn't catch that. Tap the microphone to try again."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Tap the microphone to try again."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission is not active."
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "The system speech service is unavailable. Typing still works."
+                else -> "Dictation stopped. Tap the microphone to try again."
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+
+        override fun onRmsChanged(level: Float) = Unit
+    })
+
+    LaunchedEffect(dictating) {
+        if (dictating) {
+            if (!dictation.start()) {
+                dictating = false
+                inlineNotice = "Speech recognition is unavailable on this device."
+            }
+        } else {
+            dictation.cancel()
+        }
     }
 
-    var showMicConsent by remember { mutableStateOf(false) }
-    var pendingMicScope by remember { mutableStateOf(GrantScope.SESSION) }
+    val lifecycleOwnerForScreen = lifecycleOwner
+    DisposableEffect(lifecycleOwnerForScreen) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (dictating) {
+                        dictating = false
+                        viewModel.onInputChange(dictationBase)
+                    }
+                    if (voiceActive) {
+                        voiceSuspended = true
+                        voicePaused = true
+                        voicePartial = ""
+                        voice.cancel()
+                        speech.stop()
+                    }
+                }
 
-    BackHandler(onBack = onClose)
+                Lifecycle.Event.ON_RESUME -> {
+                    screenAvailable = ScreenContextProvider.isAvailable() || ScreenAccess.isEnabled(context)
+                }
 
-    editingTurn?.let { turn ->
+                else -> Unit
+            }
+        }
+        lifecycleOwnerForScreen.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwnerForScreen.lifecycle.removeObserver(observer) }
+    }
+
+    val imeVisible = WindowInsets.isImeVisible
+    BackHandler(enabled = !imeVisible) {
+        when (stop) {
+            AssistantSheetStop.FULL -> stop = AssistantSheetStop.HALF
+            AssistantSheetStop.HALF -> stop = AssistantSheetStop.PEEK
+            AssistantSheetStop.PEEK -> onClose()
+        }
+    }
+
+    if (!inOverlay) editingTurn?.let { turn ->
         EditMessageDialog(
             initialText = turn.text,
             onDismiss = { editingTurn = null },
@@ -374,52 +488,20 @@ fun AssistantScreen(
         )
     }
 
-    val micPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            scope.launch {
-                container.consentManager.grant(Capability.MICROPHONE, pendingMicScope)
-                if (pendingMicScope == GrantScope.ONCE) {
-                    container.consentManager.consumeOnce(Capability.MICROPHONE)
-                }
-                voiceActive = true
-                voicePaused = false
-                voiceSuspended = false
-                voiceNonce++
-            }
-        } else {
-            inlineNotice = "Microphone permission was not granted. Nothing was captured."
-        }
+    fun startVoiceSession() {
+        dictating = false
+        voiceActive = true
+        voicePaused = false
+        voiceSuspended = false
+        voiceNonce++
+        if (stop == AssistantSheetStop.PEEK) stop = AssistantSheetStop.HALF
     }
 
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) {
-        // Whether or not the OS grant succeeds, the reminder is still saved and
-        // visible in Lucent. The executor reports the notification state.
-        viewModel.confirmPendingAction()
-    }
-
-    val streamingLength = state.turns.lastOrNull()?.let {
-        it.text.length + (it.reasoning?.length ?: 0)
-    } ?: 0
-    LaunchedEffect(
-        state.turns.size,
-        streamingLength,
-        state.isWorking,
-        state.pendingAction,
-        state.pendingClarification,
-        state.appChoices
-    ) {
-        val count = listState.layoutInfo.totalItemsCount
-        if (count > 0) {
-            if (state.isWorking) {
-                listState.scrollToItem(count - 1)
-            } else {
-                listState.animateScrollToItem(count - 1)
-            }
-        }
+    fun startDictation() {
+        if (voiceActive) return
+        dictationBase = state.input.trim()
+        dictating = true
+        stop = AssistantSheetStop.HALF
     }
 
     fun requestVoice() {
@@ -439,312 +521,580 @@ fun AssistantScreen(
             return
         }
         if (container.consentManager.canUse(Capability.MICROPHONE)) {
-            voiceActive = true
-            voicePaused = false
-            voiceSuspended = false
-            voiceNonce++
+            startVoiceSession()
         } else {
+            pendingMicUse = MicUse.LIVE
+            showMicConsent = true
+        }
+    }
+
+    fun requestDictation() {
+        if (voiceActive) return
+        if (dictating) {
+            dictating = false
+            return
+        }
+        if (container.consentManager.canUse(Capability.MICROPHONE)) {
+            startDictation()
+        } else {
+            pendingMicUse = MicUse.DICTATE
             showMicConsent = true
         }
     }
 
     fun submitText(text: String) {
         focusManager.clearFocus()
+        if (dictating) dictating = false
         if (voiceActive) voicePaused = true
         viewModel.submit(text)
     }
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.20f),
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
-    ) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            AssistantTopBar(
-                onClose = onClose,
-                onNew = viewModel::clearConversation
-            )
+    fun askAboutScreen(prompt: String) {
+        if (!screenAvailable) {
+            showScreenInfo = true
+            return
+        }
+        focusManager.clearFocus()
+        if (dictating) dictating = false
+        if (voiceActive) voicePaused = true
+        viewModel.submitScreenQuery(prompt)
+    }
 
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = 18.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (state.turns.isEmpty()) {
-                    item("welcome") {
-                        AssistantWelcome(onSuggestion = ::submitText)
-                    }
-                }
-                items(state.turns, key = { it.id }) { turn ->
-                    AssistantTurnCard(
-                        turn = turn,
-                        onDeleteReminder = viewModel::deleteReminder,
-                        isSpeaking = speech.speakingId == turn.id,
-                        copied = copiedTurnId == turn.id,
-                        canEdit = !state.isWorking && !turn.streaming &&
-                            turn.speaker == AssistantSpeaker.USER,
-                        onCopy = {
-                            copyTextToClipboard(context, "Lucent message", turn.text)
-                            copiedTurnId = turn.id
-                        },
-                        onEdit = { editingTurn = turn },
-                        onSpeak = {
-                            if (!speech.toggle(turn.text, turn.id)) {
-                                Toast.makeText(
-                                    context,
-                                    speech.error ?: "Speech output is unavailable.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
-                    )
-                }
-                state.pendingAction?.let { action ->
-                    item("confirm-action") {
-                        ActionConfirmationCard(
-                            action = action,
-                            onConfirm = {
-                                if (action is AssistantAction.SetReminder && needsNotificationPermission(context)) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    viewModel.confirmPendingAction()
-                                }
-                            },
-                            onCancel = viewModel::cancelPendingAction
-                        )
-                    }
-                }
-                state.pendingClarification?.let {
-                    item("clarification") {
-                        ClarificationCard(onCancel = viewModel::cancelClarification)
-                    }
-                }
-                if (state.appChoices.isNotEmpty()) {
-                    item("app-choice") {
-                        AppChoiceCard(
-                            choices = state.appChoices,
-                            onChoose = viewModel::chooseApp,
-                            onCancel = viewModel::cancelAppChoice
-                        )
-                    }
-                }
-                if (state.isWorking) {
-                    item("working") { WorkingIndicator() }
-                }
-                item("tail") { Spacer(Modifier.height(2.dp)) }
+    fun completeMicPermission(granted: Boolean) {
+        if (!granted) {
+            inlineNotice = "Microphone permission was not granted. Nothing was captured."
+            return
+        }
+        scope.launch {
+            container.consentManager.grant(Capability.MICROPHONE, pendingMicScope)
+            if (pendingMicScope == GrantScope.ONCE) {
+                container.consentManager.consumeOnce(Capability.MICROPHONE)
             }
+            if (pendingMicUse == MicUse.LIVE) startVoiceSession() else startDictation()
+        }
+    }
 
-            inlineNotice?.let { message ->
-                Surface(
+    // Activity result APIs need an Activity token. The overlay service uses a
+    // transparent bridge activity instead, exposed through [overlayHost].
+    val photoPicker = if (!inOverlay) {
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) viewModel.attachImage(uri)
+        }
+    } else {
+        null
+    }
+
+    val micPermissionLauncher = if (!inOverlay) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            completeMicPermission(it)
+        }
+    } else {
+        null
+    }
+
+    val notificationPermissionLauncher = if (!inOverlay) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+            // Whether or not the OS grant succeeds, the reminder is still saved
+            // and visible in Lucent. The executor reports the notification state.
+            viewModel.confirmPendingAction()
+        }
+    } else {
+        null
+    }
+
+    val streamingLength = state.turns.lastOrNull()?.let {
+        it.text.length + (it.reasoning?.length ?: 0)
+    } ?: 0
+    LaunchedEffect(
+        hasConversation,
+        stop,
+        state.turns.size,
+        streamingLength,
+        state.isWorking,
+        state.pendingAction,
+        state.pendingClarification,
+        state.appChoices
+    ) {
+        if (stop == AssistantSheetStop.PEEK) return@LaunchedEffect
+        val count = listState.layoutInfo.totalItemsCount
+        if (count > 0) {
+            if (state.isWorking) {
+                listState.scrollToItem(count - 1)
+            } else {
+                listState.animateScrollToItem(count - 1)
+            }
+        }
+    }
+
+    LucentAssistantTheme {
+        val view = LocalView.current
+        val window = (view.context as? Activity)?.window ?: (context as? Activity)?.window
+        DisposableEffect(window) {
+            val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+            val previousStatus = controller?.isAppearanceLightStatusBars
+            val previousNavigation = controller?.isAppearanceLightNavigationBars
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                if (previousStatus != null) controller.isAppearanceLightStatusBars = previousStatus
+                if (previousNavigation != null) {
+                    controller.isAppearanceLightNavigationBars = previousNavigation
+                }
+            }
+        }
+
+        AssistantSheetHost(
+            stop = stop,
+            onStopChange = { stop = it },
+            onDismiss = onClose,
+            header = {
+                AssistantSheetHeader(
+                    autoSpeak = settings.autoSpeakReplies,
+                    expanded = stop != AssistantSheetStop.PEEK,
+                    subtitle = if (overApps) {
+                        "Over your app · nothing is read unless you ask"
+                    } else {
+                        "On-device actions · private by design"
+                    },
+                    onToggleAutoSpeak = {
+                        scope.launch {
+                            val next = container.settingsRepository.update {
+                                it.copy(autoSpeakReplies = !it.autoSpeakReplies)
+                            }
+                            Toast.makeText(
+                                context,
+                                if (next.autoSpeakReplies) {
+                                    "Auto-speak on. New replies will be read aloud."
+                                } else {
+                                    "Auto-speak off."
+                                },
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onNew = {
+                        viewModel.clearConversation()
+                        stop = AssistantSheetStop.PEEK
+                        focusManager.clearFocus()
+                    },
+                    onToggleExpand = {
+                        stop = if (stop == AssistantSheetStop.FULL) {
+                            AssistantSheetStop.HALF
+                        } else {
+                            AssistantSheetStop.FULL
+                        }
+                    },
+                    onClose = onClose
+                )
+            },
+            body = {
+                LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(12.dp)
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            message,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(onClick = { inlineNotice = null }) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                    if (state.turns.isEmpty()) {
+                        item("welcome") {
+                            AssistantWelcome(onSuggestion = ::submitText)
                         }
+                    }
+                    items(state.turns, key = { it.id }) { turn ->
+                        AssistantTurnCard(
+                            turn = turn,
+                            loadAttachment = viewModel::loadAttachment,
+                            onDeleteReminder = viewModel::deleteReminder,
+                            isSpeaking = speech.speakingId == turn.id,
+                            copied = copiedTurnId == turn.id,
+                            canEdit = !inOverlay && !state.isWorking && !turn.streaming &&
+                                turn.speaker == AssistantSpeaker.USER,
+                            onCopy = {
+                                copyTextToClipboard(context, "Lucent message", turn.text)
+                                copiedTurnId = turn.id
+                            },
+                            onEdit = { editingTurn = turn },
+                            onSpeak = {
+                                if (!speech.toggle(turn.text, turn.id)) {
+                                    Toast.makeText(
+                                        context,
+                                        speech.error ?: "Speech output is unavailable.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        )
+                    }
+                    state.pendingAction?.let { action ->
+                        item("confirm-action") {
+                            ActionConfirmationCard(
+                                action = action,
+                                onConfirm = {
+                                    if (action is AssistantAction.SetReminder &&
+                                        needsNotificationPermission(context)
+                                    ) {
+                                        if (overlayHost != null) {
+                                            overlayHost.requestNotificationPermission {
+                                                viewModel.confirmPendingAction()
+                                            }
+                                        } else {
+                                            notificationPermissionLauncher?.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        }
+                                    } else {
+                                        viewModel.confirmPendingAction()
+                                    }
+                                },
+                                onCancel = viewModel::cancelPendingAction
+                            )
+                        }
+                    }
+                    state.pendingClarification?.let {
+                        item("clarification") {
+                            ClarificationCard(onCancel = viewModel::cancelClarification)
+                        }
+                    }
+                    if (state.appChoices.isNotEmpty()) {
+                        item("app-choice") {
+                            AppChoiceCard(
+                                choices = state.appChoices,
+                                onChoose = viewModel::chooseApp,
+                                onCancel = viewModel::cancelAppChoice
+                            )
+                        }
+                    }
+                    if (state.isWorking) {
+                        item("working") { WorkingIndicator() }
+                    }
+                    item("tail") { Spacer(Modifier.height(2.dp)) }
+                }
+            },
+            status = {
+                inlineNotice?.let { message ->
+                    AssistantInlineNotice(message = message, onDismiss = { inlineNotice = null })
+                }
+                if (inOverlay) {
+                    state.pendingCloudConsent?.let { pending ->
+                        OverlayCloudConsentCard(
+                            disclosure = pending.disclosure,
+                            categoryLabels = pending.categories.map { it.label },
+                            onApprove = viewModel::approveCloudConsent,
+                            onDecline = viewModel::declineCloudConsent
+                        )
+                    }
+                    if (showMicConsent) {
+                        OverlayScopeCard(
+                            onChooseScope = { chosen ->
+                                showMicConsent = false
+                                pendingMicScope = chosen
+                                if (container.consentManager.hasSystemPermission(Capability.MICROPHONE)) {
+                                    scope.launch {
+                                        container.consentManager.grant(Capability.MICROPHONE, chosen)
+                                        if (chosen == GrantScope.ONCE) {
+                                            container.consentManager.consumeOnce(Capability.MICROPHONE)
+                                        }
+                                        if (pendingMicUse == MicUse.LIVE) startVoiceSession() else startDictation()
+                                    }
+                                } else {
+                                    overlayHost?.requestMicPermission { granted ->
+                                        completeMicPermission(granted)
+                                    }
+                                }
+                            },
+                            onDismiss = { showMicConsent = false }
+                        )
+                    }
+                    if (showScreenInfo) {
+                        OverlayScreenInfoCard(
+                            onDismiss = { showScreenInfo = false },
+                            onOpenSettings = {
+                                showScreenInfo = false
+                                overlayHost?.openScreenSettings()
+                            }
+                        )
                     }
                 }
-            }
-
-            if (voiceActive) {
-                AssistantVoiceBar(
-                    phase = when {
-                        state.pendingCloudConsent != null -> "Cloud approval needed"
-                        state.pendingAction != null -> "Confirmation needed"
-                        state.appChoices.isNotEmpty() -> "Choose an app on screen"
-                        voiceSpeaking -> "Speaking reply"
-                        state.isWorking -> "Thinking"
-                        voicePaused -> "Voice paused"
-                        else -> "Listening"
+                if (voiceActive) {
+                    AssistantSheetStatus(
+                        title = when {
+                            state.pendingCloudConsent != null -> "Cloud approval needed"
+                            state.pendingAction != null -> "Confirmation needed"
+                            state.appChoices.isNotEmpty() -> "Choose an app on screen"
+                            voiceSpeaking -> "Speaking reply"
+                            state.isWorking -> "Thinking"
+                            voicePaused -> "Live mode paused"
+                            else -> "Listening"
+                        },
+                        detail = when {
+                            state.pendingCloudConsent != null -> "Review the cloud disclosure on screen."
+                            state.pendingAction != null -> "Side-effecting actions always need an on-screen check."
+                            state.appChoices.isNotEmpty() -> "Pick one of the apps above to continue."
+                            voiceSpeaking -> "Tap Stop to interrupt and take the next turn."
+                            state.isWorking -> "Preparing a reply through the privacy router."
+                            voicePaused -> "Tap the sparkle to resume, or type instead."
+                            voicePartial.isNotBlank() -> voicePartial
+                            else -> "Speak naturally. Lucent listens again after each reply."
+                        },
+                        leadingIcon = if (voiceSpeaking) Icons.Outlined.GraphicEq else Icons.Outlined.Mic,
+                        onStopSpeech = if (voiceSpeaking) {
+                            {
+                                speech.stop()
+                                voiceSpeaking = false
+                                voicePaused = false
+                                voiceNonce++
+                            }
+                        } else {
+                            null
+                        },
+                        onEnd = {
+                            voiceActive = false
+                            voicePaused = false
+                            voiceSuspended = false
+                            voicePartial = ""
+                            voice.cancel()
+                            speech.stop()
+                        }
+                    )
+                }
+            },
+            chips = if (!hasConversation || stop == AssistantSheetStop.PEEK) {
+                {
+                    AssistantChipsRow(
+                        onAskScreen = {
+                            askAboutScreen(
+                                "What's on this screen? Explain what I can do here."
+                            )
+                        },
+                        onSummarize = {
+                            askAboutScreen("Summarize this screen for me.")
+                        },
+                        onSelectArea = {
+                            inlineNotice = "Area selection isn't available yet. " +
+                                "\"Ask about this screen\" reads the visible UI locally, with no cloud call."
+                        }
+                    )
+                }
+            } else {
+                null
+            },
+            composer = {
+                AssistantComposerBar(
+                    input = state.input,
+                    busy = state.isWorking || state.attachmentBusy,
+                    liveActive = voiceActive,
+                    dictating = dictating,
+                    attachmentName = state.pendingAttachment?.displayName,
+                    attachmentBusy = state.attachmentBusy,
+                    onInputChange = viewModel::onInputChange,
+                    onSend = { submitText(state.input) },
+                    onMic = ::requestDictation,
+                    onLive = ::requestVoice,
+                    onAttach = {
+                        if (overlayHost != null) {
+                            overlayHost.pickImage { uri ->
+                                if (uri != null) viewModel.attachImage(uri)
+                            }
+                        } else {
+                            photoPicker?.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
                     },
-                    detail = when {
-                        state.pendingCloudConsent != null -> "Review the cloud disclosure on screen."
-                        state.pendingAction != null -> "Side-effecting actions always need an on-screen check."
-                        state.appChoices.isNotEmpty() -> "Pick one of the apps above to continue."
-                        voiceSpeaking -> "Tap Stop to interrupt and take the next turn."
-                        state.isWorking -> "Preparing a reply through the privacy router."
-                        voicePaused -> "Tap the microphone to resume, or type instead."
-                        voicePartial.isNotBlank() -> voicePartial
-                        else -> "Speak naturally. Lucent listens again after each reply."
-                    },
-                    speaking = voiceSpeaking,
-                    onStopSpeech = {
-                        speech.stop()
-                        voiceSpeaking = false
-                        voicePaused = false
-                        voiceNonce++
-                    },
-                    onEnd = {
-                        voiceActive = false
-                        voicePaused = false
-                        voiceSuspended = false
-                        voicePartial = ""
-                        voice.cancel()
-                        speech.stop()
+                    onRemoveAttachment = viewModel::removePendingAttachment,
+                    onFocusChange = { focused ->
+                        if (focused) stop = AssistantSheetStop.HALF
                     }
                 )
-                Spacer(Modifier.height(6.dp))
             }
+        )
 
-            AssistantComposer(
-                input = state.input,
-                busy = state.isWorking,
-                autoSpeak = settings.autoSpeakReplies,
-                onInputChange = viewModel::onInputChange,
-                onSend = { submitText(state.input) },
-                onMic = ::requestVoice,
-                onToggleAutoSpeak = {
-                    scope.launch {
-                        val next = container.settingsRepository.update {
-                            it.copy(autoSpeakReplies = !it.autoSpeakReplies)
+        if (showMicConsent && !inOverlay) {
+            ConsentScopeDialog(
+                capability = Capability.MICROPHONE,
+                onDismiss = { showMicConsent = false },
+                onChooseScope = { chosen ->
+                    showMicConsent = false
+                    pendingMicScope = chosen
+                    if (container.consentManager.hasSystemPermission(Capability.MICROPHONE)) {
+                        scope.launch {
+                            container.consentManager.grant(Capability.MICROPHONE, chosen)
+                            if (chosen == GrantScope.ONCE) {
+                                container.consentManager.consumeOnce(Capability.MICROPHONE)
+                            }
+                            if (pendingMicUse == MicUse.LIVE) startVoiceSession() else startDictation()
                         }
-                        Toast.makeText(
-                            context,
-                            if (next.autoSpeakReplies) {
-                                "Auto-speak on. New replies will be read aloud."
-                            } else {
-                                "Auto-speak off."
-                            },
-                            Toast.LENGTH_SHORT
-                        ).show()
+                    } else {
+                        micPermissionLauncher?.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 }
             )
         }
-    }
 
-    if (showMicConsent) {
-        ConsentScopeDialog(
-            capability = Capability.MICROPHONE,
-            onDismiss = { showMicConsent = false },
-            onChooseScope = { chosen ->
-                showMicConsent = false
-                pendingMicScope = chosen
-                if (container.consentManager.hasSystemPermission(Capability.MICROPHONE)) {
-                    scope.launch {
-                        container.consentManager.grant(Capability.MICROPHONE, chosen)
-                        if (chosen == GrantScope.ONCE) {
-                            container.consentManager.consumeOnce(Capability.MICROPHONE)
-                        }
-                        voiceActive = true
-                        voicePaused = false
-                        voiceSuspended = false
-                        voiceNonce++
-                    }
-                } else {
-                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        if (showScreenInfo && !inOverlay) {
+            ScreenConsentInfoDialog(
+                onDismiss = { showScreenInfo = false },
+                onOpenSettings = {
+                    showScreenInfo = false
+                    ScreenAccess.openSettings(context)
                 }
-            }
-        )
-    }
+            )
+        }
 
-    state.pendingCloudConsent?.let { pending ->
-        ExplicitCloudDialog(
-            disclosure = pending.disclosure,
-            categoryLabels = pending.categories.map { it.label },
-            onDecline = viewModel::declineCloudConsent,
-            onApprove = viewModel::approveCloudConsent
-        )
+        if (!inOverlay) {
+            state.pendingCloudConsent?.let { pending ->
+                ExplicitCloudDialog(
+                    disclosure = pending.disclosure,
+                    categoryLabels = pending.categories.map { it.label },
+                    onDecline = viewModel::declineCloudConsent,
+                    onApprove = viewModel::approveCloudConsent
+                )
+            }
+        }
     }
 }
 
+/** Inline cloud disclosure used in the overlay, where platform dialogs need an Activity token. */
 @Composable
-private fun AssistantVoiceBar(
-    phase: String,
-    detail: String,
-    speaking: Boolean,
-    onStopSpeech: () -> Unit,
-    onEnd: () -> Unit
+private fun OverlayCloudConsentCard(
+    disclosure: String,
+    categoryLabels: List<String>,
+    onApprove: () -> Unit,
+    onDecline: () -> Unit
 ) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.10f),
-        shape = RoundedCornerShape(14.dp)
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
-        Row(
-            Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                if (speaking) Icons.Outlined.GraphicEq else Icons.Outlined.Mic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Text(phase, style = MaterialTheme.typography.labelLarge)
+        Column(Modifier.padding(14.dp)) {
+            Text("Send this request to cloud?", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(5.dp))
+            Text(disclosure, style = MaterialTheme.typography.bodySmall)
+            if (categoryLabels.isNotEmpty()) {
+                Spacer(Modifier.height(6.dp))
                 Text(
-                    detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    "Included: ${categoryLabels.joinToString()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            if (speaking) {
-                TextButton(onClick = onStopSpeech) { Text("Stop") }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "One-time approval. Declining keeps the request on this device.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDecline) { Text("Keep local") }
+                TextButton(onClick = onApprove) { Text("Send once") }
             }
-            TextButton(onClick = onEnd) { Text("End") }
         }
     }
 }
 
+/** Inline microphone scope choice for the overlay. */
 @Composable
-private fun AssistantTopBar(onClose: () -> Unit, onNew: () -> Unit) {
-    Row(
-        Modifier
+private fun OverlayScopeCard(
+    onChooseScope: (GrantScope) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
     ) {
-        BrandMark(36.dp)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Lucent", style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.padding(14.dp)) {
+            Text("Allow microphone?", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(5.dp))
             Text(
-                "Digital assistant · local actions",
-                style = MaterialTheme.typography.labelSmall,
+                Capability.MICROPHONE.rationale,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        }
-        PrivacyPill("On-device", icon = Icons.Outlined.Shield)
-        IconButton(onClick = onNew) {
-            Icon(Icons.Outlined.AddComment, contentDescription = "New assistant session")
-        }
-        IconButton(onClick = onClose) {
-            Icon(Icons.Outlined.Close, contentDescription = "Close assistant")
+            Spacer(Modifier.height(8.dp))
+            GrantScope.entries.forEach { scope ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onChooseScope(scope) },
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(
+                            scope.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            scope.explanation,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Not now") }
+            }
         }
     }
 }
+
+/** Inline screen-context disclosure for the overlay. */
+@Composable
+private fun OverlayScreenInfoCard(
+    onDismiss: () -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Screen context is off", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "Lucent can read the visible screen only when you ask. It is processed in memory on this " +
+                    "device, never sent to the cloud, and password fields are redacted.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onOpenSettings) { Text("Open settings") }
+            }
+        }
+    }
+}
+
+private enum class MicUse { LIVE, DICTATE }
+
+private fun joinDictation(base: String, addition: String): String =
+    listOf(base.trim(), addition.trim())
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
 
 @Composable
 private fun AssistantWelcome(onSuggestion: (String) -> Unit) {
@@ -862,6 +1212,7 @@ private fun SuggestionTile(
 @Composable
 private fun AssistantTurnCard(
     turn: AssistantTurn,
+    loadAttachment: suspend (String) -> ByteArray?,
     onDeleteReminder: (String) -> Unit,
     isSpeaking: Boolean,
     copied: Boolean,
@@ -882,6 +1233,17 @@ private fun AssistantTurnCard(
                     .background(LucentGradient)
                     .padding(14.dp)
             ) {
+                turn.attachment?.let { attachment ->
+                    AssistantAttachmentImage(
+                        attachment = attachment,
+                        loadAttachment = loadAttachment,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                    if (turn.text.isNotBlank()) Spacer(Modifier.height(8.dp))
+                }
                 Text(turn.text, style = MaterialTheme.typography.bodyLarge, color = Color.White)
             }
             if (turn.text.isNotBlank() && !turn.streaming) {
@@ -967,6 +1329,30 @@ private fun AssistantTurnCard(
                 }
             }
         }
+    }
+}
+
+/** Decrypts and shows a locally stored attachment; never uploads it. */
+@Composable
+private fun AssistantAttachmentImage(
+    attachment: Attachment,
+    loadAttachment: suspend (String) -> ByteArray?,
+    modifier: Modifier = Modifier
+) {
+    var bitmap by remember(attachment.id) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    LaunchedEffect(attachment.id) {
+        val bytes = loadAttachment(attachment.id) ?: return@LaunchedEffect
+        bitmap = runCatching {
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        }.getOrNull()
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it,
+            contentDescription = "Attached image",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
     }
 }
 
@@ -1191,71 +1577,6 @@ private fun WorkingIndicator() {
                     "Working on this device…",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AssistantComposer(
-    input: String,
-    busy: Boolean,
-    autoSpeak: Boolean,
-    onInputChange: (String) -> Unit,
-    onSend: () -> Unit,
-    onMic: () -> Unit,
-    onToggleAutoSpeak: () -> Unit
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
-        tonalElevation = 3.dp
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.Bottom
-            ) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = onInputChange,
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask Lucent or give a command…") },
-                    maxLines = 4,
-                    shape = RoundedCornerShape(18.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { onSend() })
-                )
-                Spacer(Modifier.width(6.dp))
-                FilledTonalIconButton(onClick = onMic, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Outlined.Mic, contentDescription = "Voice input")
-                }
-                Spacer(Modifier.width(6.dp))
-                FilledIconButton(
-                    onClick = onSend,
-                    enabled = input.isNotBlank() && !busy,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, contentDescription = "Send")
-                }
-            }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 16.dp, end = 12.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AutoSpeakToggle(
-                    checked = autoSpeak,
-                    onCheckedChange = { onToggleAutoSpeak() }
                 )
             }
         }
