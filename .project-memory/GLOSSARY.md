@@ -38,6 +38,10 @@
 | **STT** | Speech-to-text through Android's default `SpeechRecognizer`; the system service may use the network and Lucent stores no audio. |
 | **TTS** | Text-to-speech through Android's default `TextToSpeech` engine; nothing is persisted. |
 | **Voice conversation** | Turn-based loop shared by Live and the assistant: one STT turn → router → TTS reply → listen again. The recognizer is off while TTS speaks. |
+| **Live sheet** | Dark floating voice surface on the Live tab: waveform, elapsed timer, expandable transcript, and camera/screen/mic/text/end controls. |
+| **Tap-to-interrupt barge-in** | Tapping the waveform or mic while TTS speaks stops the reply and resumes listening; the recognizer itself stays off during playback to avoid echo. |
+| **Live camera preview** | CameraX `PreviewView` in the Live sheet, front/rear, behind camera consent. No capture, recording, storage or upload. |
+| **Screen sharing (Live)** | Switch that sets `includeScreen` on the next turn and shows a local-only pill; the reply uses an in-memory Accessibility snapshot. |
 | **Hands-free cloud sends** | Voice setting that lets sensitive voice turns use cloud without a per-turn prompt; still requires the global cloud opt-in. |
 | **VoiceSessionBus** | In-memory phase/source/partial state used for microphone and TTS indicators; no audio or transcript storage. |
 | **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |

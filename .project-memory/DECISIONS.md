@@ -539,3 +539,42 @@ date, status, context, decision and consequences.
 - Consequence: the user may see a brief flash of the app underneath during the
   read. The snapshot stays in memory for one reply and is never persisted or sent
   to cloud.
+
+## D-035 — Live as an in-app floating voice surface with tap barge-in
+
+- Date: 2026-12-12
+- Status: accepted
+- Context: the Live tab was a full-page conversation list with a minimal voice
+  bar. It did not show a meaningful listening signal, had no mute or text mode,
+  and could not show a camera viewfinder or a clear screen-sharing state.
+- Decision: present Live as a dark floating sheet inside the tab, above the
+  bottom navigation, over a dimmed ambient stage. Use a 60fps multi-bar
+  waveform driven by state and microphone RMS, a compact expandable transcript
+  drawer, and one control row for camera, screen share, mic, text mode and end.
+  Barge-in is an explicit tap on the waveform or mic while TTS speaks; the
+  recognizer remains off during TTS to avoid acoustic feedback.
+- Why: it gives the voice loop an obvious live signal and reachable privacy
+  controls without a system-overlay permission or a second host surface. Tap
+  barge-in is predictable with Android's turn-based STT/TTS engine and avoids
+  the misrecognition loop that an open mic during playback would create.
+- Consequence: true open-microphone barge-in and a bidirectional Gemini Live
+  audio bridge are still not implemented. The sheet sits inside Lucent, so the
+  over-app assistant remains the only surface that can float above other apps.
+
+## D-036 — Camera preview and screen share are local-only Live extras
+
+- Date: 2026-12-12
+- Status: accepted
+- Context: users asked for a camera viewfinder and screen-context sharing in
+  Live, but Lucent has no vision model and screen content must never reach cloud.
+- Decision: the camera uses CameraX Preview only, gated by the existing camera
+  consent ledger and Android runtime permission, with no capture or image
+  analysis pipeline. Screen sharing toggles `includeScreen` on the next request;
+  the orchestrator answers with a bounded Accessibility snapshot and a local
+  summary. A visible pill keeps the sharing state on screen.
+- Why: it adds the requested context without creating a recording, storage,
+  upload, or cloud path for frames or screen pixels, and it reuses the privacy
+  router's existing local-only screen route.
+- Consequence: the camera cannot answer questions about what it sees, and screen
+  sharing requires Android Accessibility access. Screen text is not streamed;
+  only the next turn reads a snapshot, in memory.

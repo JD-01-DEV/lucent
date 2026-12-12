@@ -45,8 +45,10 @@
 - Nano seam: `GeminiNanoEngine` in the same file.
 - Screen: `service/ScreenContextService.kt`, `core/screen/ScreenContext.kt`.
 - Voice: `ui/live/LiveViewModel.kt`, `ui/live/LiveScreen.kt`,
-  `ui/components/VoiceRecognizer.kt`, `ui/components/VoiceReply.kt`,
-  `core/voice/VoiceSessionBus.kt`.
+  `ui/live/LiveSessionSheet.kt`, `ui/live/LiveWaveform.kt`,
+  `ui/live/LiveCameraPreview.kt`, `ui/live/LiveVisuals.kt`,
+  `ui/live/LiveTheme.kt`, `ui/components/VoiceRecognizer.kt`,
+  `ui/components/VoiceReply.kt`, `core/voice/VoiceSessionBus.kt`.
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
 - Relay: `relay/server.mjs`, `relay/README.md`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
@@ -54,8 +56,8 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-11:** `assembleDebug`, 96 unit
-  tests and `lintDebug` (0 errors, 30 warnings) passed with the checked-in wrapper. A physical
+- **Build and device pass verified on 2026-12-12:** `assembleDebug`, 104 unit
+  tests and `lintDebug` (0 errors, 42 warnings) passed with the checked-in wrapper. A physical
   Android 16 device exercised onboarding, local chat/summary/quiz, relay mock +
   consent, consent scopes, history persistence, activity/deletion, hands-free
   voice conversation, screen own-package exclusion, a real direct Gemini request
@@ -68,8 +70,10 @@
   denial and a Doze-delayed reminder). The 2026-12-11 pass added the frosted
   PEEK/HALF/FULL sheet, over-app overlay over Settings (typing + Gemini reply,
   chips, mic scope, Live, photo picker, screen context), the Settings toggle and
-  the in-app fallback. Re-run after changes; do not generalize this into
-  OpenRouter/OpenAI/Anthropic or other OEMs.
+  the in-app fallback. The 2026-12-12 pass added the floating Live surface,
+  waveform states, mute and text mode, tap barge-in, CameraX preview/flip, local
+  screen sharing and the ended state. Re-run after changes; do not generalize
+  this into OpenRouter/OpenAI/Anthropic or other OEMs.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -100,10 +104,13 @@
   `startActivity` directly from the service. The overlay is `FLAG_SECURE`; verify
   it with `uiautomator`, not screenshots.
 - **Voice is turn-based, not Gemini Live:** the app uses Android STT/TTS and does
-  not stream audio to the relay. There is no barge-in. The recognizer may be
+  not stream audio to the relay. Barge-in is a tap that stops speech; the
+  recognizer stays off during TTS to avoid echo. The recognizer may be
   network-backed and TTS may need a downloaded voice; Lucent stores neither.
   Leaving the screen must release both, and voice turns must stay memory-only
-  unless history + save-voice are both enabled.
+  unless history + save-voice are both enabled. The Live camera is preview-only
+  (no capture pipeline) and screen sharing is a local Accessibility snapshot;
+  neither has a cloud path.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key, including
   SSE streaming and thought display; OpenRouter, OpenAI and Anthropic are covered

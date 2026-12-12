@@ -8,11 +8,12 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 96 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-11, including real
+> **Alpha status:** the debug APK builds, 104 JVM tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-12, including real
 > Gemini output through an optional direct API key, streaming replies,
 > Markdown-rendered replies, the curated model picker, the frosted-glass
-> assistant sheet, optional “over other apps” presentation, and the on-device
+> assistant sheet, optional “over other apps” presentation, the floating Live
+> voice surface, and the on-device
 > Digital Assistant (app launch, reminders, alarms, timers and the Android
 > assistant role). Feature parity with Gemini is not claimed. The reference relay
 > is still mock-only until a server key is set; a real Gemini Live audio bridge,
@@ -57,10 +58,15 @@ explicit, revocable exception.
   stores audio or speech in the app.
 - Hands-free conversation on the **Live** tab and in the Digital Assistant:
   speak one turn, Lucent routes it through the normal privacy router, reads the
-  reply with TTS, then reopens the microphone automatically. A tap stops speech
-  or ends the session; there is no barge-in, so the recognizer is off while TTS
-  is speaking. The assistant opens voice-first by default and falls back to
-  typing. **Settings → Voice conversation** controls voice-first startup,
+  reply with TTS, then reopens the microphone automatically. Live is a dark
+  floating voice sheet over the dimmed app: a state-aware waveform, mute, typed
+  turns and a compact expandable transcript. Tapping the waveform or mic while
+  Lucent speaks interrupts the reply and returns to listening. The recognizer
+  itself stays off while TTS plays, so speech is never fed back into the mic.
+  The camera button shows a local-only front/rear viewfinder that never records,
+  stores or uploads frames, and the screen-share switch attaches a local
+  Accessibility snapshot to the next turn with a visible “Sharing screen”
+  pill. **Settings → Voice conversation** controls voice-first startup,
   save-vs-temporary transcripts, hands-free cloud sends and Auto-speak. Voice
   transcripts are temporary unless saving is enabled *and* chat history is on.
 - User prompts have **Copy** and **Edit**; assistant replies have **Copy** and

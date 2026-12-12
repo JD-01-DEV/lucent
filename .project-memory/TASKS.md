@@ -41,6 +41,19 @@ future. Keep this list ordered. Mark done with a date.
       the PCM service/bus. Device-verified consent, Listening, routed reply, TTS
       interrupt/resume, auto-listen after TTS, temporary retention, action
       confirmation gating, and voice-first startup.
+- [x] (2026-12-12) Rebuild Live as a dark floating voice surface with a
+      state-aware 60fps waveform, mute, text mode, expandable transcript and
+      tap-to-interrupt barge-in. Add a CameraX preview-only card behind camera
+      consent and local screen sharing through `includeScreen`, with a visible
+      sharing pill. Device-verified mic consent, Listening/Speaking/Muted,
+      mute/unmute, typed reply, interrupt, camera preview/flip, screen-share pill
+      and a local screen reply; 104 tests, 0 lint errors.
+- [ ] Decide whether to add a true open-microphone barge-in path after measuring
+      TTS echo with the device's echo canceller; keep the recognizer off during
+      TTS until then.
+- [ ] Verify the camera preview under a rear/front lens switch after a process
+      death or tab change, and confirm the camera is released when the sheet
+      closes (no capture path exists to test).
 - [ ] Add a voice-specific regression test for background pause/resume and
       microphone revocation during an active conversation.
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general

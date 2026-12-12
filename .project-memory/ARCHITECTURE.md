@@ -115,8 +115,12 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   appends a local "stopped" message.
 - `LiveViewModel` owns the Live voice transcript in memory, calls the same
   `AssistantOrchestrator`, and persists turns only when both history and
-  **Save voice conversations** are enabled. `AssistantScreen` keeps its own loop
-  state and forwards speech completion back into the recognizer start.
+  **Save voice conversations** are enabled. It also owns mute/screen-share state
+  and passes `includeScreen` for screen-shared turns. `LiveScreen` hosts the
+  floating sheet and camera consent; `LiveSessionSheet`, `LiveWaveform`,
+  `LiveCameraPreview` and `LiveVisuals` are presentation-only. `AssistantScreen`
+  keeps its own loop state and forwards speech completion back into the
+  recognizer start.
 - Voice phase, microphone and TTS indicators live in `VoiceSessionBus` and are
   cleared when the owning surface disposes.
 - The Activity-scoped `ChatViewModel` survives tab switches.

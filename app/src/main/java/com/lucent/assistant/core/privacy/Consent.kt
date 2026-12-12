@@ -27,7 +27,8 @@ enum class Capability(
     CAMERA(
         key = "camera",
         label = "Camera",
-        rationale = "Used only when you choose to take a photo. Camera frames are never streamed in the background.",
+        rationale = "Used only when you take a photo or open the Live camera preview. " +
+            "Frames are never recorded, stored, uploaded, or streamed in the background.",
         permission = Manifest.permission.CAMERA
     ),
     NOTIFICATIONS(

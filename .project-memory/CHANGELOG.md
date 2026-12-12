@@ -407,3 +407,28 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   status copy and a Grant permission shortcut.
 - Rebuilt, ran 96 JVM tests and `lintDebug` (0 errors, 30 warnings), installed on
   the physical Android 16 device, and verified the sheet and overlay over Settings.
+
+## 2026-12-12 — Floating Live voice surface, local camera and screen share
+
+- Rebuilt the Live tab as a dark floating voice sheet over a dimmed stage: compact
+  header, state-aware animated waveform, elapsed timer, expandable local
+  transcript drawer, and a control row for camera, screen share, mic, text mode
+  and end. All touch targets are at least 48dp.
+- Added Live visual states (Ready, Listening, Thinking, Speaking, Muted,
+  Attention, Error, Ended) with per-state labels, hints, colors and motion, plus
+  microphone RMS normalization for the listening waveform. Added 8 JVM tests.
+- Added microphone mute/unmute without ending the session, and a text mode that
+  pauses the mic, accepts typed turns and restores listening when closed.
+- Added tap-to-interrupt barge-in: tapping the waveform or mic during TTS stops
+  speech, dampens the waveform and resumes listening. The recognizer still stays
+  off while TTS plays to avoid echo.
+- Added a CameraX 1.4.1 preview card (front/rear flip) behind the existing camera
+  consent ledger and Android runtime permission. Preview only: frames are never
+  captured, stored, uploaded or sent to a model.
+- Added local screen sharing: a “Sharing screen · local only” pill, an inline
+  disclosure when Accessibility is off, and `includeScreen` on the next turn so
+  the orchestrator returns a local screen summary with no cloud path.
+- Updated the camera consent rationale, added `LiveVisualsTest`, and
+  device-verified the sheet, waveform states, mute, text mode, typed reply,
+  interrupt, camera preview/flip, screen-share pill and local screen reply.
+  `assembleDebug`, 104 JVM tests and `lintDebug` (0 errors, 42 warnings) pass.

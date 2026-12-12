@@ -156,15 +156,15 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-11 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 96 tests: 8 router, 19 cloud-provider,
+- `assembleDebug`: **passed** on 2026-12-12 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 104 tests: 8 router, 19 cloud-provider,
   9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 5 speech
   text/chunking, 17 Digital Assistant parser/action, 7 app matcher, 4 reminder
-  retention/snooze.
-- `lintDebug`: **passed** on 2026-12-11 with 0 errors and 30 warnings (dependency
-  updates, Compose style, and frequently-changing-state performance warnings).
-  Re-run after UI changes.
+  retention/snooze, 8 Live visual-state.
+- `lintDebug`: **passed** on 2026-12-12 with 0 errors and 42 warnings (dependency
+  updates including CameraX version availability, Compose style, and
+  frequently-changing-state performance warnings). Re-run after UI changes.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,

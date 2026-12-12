@@ -59,7 +59,14 @@ data class LiveUiState(
     val notice: String? = null,
     val listenNonce: Int = 0,
     val savedThreadId: String? = null,
-    val saving: Boolean = false
+    val saving: Boolean = false,
+    /** True while microphone capture is deliberately paused. */
+    val muted: Boolean = false,
+    /**
+     * When true, the next turn includes a local, in-memory Accessibility
+     * snapshot. Screen content never has a cloud path.
+     */
+    val screenShare: Boolean = false
 )
 
 /**
@@ -106,7 +113,9 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
             sessionActive = true,
             listenNonce = 1,
             savedThreadId = if (saving) UUID.randomUUID().toString() else null,
-            saving = saving
+            saving = saving,
+            muted = false,
+            screenShare = false
         )
         publishBus()
     }
@@ -123,6 +132,9 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 pendingConsent = null,
                 pendingAction = null,
                 speechRequest = null,
+                notice = null,
+                muted = false,
+                screenShare = false,
                 listenNonce = it.listenNonce + 1
             )
         }
@@ -159,11 +171,51 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         _state.update {
             it.copy(
                 phase = phase,
+                muted = false,
                 notice = null,
                 listenNonce = if (phase == VoicePhase.LISTENING) it.listenNonce + 1 else it.listenNonce
             )
         }
         publishBus()
+    }
+
+    /** Pause microphone capture without ending the session or stopping a reply. */
+    fun muteSession() {
+        val current = _state.value
+        if (!current.sessionActive || current.muted) return
+        _state.update {
+            it.copy(
+                muted = true,
+                phase = if (it.phase == VoicePhase.LISTENING) VoicePhase.PAUSED else it.phase,
+                partialTranscript = "",
+                listenNonce = it.listenNonce + 1
+            )
+        }
+        publishBus()
+    }
+
+    fun unmuteSession() {
+        val current = _state.value
+        if (!current.sessionActive || !current.muted) return
+        val phase = when {
+            current.pendingConsent != null -> VoicePhase.AWAITING_CONSENT
+            current.pendingAction != null -> VoicePhase.AWAITING_ACTION
+            else -> VoicePhase.LISTENING
+        }
+        _state.update {
+            it.copy(
+                muted = false,
+                phase = phase,
+                notice = null,
+                listenNonce = if (phase == VoicePhase.LISTENING) it.listenNonce + 1 else it.listenNonce
+            )
+        }
+        publishBus()
+    }
+
+    fun toggleScreenShare() {
+        if (!_state.value.sessionActive) return
+        _state.update { it.copy(screenShare = !it.screenShare) }
     }
 
     fun onPartial(text: String) {
@@ -182,7 +234,6 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
             // current utterance, and the microphone reopens after the reply.
             _state.update {
                 it.copy(
-                    phase = VoicePhase.LISTENING,
                     partialTranscript = "",
                     speechRequest = null,
                     notice = null,
@@ -241,7 +292,7 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         }
         persistHistory()
         publishBus()
-        ask(prompt, categories)
+        ask(prompt, categories, includeScreen = _state.value.screenShare)
     }
 
     fun onRecognitionError(code: Int) {
@@ -380,18 +431,17 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
             fail("Speech output stopped unexpectedly. End the session and try again.")
             return
         }
-        val current = _state.value
-        val pendingAction = current.pendingAction
-        val active = current.sessionActive
         _state.update {
+            val resumeListening = it.sessionActive && !it.muted && it.pendingAction == null
             it.copy(
                 speechRequest = null,
                 phase = when {
-                    pendingAction != null -> VoicePhase.AWAITING_ACTION
-                    active -> VoicePhase.LISTENING
+                    it.pendingAction != null -> VoicePhase.AWAITING_ACTION
+                    resumeListening -> VoicePhase.LISTENING
+                    it.sessionActive -> VoicePhase.PAUSED
                     else -> VoicePhase.ENDED
                 },
-                listenNonce = if (pendingAction == null && active) {
+                listenNonce = if (resumeListening) {
                     it.listenNonce + 1
                 } else {
                     it.listenNonce
@@ -418,7 +468,11 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(notice = null) }
     }
 
-    private fun ask(prompt: String, categories: Set<DataCategory>) {
+    private fun ask(
+        prompt: String,
+        categories: Set<DataCategory>,
+        includeScreen: Boolean
+    ) {
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
             try {
@@ -426,7 +480,7 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                     AssistantRequest(
                         prompt = prompt,
                         history = history.takeLast(40),
-                        includeScreen = false,
+                        includeScreen = includeScreen,
                         attachment = null
                     ),
                     onDelta = { onStreamDelta(it) }
@@ -535,13 +589,14 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 phase = when {
                     speak -> VoicePhase.SPEAKING
                     reply.proposal != null -> VoicePhase.AWAITING_ACTION
-                    it.sessionActive -> VoicePhase.LISTENING
+                    it.sessionActive && !it.muted -> VoicePhase.LISTENING
+                    it.sessionActive -> VoicePhase.PAUSED
                     else -> VoicePhase.ENDED
                 },
                 pendingAction = reply.proposal,
                 partialTranscript = "",
                 speechRequest = if (speak) LiveSpeechRequest(id, reply.text) else null,
-                listenNonce = if (!speak && reply.proposal == null) {
+                listenNonce = if (!speak && reply.proposal == null && it.sessionActive && !it.muted) {
                     it.listenNonce + 1
                 } else {
                     it.listenNonce
@@ -566,6 +621,8 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 speechRequest = null,
                 pendingConsent = null,
                 pendingAction = null,
+                muted = false,
+                screenShare = false,
                 notice = message,
                 listenNonce = it.listenNonce + 1
             )

@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 ## One-line status
 
@@ -12,8 +12,9 @@ picker, an on-device Digital Assistant presented as a dark frosted-glass bottom
 sheet with an optional permission-gated over-app overlay, Android-default voice
 dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
 Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
-assistant.
-The debug app builds, 96 JVM tests pass, lint has 0 errors, and a broad feature pass has
+assistant; Live now presents as a dark floating voice surface with a state-aware
+waveform, local-only camera preview and screen-context sharing.
+The debug app builds, 104 JVM tests pass, lint has 0 errors, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
@@ -33,20 +34,21 @@ automation are not implemented.
 
 ## Build and test verification
 
-Verified on 2026-12-11 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-12 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed**; debug APK ~58 MB at
+- `./gradlew assembleDebug` — **passed**; debug APK ~64 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-11, 96 tests:
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-12, 104 tests:
   8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
   5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
   4 Markdown inline, 5 speech text/chunking, 17 Digital Assistant parser/action,
-  7 app matcher, 4 reminder retention/snooze.
-- `./gradlew lintDebug` — **passed** on 2026-12-11 with 0 errors and 30 warnings
-  (see `ENVIRONMENT.md`). Re-run after UI changes.
+  7 app matcher, 4 reminder retention/snooze, 8 Live visual-state.
+- `./gradlew lintDebug` — **passed** on 2026-12-12 with 0 errors and 42 warnings
+  (CameraX dependency-version warnings add to the existing set; see `ENVIRONMENT.md`).
+  Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
-  2026-12-09, 2026-12-10 and 2026-12-11 on a physical Android 16 (SDK 36),
+  2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
   Onboarding,
   local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
@@ -84,8 +86,16 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   back-to-Settings all worked. Turning the setting off reopened the in-Lucent
   sheet and started no overlay service; a cold-start overlay no longer leaks a
   queued sheet into the next in-app launch.
+- **2026-12-12 Live-surface pass — verified** on the physical device: the dark
+  floating sheet and backdrop, Ready/Listening/Speaking/Muted waveform states,
+  mic consent and session start, mute/unmute, text-mode pause and typed turn
+  with spoken reply, tap-to-interrupt from Speaking back to Listening, the
+  CameraX preview card with front/rear flip (local-only; camera permission was
+  granted), the “Sharing screen” pill and a local screen reply for an
+  `includeScreen` turn, and the ended state. Accessibility was re-enabled after
+  reinstall. Frames, audio and screen text were not stored.
 - **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
-  real relay upstream, a real barge-in/Gemini Live audio bridge,
+  real relay upstream, an open-microphone barge-in/Gemini Live audio bridge,
   power-button assistant invocation (OEM-reserved on the test device), Quick
   Settings tile behavior above a secure keyguard (the test device has no secure
   lock credential), camera capture/return, password-redaction on a real
@@ -471,9 +481,12 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
-  including automatic listening after TTS and tap-to-interrupt. There is no
-  barge-in, no bidirectional Gemini Live audio, no 45+ language translation, and
-  the recognizer/TTS quality depends on the system service selected in Android.
+  including automatic listening after TTS and tap-to-interrupt. Barge-in is
+  tap-driven: the recognizer stays off while TTS speaks, so there is no
+  open-microphone barge-in, bidirectional Gemini Live audio, or 45+ language
+  translation, and the recognizer/TTS quality depends on the system service
+  selected in Android. Live also offers a preview-only CameraX viewfinder and
+  local screen sharing; neither has a vision model or a cloud path.
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
 - **Images:** photo-picker encryption and display verified; camera launched but
   capture/return was not completed; no vision understanding.

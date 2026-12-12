@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-11",
+  "updatedAt": "2026-12-12",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -19,11 +19,11 @@
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-11",
-    "unitTestCount": 96,
+    "verifiedAt": "2026-12-12",
+    "unitTestCount": 104,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (96 tests) and lintDebug (0 errors, 30 warnings) passed on 2026-12-11 with Gradle 8.10.2, JDK 17 and Android SDK 35. Device pass: frosted PEEK/HALF/FULL assistant sheet, chips and inline screen-access notice, local timer confirmation, photo attach/remove, Settings presentation toggle, and the SYSTEM_ALERT_WINDOW overlay over Settings (Settings stayed top resumed; typing + real Gemini reply, mic scope, Live, photo picker round-trip, 28-element local screen capture, back/close); in-app fallback with the setting off. Existing passes still cover onboarding, local chat/summary/quiz, relay mock + sensitive consent, encrypted attachment/history, deletion, hands-free voice conversation, real direct Gemini streaming/reasoning, and the Digital Assistant. No audio, synthesized speech or screen content is stored. Power-button hold is OEM-reserved; secure-keyguard tile/overlay behavior, password redaction on a real third-party screen, mic/camera denial, camera capture/return, voice background/revocation regression tests, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (104 tests) and lintDebug (0 errors, 42 warnings) passed on 2026-12-12 with Gradle 8.10.2, JDK 17 and Android SDK 35. Device pass: floating Live voice sheet over a dimmed stage, Ready/Listening/Speaking/Muted waveform states, mic consent, mute/unmute, text mode, typed turn with spoken reply, tap-to-interrupt back to Listening, CameraX front/rear preview (local-only), screen-share pill and local screen reply, and the ended state. Earlier passes cover the frosted PEEK/HALF/FULL assistant sheet, chips and inline screen-access notice, local timer confirmation, photo attach/remove, Settings presentation toggle, and the SYSTEM_ALERT_WINDOW overlay over Settings (Settings stayed top resumed; typing + real Gemini reply, mic scope, Live, photo picker round-trip, 28-element local screen capture, back/close); in-app fallback with the setting off. Existing passes still cover onboarding, local chat/summary/quiz, relay mock + sensitive consent, encrypted attachment/history, deletion, hands-free voice conversation, real direct Gemini streaming/reasoning, and the Digital Assistant. No audio, synthesized speech, camera frames or screen content is stored. Power-button hold is OEM-reserved; secure-keyguard tile/overlay behavior, password redaction on a real third-party screen, mic/camera denial, camera capture/return, open-mic barge-in, voice background/revocation regression tests, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -51,14 +51,14 @@
     "Digital Assistant parser/action tests (17), app matcher tests (7) and reminder retention/snooze tests (4)",
     "provider-native SSE streaming for OpenAI-compatible, Anthropic, Gemini and the relay, with incremental chat/assistant rendering",
     "collapsible provider-supplied reasoning (OpenAI reasoning fields, Claude thinking deltas, Gemini thought parts), never synthesized or sent back as cloud context",
-    "Stop mid-stream keeping partial text with a \u201cStopped by you\u201d route; streamed placeholders excluded from the encrypted archive",
+    "Stop mid-stream keeping partial text with a “Stopped by you” route; streamed placeholders excluded from the encrypted archive",
     "consent once/session/always scopes exercised on device; session ended on new chat",
     "encrypted photo-picker attachment and honest no-vision response",
     "history persistence across restart after fixing cold-start retention data loss",
     "chat/activity/all-data deletion; full wipe also removes consent and relay settings",
     "UTC calendar-month retention cutoff with regression tests",
     "retention load-before-purge ordering with 2 regression tests",
-    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant and app-matcher unit tests (96 passing)",
+    "routing, cloud-provider, streaming, local-engine/classifier, URL-policy, retention, Markdown, assistant, app-matcher and Live-visual unit tests (104 passing)",
     "sensitivity classifier hardening for medication names and health terms",
     "Gradle 8.10.2 wrapper",
     "git repository and commits, public origin on GitHub",
@@ -67,14 +67,17 @@
     "streaming parser/request tests (9) covering SSE, reasoning separation, caps and non-stream behavior",
     "Android default STT/TTS: system SpeechRecognizer behind the consent ledger and system TextToSpeech with per-message Speak/Stop; no audio stored",
     "per-message Copy/Edit/Speak tools on Chat and Digital Assistant bubbles; edit truncates later turns and resubmits through the normal router",
-    "hands-free Android STT/TTS voice conversation on Live and in the assistant: speak \u2192 route \u2192 speak reply \u2192 listen again, tap to interrupt, no barge-in",
+    "hands-free Android STT/TTS voice conversation on Live and in the assistant: speak → route → speak reply → listen again, tap-to-interrupt barge-in (recognizer off during TTS)",
     "global voice settings: voice-first assistant, save-vs-temporary transcripts, hands-free cloud sends, Auto-speak",
     "visible voice phase bar and Privacy Hub microphone/speech-output indicators via VoiceSessionBus",
     "voice transcripts persisted only when history and save-voice are both enabled; no audio or synthesized speech stored",
     "legacy LiveSessionService/LiveSessionBus and foreground microphone permissions removed; /v1/live documented as unused",
     "dark frosted-glass assistant sheet with aura, chips, inline answers and a pill composer (photo, dictation, Live)",
     "optional over-app host: SYSTEM_ALERT_WINDOW gated by the per-app permission and an off-by-default setting, special-use FGS + TYPE_APPLICATION_OVERLAY + FLAG_SECURE, transparent bridge activity for picker/permission results with PendingIntent BAL opt-in",
-    "over-app screen context: hide the overlay only for an explicit chip query, capture the topmost non-Lucent window, then restore"
+    "over-app screen context: hide the overlay only for an explicit chip query, capture the topmost non-Lucent window, then restore",
+    "floating Live voice sheet: state-aware 60fps waveform, mute, text mode, expandable transcript and end control",
+    "Live CameraX 1.4.1 front/rear preview card, preview-only behind camera consent with no capture/storage/upload path",
+    "Live screen sharing via includeScreen and a local Accessibility snapshot, with a visible Sharing screen pill and no cloud path"
   ],
   "scaffoldedOrMissing": [
     "password redaction on a real third-party screen",

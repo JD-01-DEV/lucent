@@ -33,7 +33,9 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
-| Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. No barge-in; a tap stops speech. |
+| Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
+| Live camera preview | Implemented, local-only | CameraX front/rear viewfinder inside the Live sheet, gated by the existing camera consent ledger and Android runtime permission. Preview only: no capture, recording, storage or upload path. |
+| Live screen sharing | Implemented, local-only | The share switch attaches a bounded Accessibility snapshot to the next turn and shows a persistent “Sharing screen” pill. Screen content never has a cloud path. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
 | Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
 | Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
@@ -209,7 +211,7 @@ sequenceDiagram
     VM->>T: speak reply
     T-->>VM: onDone
     VM->>R: start next listening turn
-    Note over R,T: The recognizer is cancelled while TTS speaks (no barge-in).
+    Note over R,T: The recognizer is cancelled while TTS speaks; interrupting means tapping the waveform or mic, not speaking over the reply.
 ```
 
 Turns are in memory only. When **Save voice conversations** and chat history are
@@ -217,10 +219,15 @@ both on, completed turns are written to the same encrypted Chat archive as typed
 messages. The assistant opens voice-first when microphone consent already exists;
 otherwise the first tap uses the normal consent dialog. A failed or silent
 recognition retries a few times, then pauses with an on-screen Resume control.
+The Live tab also accepts typed turns, pauses the microphone while the composer
+is open, and supports a preview-only CameraX viewfinder plus a local-only
+Accessibility screen snapshot for the next turn. Leaving the screen stops the
+recognizer, TTS and camera.
 
 **Alpha limitations:** Android's speech service may use the network and may vary
 by device. There is no bidirectional Gemini Live audio bridge or 45+ language
-translation; turn-taking is sequential and barge-in is intentionally disabled.
+translation; turn-taking is sequential. Barge-in is an explicit tap that stops
+speech, because an open microphone during TTS would risk echo feedback.
 
 ### 4.5 Retention and deletion
 
@@ -688,9 +695,10 @@ A workstation with JDK 17 and Android SDK 35 can run:
 Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
 quiz generation, relay-URL policy, retention, Markdown block parsing and inline
-styling, plus the Digital Assistant command/time parser. On 2026-12-11 all three
-commands passed on JDK 17 / Android SDK 35: `assembleDebug` produced a debug APK,
-96 JVM unit tests passed, and lint reported 0 errors and 30 warnings. The same
+styling, the Live visual-state mapping, plus the Digital Assistant command/time
+parser. On 2026-12-12 all three commands passed on JDK 17 / Android SDK 35:
+`assembleDebug` produced a debug APK, 104 JVM unit tests passed, and lint
+reported 0 errors and 42 warnings. The same
 build was installed on a physical Android 16 device; real Gemini output,
 per-request consent, attachment-local-only behavior, the provider model dropdown
 and Markdown rendering of a table, lists, inline code and a fenced block were
@@ -715,7 +723,12 @@ the Lucent window was drawn above it; typing and a Gemini reply, inline mic scop
 Live listening/stop, the photo picker round-trip, screen-context capture (28
 Settings elements, local-only) and back-to-Settings all passed. With the setting
 off, invocation reopened the in-Lucent sheet and started no overlay service.
-Instrumented UI/permission tests are still not included. Re-check
+The 2026-12-12 Live pass device-verified the floating dark sheet, state-aware
+waveform (Ready, Listening, Speaking, Muted), consent-gated microphone start,
+mute/unmute, typed turns with spoken replies, tap-to-interrupt returning Speaking
+to Listening, the CameraX front/rear preview card (local-only), the local
+screen-share pill and local screen reply, and the ended state. Instrumented
+UI/permission tests are still not included. Re-check
 `PROJECT_STATE.md` before assuming a later change still builds.
 
 ## 11. Acceptance criteria for the alpha
