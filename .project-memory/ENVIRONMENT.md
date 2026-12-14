@@ -145,6 +145,20 @@ Device-testing notes:
 - The test device has no secure lock credential. `unlockAndRun` behaviour was only
   exercised against its swipe keyguard; do not change the user's lock settings to
   force a stronger test without asking.
+- The 2026-12-14 privacy pass used the RMX5250 (Android 16). Run instrumented
+  tests with `am instrument` (see README), not `connectedDebugAndroidTest`, which
+  uninstalls the app and wipes local data.
+- `adb shell pm grant|revoke` runtime permissions and `appops set` are blocked for
+  the shell user on this ROM (`SecurityException`). Revoke permissions through
+  Settings → App info → Permissions, or the Privacy Hub "Manage" links.
+- `am force-stop` also disables the package's Accessibility service on this ROM.
+  Re-enable it *after* launching the app:
+  `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
+  and `accessibility_enabled 1`. Disable with
+  `settings delete secure enabled_accessibility_services` plus
+  `accessibility_enabled 0` (an empty `settings put` argument is rejected).
+- The shell user cannot read `/data/app`, so verify installed files with
+  `adb shell run-as com.lucent.assistant.debug ls -la files` after launch.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -156,15 +170,21 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-12 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 104 tests: 8 router, 19 cloud-provider,
+- `assembleDebug`: **passed** on 2026-12-14 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed**, 111 tests: 8 router, 19 cloud-provider,
   9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 5 speech
   text/chunking, 17 Digital Assistant parser/action, 7 app matcher, 4 reminder
-  retention/snooze, 8 Live visual-state.
-- `lintDebug`: **passed** on 2026-12-12 with 0 errors and 42 warnings (dependency
+  retention/snooze, 8 Live visual-state, 7 consent-ledger.
+- `lintDebug`: **passed** on 2026-12-14 with 0 errors and 51 warnings (dependency
   updates including CameraX version availability, Compose style, and
   frequently-changing-state performance warnings). Re-run after UI changes.
+- `connectedDebugAndroidTest` was **not used** after the first attempt: it
+  uninstalls the app and wipes local data. Instead, 16 instrumented tests passed
+  on the RMX5250 via `am instrument` (encryption round-trip/tamper/wrong key,
+  attachments, consent scopes and denial, retention and deletion), with isolated
+  cache roots and Keystore aliases. Verify app storage after the run with
+  `run-as`; only encrypted app files and normal WorkManager databases remain.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,
@@ -190,9 +210,13 @@ for normal development.
   worked, the photo picker round-trip restored the sheet, screen context read 28
   Settings elements locally, and back/close stopped the FGS. With the setting off,
   invocation reopened the in-Lucent sheet. No crash-buffer entries in the final
-  pass. Secure-keyguard tile and overlay behavior, password redaction on a real
-  third-party screen, microphone/camera denial, power-button invocation, camera
-  capture/return, voice background/revocation regression tests, and direct
+  pass. The 2026-12-14 pass verified the 16 instrumented privacy tests, denied
+  microphone prompting with no session, background release of microphone and
+  camera, the distinct Paused state with cleared notices, the mic-revocation
+  re-check on resume, and Accessibility revocation clearing the screen-share pill
+  with a notice. Secure-keyguard tile and overlay behavior, password redaction on
+  a real third-party screen, camera-prompt denial (mirrors the mic path), power
+  button invocation, camera capture/return, and direct
   OpenAI/Anthropic/OpenRouter keys plus saved-key clearing on provider switch
   remain unverified.
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android

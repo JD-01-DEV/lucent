@@ -1165,16 +1165,19 @@ private fun LiveMicButton(
         label = "live-mic-pulse"
     )
     val listening = visual == LiveVisual.LISTENING && !muted
+    val paused = visual == LiveVisual.PAUSED
     val accent = when (visual) {
         LiveVisual.SPEAKING -> LivePalette.Magenta
         LiveVisual.THINKING -> LivePalette.Violet
         LiveVisual.MUTED -> LivePalette.Muted
+        LiveVisual.PAUSED -> LivePalette.Muted
         LiveVisual.ERROR -> LivePalette.Red
         else -> LivePalette.Blue
     }
     val label = when {
         visual == LiveVisual.SPEAKING -> "Interrupt and listen"
         muted || visual == LiveVisual.MUTED -> "Unmute microphone"
+        paused -> "Resume listening"
         else -> "Mute microphone"
     }
     val icon = when {

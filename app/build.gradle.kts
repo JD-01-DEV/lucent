@@ -16,6 +16,8 @@ android {
         versionCode = 1
         versionName = "0.1.0-alpha01"
 
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
         vectorDrawables { useSupportLibrary = true }
 
         // Relay base URL is supplied by the user at runtime. Never put an API key here.
@@ -85,4 +87,7 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

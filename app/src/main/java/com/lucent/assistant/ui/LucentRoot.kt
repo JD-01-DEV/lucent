@@ -53,6 +53,14 @@ fun LucentRoot(
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(loaded) {
+        if (loaded) {
+            // Retention is a UI-driven maintenance pass; the daily worker runs
+            // the same policy in the background.
+            container.dataLifecycle.applyRetentionPolicy()
+        }
+    }
+
     when {
         !loaded -> SplashScreen()
         !settings.onboardingComplete -> OnboardingScreen(

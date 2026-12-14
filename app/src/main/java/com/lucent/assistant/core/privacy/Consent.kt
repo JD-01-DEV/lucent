@@ -34,7 +34,8 @@ enum class Capability(
     NOTIFICATIONS(
         key = "notifications",
         label = "Notifications",
-        rationale = "Shows the persistent indicator required for microphone Live sessions. No marketing notifications.",
+        rationale = "Used for reminder and assistant notifications you choose to enable. " +
+            "Lucent sends no marketing notifications.",
         permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null
     )
 }
@@ -93,7 +94,12 @@ class ConsentLedger {
  */
 class ConsentManager(
     context: Context,
-    private val settings: PrivacySettingsRepository
+    private val settings: PrivacySettingsRepository,
+    /**
+     * Test-only seam for deterministic fail-closed checks. Production builds
+     * always leave this null and consult the real Android permission state.
+     */
+    private val permissionOverride: ((Capability) -> Boolean)? = null
 ) {
     private val appContext = context.applicationContext
     val ledger = ConsentLedger()
@@ -131,6 +137,7 @@ class ConsentManager(
     fun consumeOnce(capability: Capability) = ledger.consumeOnce(capability)
 
     fun isSystemPermissionGranted(capability: Capability): Boolean {
+        permissionOverride?.let { return it(capability) }
         val permission = when (capability) {
             Capability.NOTIFICATIONS ->
                 if (Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null

@@ -32,6 +32,7 @@ internal fun LiveVisual.accentColor(): Color = when (this) {
     LiveVisual.ATTENTION -> LivePalette.Amber
     LiveVisual.ERROR -> LivePalette.Red
     LiveVisual.MUTED -> LivePalette.Muted
+    LiveVisual.PAUSED -> LivePalette.Muted
     LiveVisual.IDLE -> LivePalette.Violet
     LiveVisual.ENDED -> LivePalette.Faint
 }
@@ -43,6 +44,7 @@ internal fun LiveVisual.secondaryColor(): Color = when (this) {
     LiveVisual.ATTENTION -> LivePalette.Magenta
     LiveVisual.ERROR -> LivePalette.Red
     LiveVisual.MUTED -> LivePalette.Faint
+    LiveVisual.PAUSED -> LivePalette.Faint
     LiveVisual.IDLE -> LivePalette.Magenta
     LiveVisual.ENDED -> LivePalette.Faint
 }

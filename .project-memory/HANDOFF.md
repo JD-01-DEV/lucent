@@ -36,6 +36,11 @@
   chunking), `MessageActions.kt` (Copy/Edit/Speak).
 - Privacy UI: `ui/privacy/PrivacyHubScreen.kt`.
 - Consent: `core/privacy/Consent.kt`.
+- Privacy tests: `app/src/androidTest/` (isolated cache roots and Keystore
+  aliases) and `app/src/test/.../ConsentLedgerTest.kt`. Run the instrumented
+  suite with `am instrument` (see README); never `connectedDebugAndroidTest`,
+  which uninstalls the app and wipes local data.
+- CI: `.github/workflows/android-ci.yml` runs JVM tests, lint and debug assemble.
 - Routing: `core/inference/InferenceRouter.kt` (pure, tested).
 - Provider specs/URL policy: `core/inference/CloudProviders.kt`.
 - Cloud transport: `core/inference/CloudGateway.kt` (relay + direct providers).

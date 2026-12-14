@@ -8,8 +8,9 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 104 JVM tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-12, including real
+> **Alpha status:** the debug APK builds, 111 JVM tests and 16 instrumented
+> privacy tests pass, and a broad feature
+> pass has run on a physical Android 16 device as of 2026-12-14, including real
 > Gemini output through an optional direct API key, streaming replies,
 > Markdown-rendered replies, the curated model picker, the frosted-glass
 > assistant sheet, optional “over other apps” presentation, the floating Live
@@ -159,6 +160,7 @@ sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings�
 app/                 Android application
   src/main/java/     Kotlin source
   src/test/java/     JVM unit tests for routing, providers, retention, Markdown and assistant commands
+  src/androidTest/   Instrumented privacy tests (isolated cache roots, unique Keystore aliases)
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation
@@ -181,6 +183,21 @@ export ANDROID_HOME=/path/to/android-sdk
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. This
 environment's exact verification results are recorded in
 `.project-memory/PROJECT_STATE.md` and `.project-memory/ENVIRONMENT.md`.
+
+CI (`.github/workflows/android-ci.yml`) runs the JVM unit tests, lint and a debug
+assemble on every push and pull request. Instrumented tests need a device:
+
+```bash
+./gradlew assembleDebug assembleDebugAndroidTest
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w com.lucent.assistant.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Run them with `am instrument` rather than `connectedDebugAndroidTest`: the Gradle
+task uninstalls the app when it finishes, which wipes the user's local data.
+The tests write only to randomized cache roots and Keystore aliases, so they
+never read or modify real chat, activity, settings or attachment files.
 
 ## Relay
 

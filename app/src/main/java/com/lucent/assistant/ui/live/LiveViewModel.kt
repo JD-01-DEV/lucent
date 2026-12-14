@@ -151,6 +151,7 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 phase = VoicePhase.PAUSED,
                 speechRequest = null,
                 partialTranscript = "",
+                notice = null,
                 listenNonce = it.listenNonce + 1
             )
         }
@@ -215,7 +216,18 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
 
     fun toggleScreenShare() {
         if (!_state.value.sessionActive) return
-        _state.update { it.copy(screenShare = !it.screenShare) }
+        if (_state.value.screenShare) {
+            stopScreenShare()
+        } else {
+            _state.update { it.copy(screenShare = true) }
+        }
+    }
+
+    /** Explicitly clear sharing when Android Accessibility access is revoked. */
+    fun stopScreenShare() {
+        val current = _state.value
+        if (!current.sessionActive || !current.screenShare) return
+        _state.update { it.copy(screenShare = false) }
     }
 
     fun onPartial(text: String) {

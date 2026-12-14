@@ -44,14 +44,18 @@ class LiveVisualsTest {
     }
 
     @Test
-    fun `muted overrides listening and pause`() {
+    fun `muted overrides listening and an un-muted pause is distinct`() {
         assertEquals(
             LiveVisual.MUTED,
             liveVisualFor(VoicePhase.LISTENING, sessionActive = true, muted = true)
         )
         assertEquals(
-            LiveVisual.MUTED,
+            LiveVisual.PAUSED,
             liveVisualFor(VoicePhase.PAUSED, sessionActive = true, muted = false)
+        )
+        assertEquals(
+            LiveVisual.MUTED,
+            liveVisualFor(VoicePhase.PAUSED, sessionActive = true, muted = true)
         )
     }
 
@@ -75,6 +79,7 @@ class LiveVisualsTest {
     @Test
     fun `muted and ended amplitudes stay low`() {
         assertTrue(liveAmplitude(LiveVisual.MUTED, 1f) < 0.1f)
+        assertTrue(liveAmplitude(LiveVisual.PAUSED, 1f) < 0.1f)
         assertTrue(liveAmplitude(LiveVisual.ENDED, 1f) < 0.1f)
     }
 

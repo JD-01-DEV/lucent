@@ -13,6 +13,7 @@ enum class LiveVisual {
     THINKING,
     SPEAKING,
     MUTED,
+    PAUSED,
     ATTENTION,
     ERROR,
     ENDED
@@ -28,7 +29,7 @@ fun liveVisualFor(
     phase == VoicePhase.LISTENING -> if (muted) LiveVisual.MUTED else LiveVisual.LISTENING
     phase == VoicePhase.THINKING -> LiveVisual.THINKING
     phase == VoicePhase.SPEAKING -> LiveVisual.SPEAKING
-    phase == VoicePhase.PAUSED -> LiveVisual.MUTED
+    phase == VoicePhase.PAUSED -> if (muted) LiveVisual.MUTED else LiveVisual.PAUSED
     phase == VoicePhase.ENDED -> LiveVisual.ENDED
     muted -> LiveVisual.MUTED
     sessionActive -> LiveVisual.LISTENING
@@ -41,6 +42,7 @@ fun liveVisualLabel(visual: LiveVisual): String = when (visual) {
     LiveVisual.THINKING -> "Thinking"
     LiveVisual.SPEAKING -> "Speaking"
     LiveVisual.MUTED -> "Muted"
+    LiveVisual.PAUSED -> "Paused"
     LiveVisual.ATTENTION -> "Needs you"
     LiveVisual.ERROR -> "Needs attention"
     LiveVisual.ENDED -> "Ended"
@@ -52,6 +54,7 @@ fun liveVisualHint(visual: LiveVisual): String = when (visual) {
     LiveVisual.THINKING -> "Preparing a reply through your privacy router."
     LiveVisual.SPEAKING -> "Tap the wave or the mic to interrupt."
     LiveVisual.MUTED -> "Microphone is muted. Tap the mic to resume."
+    LiveVisual.PAUSED -> "Listening paused. Tap the mic to resume."
     LiveVisual.ATTENTION -> "Review the card below to continue."
     LiveVisual.ERROR -> "End this session and try again."
     LiveVisual.ENDED -> "Start another conversation when you're ready."
@@ -69,6 +72,7 @@ fun liveAmplitude(visual: LiveVisual, level: Float): Float {
         LiveVisual.THINKING -> 0.13f + input * 0.10f
         LiveVisual.SPEAKING -> 0.52f + input * 0.48f
         LiveVisual.MUTED -> 0.035f
+        LiveVisual.PAUSED -> 0.035f
         LiveVisual.ATTENTION -> 0.28f + input * 0.10f
         LiveVisual.ERROR -> 0.03f
         LiveVisual.ENDED -> 0.02f

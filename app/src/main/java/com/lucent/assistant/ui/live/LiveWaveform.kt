@@ -94,9 +94,10 @@ internal fun LiveWaveform(
             val centerY = height / 2f
             val amplitude = liveAmplitude(visual, level) * breathe
 
-            if (visual != LiveVisual.MUTED && visual != LiveVisual.ERROR &&
-                visual != LiveVisual.ENDED
-            ) {
+            val quiet = visual == LiveVisual.MUTED || visual == LiveVisual.PAUSED ||
+                visual == LiveVisual.ERROR || visual == LiveVisual.ENDED
+
+            if (!quiet) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -112,9 +113,7 @@ internal fun LiveWaveform(
                 )
             }
 
-            if (visual == LiveVisual.MUTED || visual == LiveVisual.ERROR ||
-                visual == LiveVisual.ENDED
-            ) {
+            if (quiet) {
                 val lineColor = if (visual == LiveVisual.ERROR) {
                     LivePalette.Red.copy(alpha = 0.7f)
                 } else {
@@ -126,7 +125,7 @@ internal fun LiveWaveform(
                     end = Offset(width * 0.88f, centerY),
                     strokeWidth = 2.dp.toPx()
                 )
-                if (visual == LiveVisual.MUTED) {
+                if (visual == LiveVisual.MUTED || visual == LiveVisual.PAUSED) {
                     drawCircle(
                         color = LivePalette.Muted.copy(alpha = 0.8f),
                         radius = 2.dp.toPx(),

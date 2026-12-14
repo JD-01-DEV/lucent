@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-14",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "A dark frosted-glass assistant sheet with PEEK/HALF/FULL stops, inline answers and an optional permission-gated over-app overlay is device-verified over Settings. Next: verify overlay/keyguard edge cases, screen redaction on a real third-party app, voice regression tests, instrumented consent/retention/deletion tests, and real-key provider checks.",
+  "currentFocus": "Privacy invariants are now instrumented and fail-closed on device. Next: real-key OpenRouter/OpenAI/Anthropic checks, overlay/keyguard edge cases, screen redaction on a real third-party app, and cloud-consent UI automation.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-12",
-    "unitTestCount": 104,
+    "verifiedAt": "2026-12-14",
+    "unitTestCount": 111,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (104 tests) and lintDebug (0 errors, 42 warnings) passed on 2026-12-12 with Gradle 8.10.2, JDK 17 and Android SDK 35. Device pass: floating Live voice sheet over a dimmed stage, Ready/Listening/Speaking/Muted waveform states, mic consent, mute/unmute, text mode, typed turn with spoken reply, tap-to-interrupt back to Listening, CameraX front/rear preview (local-only), screen-share pill and local screen reply, and the ended state. Earlier passes cover the frosted PEEK/HALF/FULL assistant sheet, chips and inline screen-access notice, local timer confirmation, photo attach/remove, Settings presentation toggle, and the SYSTEM_ALERT_WINDOW overlay over Settings (Settings stayed top resumed; typing + real Gemini reply, mic scope, Live, photo picker round-trip, 28-element local screen capture, back/close); in-app fallback with the setting off. Existing passes still cover onboarding, local chat/summary/quiz, relay mock + sensitive consent, encrypted attachment/history, deletion, hands-free voice conversation, real direct Gemini streaming/reasoning, and the Digital Assistant. No audio, synthesized speech, camera frames or screen content is stored. Power-button hold is OEM-reserved; secure-keyguard tile/overlay behavior, password redaction on a real third-party screen, mic/camera denial, camera capture/return, open-mic barge-in, voice background/revocation regression tests, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (111 tests) and lintDebug (0 errors, 51 warnings) passed on 2026-12-14 with Gradle 8.10.2, JDK 17 and Android SDK 35. Sixteen instrumented privacy tests passed on the RMX5250 (Android 16) via `am instrument` with randomized cache roots and Keystore aliases: encryption round-trip/tamper/wrong key, attachments, consent scopes and denial, retention and one-tap deletion. Device fail-closed pass: denied mic prompt starts nothing, backgrounding releases mic and camera and returns to a distinct Paused state, and revoking Accessibility clears screen sharing with a notice. Fixed Paused-vs-Muted labels, stale notices, a mic re-check on resume, and screen-share hysteresis. No audio, synthesized speech, camera frames, screen content or attachment plaintext is stored. GitHub Actions runs unit tests, lint and debug assemble. Secure-keyguard tile/overlay behavior, password redaction on a real third-party screen, camera-prompt denial, camera capture/return, open-mic barge-in, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -77,7 +77,10 @@
     "over-app screen context: hide the overlay only for an explicit chip query, capture the topmost non-Lucent window, then restore",
     "floating Live voice sheet: state-aware 60fps waveform, mute, text mode, expandable transcript and end control",
     "Live CameraX 1.4.1 front/rear preview card, preview-only behind camera consent with no capture/storage/upload path",
-    "Live screen sharing via includeScreen and a local Accessibility snapshot, with a visible Sharing screen pill and no cloud path"
+    "Live screen sharing via includeScreen and a local Accessibility snapshot, with a visible Sharing screen pill and no cloud path",
+    "16 instrumented privacy tests with isolated storage roots and Keystore aliases",
+    "fail-closed device checks for permission denial, background release and Accessibility revocation",
+    "GitHub Actions CI for JVM unit tests, lint and debug assemble"
   ],
   "scaffoldedOrMissing": [
     "password redaction on a real third-party screen",

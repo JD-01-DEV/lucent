@@ -432,3 +432,32 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   device-verified the sheet, waveform states, mute, text mode, typed reply,
   interrupt, camera preview/flip, screen-share pill and local screen reply.
   `assembleDebug`, 104 JVM tests and `lintDebug` (0 errors, 42 warnings) pass.
+
+## 2026-12-14 — Instrumented privacy tests, fail-closed fixes and CI
+
+- Added optional storage-root seams to `EncryptedJsonStore`,
+  `EncryptedAttachmentStore`, `PrivacySettingsRepository`, `ChatRepository` and
+  `ActivityRepository`, plus a test-only permission override on `ConsentManager`.
+  Production defaults still use `filesDir` and Android permission checks.
+- Added 16 instrumented tests under `app/src/androidTest/` for encrypted
+  round-trips, ciphertext-only files, tamper/wrong-key rejection, attachment id
+  validation and deletion, consent once/session/always scopes, denied OS
+  permission, session isolation, retention ordering, hydrate-before-purge,
+  no-write-when-nothing-expired and one-tap deletion. They run in randomized
+  cache roots with unique Keystore aliases and clean up afterwards.
+- Documented `am instrument` as the device workflow: `connectedDebugAndroidTest`
+  uninstalls the app and wipes local data.
+- Made application startup read-only: retention moved from `AppContainer` to
+  `LucentRoot` (and its existing daily worker), and purge paths now skip the
+  store write when nothing is removed. Running the instrumented suite leaves the
+  real encrypted stores byte-identical; verified with before/after hashes.
+- Fail-closed device sweep: denied mic prompts start nothing; backgrounding
+  releases the recognizer and camera and returns to a distinct Paused state;
+  revoking Accessibility clears screen sharing with a notice.
+- Fixed the sweep findings: separate Paused from Muted (labels, hints, waveform,
+  mic button), clear stale notices on background pause, end a session if the mic
+  permission disappears on resume, and require two consecutive Accessibility
+  misses (~3s) before clearing a share so a stale read cannot cancel a fresh one.
+- Added `.github/workflows/android-ci.yml` for JVM tests, lint and debug assemble.
+- `assembleDebug`, 111 JVM tests and `lintDebug` (0 errors, 51 warnings) pass;
+  16 instrumented tests pass on the RMX5250 (Android 16).

@@ -113,11 +113,13 @@ class AppContainer(context: Context) {
     init {
         ReminderNotifier.ensureChannel(appContext)
         appScope.launch {
+            // Startup is read-only: load settings, consent and reminders, but do
+            // not rewrite archives. Retention runs from the UI (and its worker),
+            // so an instrumentation-only process cannot mutate user data.
             settingsRepository.load()
             consentManager.initialize()
             activityRepository.load()
             reminderRepository.load()
-            dataLifecycle.applyRetentionPolicy()
         }
     }
 }

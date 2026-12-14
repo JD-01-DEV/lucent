@@ -696,9 +696,9 @@ Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
 quiz generation, relay-URL policy, retention, Markdown block parsing and inline
 styling, the Live visual-state mapping, plus the Digital Assistant command/time
-parser. On 2026-12-12 all three commands passed on JDK 17 / Android SDK 35:
-`assembleDebug` produced a debug APK, 104 JVM unit tests passed, and lint
-reported 0 errors and 42 warnings. The same
+parser. On 2026-12-14 all three commands passed on JDK 17 / Android SDK 35:
+`assembleDebug` produced a debug APK, 111 JVM unit tests passed, and lint
+reported 0 errors and 51 warnings. The same
 build was installed on a physical Android 16 device; real Gemini output,
 per-request consent, attachment-local-only behavior, the provider model dropdown
 and Markdown rendering of a table, lists, inline code and a fenced block were
@@ -727,9 +727,31 @@ The 2026-12-12 Live pass device-verified the floating dark sheet, state-aware
 waveform (Ready, Listening, Speaking, Muted), consent-gated microphone start,
 mute/unmute, typed turns with spoken replies, tap-to-interrupt returning Speaking
 to Listening, the CameraX front/rear preview card (local-only), the local
-screen-share pill and local screen reply, and the ended state. Instrumented
-UI/permission tests are still not included. Re-check
-`PROJECT_STATE.md` before assuming a later change still builds.
+screen-share pill and local screen reply, and the ended state.
+
+The 2026-12-14 privacy pass added instrumented tests and a fail-closed device
+sweep. Sixteen instrumented tests run on a physical Android 16 device over
+`am instrument` and cover AES-GCM round-trips and ciphertext-only files, tamper
+and wrong-key rejection, attachment id validation and deletion, consent ledger
+scopes (once/session/always), denial and session isolation, retention order,
+hydrate-before-purge, and one-tap deletion of archives, attachments and settings.
+They use randomized cache roots and Keystore aliases, so they never read or
+mutate real user data; a before/after hash check of the real encrypted stores is
+unchanged across a suite run. Application startup is read-only and retention runs
+from the UI and its worker, so an instrumentation-only process cannot rewrite
+archives. The device sweep confirmed: a denied microphone prompt shows the
+requirement notice and starts no session (camera denial uses the same launcher
+path); backgrounding releases the microphone and camera and returns to Paused
+(not Listening) with a distinct “Paused / Resume listening” label; revoking
+Accessibility during a screen share clears the pill and `includeScreen` within
+~3s via a two-miss hysteresis; and no audio, camera frame, screen text or
+attachment plaintext is written to app storage. CI (`.github/workflows/android-ci.yml`) runs the JVM
+tests, lint and debug assemble; instrumented tests remain device-only and must
+not be run through `connectedDebugAndroidTest`, which uninstalls the app and
+wipes local data. Instrumented UI automation of the cloud-consent decline path
+is not included because it needs injected fakes; it remains part of the manual
+fail-closed pass. Re-check `PROJECT_STATE.md` before assuming a later change
+still builds.
 
 ## 11. Acceptance criteria for the alpha
 

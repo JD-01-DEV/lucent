@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import java.io.File
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -25,11 +26,12 @@ internal fun retentionCutoffMillis(months: Int, now: Instant = Instant.now()): L
         .toEpochMilli()
 }
 
-class PrivacySettingsRepository(context: Context) {
+class PrivacySettingsRepository(context: Context, root: File = context.filesDir) {
     private val store = EncryptedJsonStore(
         context = context.applicationContext,
         fileName = "privacy-settings.enc",
-        serializer = PrivacySettings.serializer()
+        serializer = PrivacySettings.serializer(),
+        root = root
     )
 
     private val _settings = MutableStateFlow(PrivacySettings())
@@ -71,11 +73,12 @@ internal interface RetentionStore {
     suspend fun purgeOlderThan(months: Int): Int
 }
 
-class ChatRepository(context: Context) : RetentionStore {
+class ChatRepository(context: Context, root: File = context.filesDir) : RetentionStore {
     private val store = EncryptedJsonStore(
         context = context.applicationContext,
         fileName = "chats.enc",
-        serializer = ChatArchive.serializer()
+        serializer = ChatArchive.serializer(),
+        root = root
     )
 
     private val _archive = MutableStateFlow(ChatArchive())
@@ -99,25 +102,27 @@ class ChatRepository(context: Context) : RetentionStore {
     override suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
         val cutoff = retentionCutoffMillis(months)
-        var removed = 0
-        mutate { archive ->
-            val kept = archive.threads.filter { it.updatedAt >= cutoff }
-            val removedIds = archive.threads.map { it.id }.toSet() - kept.map { it.id }.toSet()
-            removed = removedIds.size
-            archive.copy(
+        val archive = _archive.value
+        val kept = archive.threads.filter { it.updatedAt >= cutoff }
+        val removed = archive.threads.size - kept.size
+        if (removed == 0) return 0
+        val keptIds = kept.mapTo(HashSet()) { it.id }
+        mutate {
+            it.copy(
                 threads = kept,
-                activeThreadId = archive.activeThreadId?.takeIf { it in kept.map { thread -> thread.id } }
+                activeThreadId = it.activeThreadId?.takeIf { id -> id in keptIds }
             )
         }
         return removed
     }
 }
 
-class ActivityRepository(context: Context) : RetentionStore {
+class ActivityRepository(context: Context, root: File = context.filesDir) : RetentionStore {
     private val store = EncryptedJsonStore(
         context = context.applicationContext,
         fileName = "activity.enc",
-        serializer = ActivityArchive.serializer()
+        serializer = ActivityArchive.serializer(),
+        root = root
     )
 
     private val _archive = MutableStateFlow(ActivityArchive())
@@ -148,12 +153,11 @@ class ActivityRepository(context: Context) : RetentionStore {
     override suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
         val cutoff = retentionCutoffMillis(months)
-        var removed = 0
-        mutate { current ->
-            val kept = current.entries.filter { it.createdAt >= cutoff }
-            removed = current.entries.size - kept.size
-            ActivityArchive(kept)
-        }
+        val current = _archive.value
+        val kept = current.entries.filter { it.createdAt >= cutoff }
+        val removed = current.entries.size - kept.size
+        if (removed == 0) return 0
+        mutate { ActivityArchive(kept) }
         return removed
     }
 

@@ -478,6 +478,44 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   cloud turn would be a product-policy change, not a bug fix; keep the current
   sensitive-only model unless the policy is revisited.
 
+## Privacy tests and fail-closed pass (2026-12-14)
+
+- **Harness:** `EncryptedJsonStore`, `EncryptedAttachmentStore`,
+  `PrivacySettingsRepository`, `ChatRepository` and `ActivityRepository` accept
+  an optional storage root, and `ConsentManager` accepts a test-only
+  permission override. Production wiring is unchanged.
+- **Instrumented suite:** 16 tests in `app/src/androidTest/` cover AES-GCM
+  round-trips and ciphertext-only files, tamper/wrong-key rejection, attachment
+  id validation and deletion, consent once/session/always scopes, denied OS
+  permission failing closed, session isolation, retention order,
+  hydrate-before-purge, and deletion of archives, attachments and settings. Each
+  test uses a random cache root and Keystore alias and deletes them afterwards.
+  A test also asserts that a retention pass with nothing expired leaves the
+  encrypted files byte-identical. Passed on the RMX5250 (Android 16) via
+  `am instrument`; a before/after hash check of the real stores was unchanged and
+  no randomized cache roots remained.
+- **Do not** run `connectedDebugAndroidTest`: it uninstalls the app at the end and
+  wiped local data during the first attempt. Use the manual `am instrument`
+  sequence in the README.
+- **Fail-closed device results:** denied microphone prompt shows the requirement
+  notice and starts nothing; backgrounding releases the recognizer and camera,
+  and returning shows a new distinct “Paused / Resume listening” state instead of
+  “Muted” with a stale “Listening again” notice; revoking Accessibility during a
+  screen share clears the pill and `includeScreen` with a notice; no audio,
+  frame, screen text or attachment plaintext appears in app storage.
+- **Startup hardening:** `AppContainer` no longer runs retention at process start
+  or rewrites archives during initialization. Startup only reads settings,
+  consent, activity and reminders; retention runs from `LucentRoot` and the daily
+  worker, and purge paths skip the write when nothing is removed. This keeps an
+  instrumentation-only process strictly read-only.
+- **Fixed during the sweep:** a pause due to background now clears transient
+  notices; a mic permission re-check on resume ends any session that lost access;
+  screen-share revocation uses two consecutive misses (~3s) so a stale
+  AccessibilityManager read cannot cancel a just-enabled share.
+- **Still manual:** cloud-consent decline needs an injected fake container for
+  UI automation; it stays in the manual pass. Camera-prompt denial was not
+  repeated on device because it mirrors the verified mic path.
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
@@ -534,12 +572,12 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 1. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
-2. Run the trust/coverage sprint: add instrumented tests for consent scopes,
-   encryption, retention and deletion; exercise OpenRouter, OpenAI and Anthropic
+2. Run the provider trust sprint: exercise OpenRouter, OpenAI and Anthropic
    direct modes with real keys, including their model dropdowns, GPT reasoning
    payloads and Claude sampling/thinking compatibility; then test clearing a saved
    key by switching providers and by rotating the key. Re-check relay streaming on
-   device after a provider switch, and verify a mid-stream HTTP error.
+   device after a provider switch, and verify a mid-stream HTTP error. Consent
+   scopes, encryption, retention and deletion are now instrumented.
 3. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent. The 2026-12-09 audit found no bypass: general prompts use
    the one-time cloud disclosure, and “remember to …”/“don’t forget to …” now stay

@@ -137,8 +137,18 @@ future. Keep this list ordered. Mark done with a date.
 
 ## P1 — alpha hardening
 
-- [ ] Add instrumented tests for consent ledger, encryption round-trip, retention,
-      deletion, and ViewModel cloud-consent flows on the physical device.
+- [x] (2026-12-14) Add instrumented privacy tests (16) for the consent ledger,
+      encryption round-trip and tamper/wrong-key rejection, attachment validation,
+      retention ordering and one-tap deletion, using randomized cache roots and
+      Keystore aliases. Passed on the physical device via `am instrument`; the
+      ViewModel cloud-consent decline flow remains in the manual pass.
+- [x] (2026-12-14) Fail-closed device sweep: deny mic/camera prompts, background
+      while listening/speaking/camera-on, and revoke Accessibility during screen
+      sharing. Fixed the Paused-vs-Muted label, stale notices on background, a mic
+      re-check on resume, and added hysteresis to screen-share revocation. No audio,
+      frame, screen text or attachment plaintext is stored.
+- [x] (2026-12-14) Add GitHub Actions CI for JVM unit tests, lint and debug
+      assemble; instrumented tests stay device-only.
 - [ ] Add relay authentication (signed install token or attestation), rate
       limiting, HSTS/TLS deployment example, and health/readiness monitoring.
 - [ ] Add an explicit cloud disclosure screen before the first optional request,

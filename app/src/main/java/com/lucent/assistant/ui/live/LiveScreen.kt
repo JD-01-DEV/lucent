@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.VoiceRecognizer
 import com.lucent.assistant.ui.components.rememberSpeechPlayback
 import com.lucent.assistant.ui.components.rememberVoiceRecognizer
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,6 +78,7 @@ fun LiveScreen(
     var lensFacing by rememberSaveable {
         mutableIntStateOf(CameraSelector.LENS_FACING_BACK)
     }
+    val cameraPreviewActive by rememberUpdatedState(cameraOn)
     var showScreenInfo by remember { mutableStateOf(false) }
     var micLevel by remember { mutableFloatStateOf(0f) }
 
@@ -210,13 +213,50 @@ fun LiveScreen(
         }
     }
 
+    // Screen access can be revoked while Live is open. Never leave the pill (or
+    // the next turn's includeScreen flag) claiming a share that cannot happen.
+    // AccessibilityManager can lag a moment behind the system when access is
+    // first enabled, so require two consecutive misses before clearing.
+    LaunchedEffect(state.sessionActive, state.screenShare) {
+        if (!state.sessionActive || !state.screenShare) return@LaunchedEffect
+        var misses = 0
+        while (true) {
+            delay(1500)
+            val available = ScreenAccess.isEnabled(context) || ScreenContextProvider.isAvailable()
+            misses = if (available) 0 else misses + 1
+            if (misses >= 2) {
+                viewModel.stopScreenShare()
+                localNotice = "Screen access was turned off. Screen sharing stopped."
+                break
+            }
+        }
+    }
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) {
-                speech.stop()
-                viewModel.pauseForBackground()
-                voice.cancel()
-                micLevel = 0f
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    speech.stop()
+                    viewModel.pauseForBackground()
+                    voice.cancel()
+                    micLevel = 0f
+                    cameraOn = false
+                }
+
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    if (cameraPreviewActive && !container.consentManager.hasSystemPermission(Capability.CAMERA)) {
+                        cameraOn = false
+                        localNotice = "Camera permission was revoked. Preview stopped."
+                    }
+                    if (state.sessionActive &&
+                        !container.consentManager.hasSystemPermission(Capability.MICROPHONE)
+                    ) {
+                        viewModel.endSession()
+                        localNotice = "Microphone permission was revoked. The session ended."
+                    }
+                }
+
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

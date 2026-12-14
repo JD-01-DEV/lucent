@@ -103,17 +103,18 @@ internal object KeystoreCipher {
 
 /** Encrypted JSON file with atomic replace and serialized reads/writes. */
 class EncryptedJsonStore<T>(
-    private val context: Context,
+    context: Context,
     private val fileName: String,
     private val serializer: KSerializer<T>,
-    alias: String = "lucent.${fileName.replace('.', '_')}"
+    alias: String = "lucent.${fileName.replace('.', '_')}",
+    root: File = context.filesDir
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
     private val alias = alias
-    private val file = File(context.filesDir, fileName)
+    private val file = File(root, fileName)
     private val mutex = Mutex()
 
     suspend fun read(): T? = mutex.withLock {
@@ -155,10 +156,11 @@ class EncryptedJsonStore<T>(
 
 /** Encrypted attachment bytes. No image is ever stored in plaintext. */
 class EncryptedAttachmentStore(
-    private val context: Context,
-    private val alias: String = "lucent.attachments"
+    context: Context,
+    private val alias: String = "lucent.attachments",
+    root: File = context.filesDir
 ) {
-    private val directory = File(context.filesDir, "attachments").apply { mkdirs() }
+    private val directory = File(root, "attachments").apply { mkdirs() }
     private val mutex = Mutex()
 
     suspend fun write(id: String, bytes: ByteArray): Boolean = mutex.withLock {
