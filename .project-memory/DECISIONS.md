@@ -596,3 +596,23 @@ date, status, context, decision and consequences.
 - Consequence: every direct-provider switch still requires re-entering the key,
   which is intentional. Mid-stream SSE failures may show partial progress before
   the terminal error, and the reply is marked “Cloud • not completed”.
+
+## D-038 — HTTP is a per-device opt-in for trusted local endpoints
+
+- Date: 2026-12-15
+- Status: accepted
+- Context: self-hosted Ollama and some LAN relays expose only plaintext HTTP, but
+  the alpha policy required HTTPS everywhere except debug loopback. Blocking all
+  HTTP makes local-model testing impossible without a proxy.
+- Decision: add an off-by-default `allowInsecureHttp` setting in Cloud AI. When
+  on, `ApiUrlPolicy`/`RelayUrlPolicy` accept HTTP for any host; when off, HTTPS
+  is required and any saved HTTP endpoint is cleared. The cloud disclosure names
+  the connection as unencrypted rather than claiming TLS. Cleartext is permitted
+  in the manifest so the opt-in works outside debug builds; the URL policy
+  remains the gate.
+- Why: local models are a legitimate privacy-preserving path, and an explicit,
+  reversible, clearly warned switch keeps the default secure.
+- Consequence: a user can deliberately send prompts and a provider key over
+  plaintext to an endpoint they configure; this is documented in the warning and
+  the consent dialog. Integrations that are not user-configured still use HTTPS
+  (built-in providers have fixed HTTPS bases).

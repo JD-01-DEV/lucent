@@ -14,7 +14,7 @@ dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
 Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
 assistant; Live now presents as a dark floating voice surface with a state-aware
 waveform, local-only camera preview and screen-context sharing.
-The debug app builds, 122 JVM tests and 16 instrumented privacy tests pass, lint
+The debug app builds, 125 JVM tests and 16 instrumented privacy tests pass, lint
 has 0 errors, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
@@ -40,10 +40,11 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~64 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-15, 122 tests:
-  8 router, 23 cloud-provider (including provider-switch key clearing),
-  7 direct-gateway SSE (MockWebServer), 9 streaming parser/request,
-  6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-15, 125 tests:
+  9 router (including HTTP-transport disclosure), 24 cloud-provider (including
+  provider-switch key clearing and HTTP opt-in), 7 direct-gateway SSE
+  (MockWebServer), 9 streaming parser/request,
+  6 local-engine/classifier, 6 relay-URL-policy, 3 retention-cutoff,
   2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
   5 speech text/chunking, 17 Digital Assistant parser/action, 7 app matcher,
   4 reminder retention/snooze, 8 Live visual-state.
@@ -552,6 +553,27 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Still pending:** real-key OpenRouter, OpenAI and Anthropic calls (the user
   must supply keys through Settings), and a real Claude/GPT model-list refresh.
 
+## OpenRouter real-key and insecure-HTTP pass (2026-12-15)
+
+- **OpenRouter:** selected in Settings, saved the user’s real key, and completed
+  real streaming requests through `https://openrouter.ai/api/v1` with the
+  `openrouter/free` router. A second turn used
+  `nvidia/nemotron-3.5-lightning:free` selected from the curated dropdown; both
+  replies streamed, showed `Cloud • OpenRouter`, appeared in the Reasoning
+  section, and attributed the model in the route detail. The key survived a
+  reinstall, and `sk-or-v1-` did not appear in app-private files or app logcat.
+- **Model catalog:** removed the stale `baidu/ernie-5.5-flash-preview:free`
+  entry and added `z-ai/glm-5.3:free`; all other curated OpenRouter IDs matched
+  the live public catalog.
+- **Insecure HTTP opt-in:** added **Allow insecure HTTP** in Cloud AI settings
+  (off by default). Policies accept `http://` only when it is on (or for debug
+  loopback), the consent copy says “unencrypted HTTP connection”, and turning it
+  off clears saved HTTP endpoints. Manifest cleartext is enabled at the platform
+  level so the opt-in can reach a local model; the app policy remains the gate.
+  Covered by policy/router tests; Ollama end-to-end pending its LAN URL.
+- **Not attempted:** OpenAI and Anthropic real-key calls, because the user does
+  not have free keys for them.
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
@@ -641,7 +663,9 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - Sensitive text/typed cloud requests ask every time; a hands-free voice turn may
   auto-send when **Hands-free cloud sends** is enabled. Screen/images never use cloud.
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
-  provider switch. All cloud endpoints require HTTPS (debug loopback exception).
+  provider switch. Cloud endpoints require HTTPS by default; HTTP is accepted
+  only for debug loopback or when the user explicitly enables insecure HTTP for
+  a trusted local endpoint.
 - Assistant commands parse on-device; side-effecting actions require confirmation.
   Ambiguous app names require an explicit choice. Reminder text is encrypted and
   delivered through WorkManager (possibly delayed under Doze).

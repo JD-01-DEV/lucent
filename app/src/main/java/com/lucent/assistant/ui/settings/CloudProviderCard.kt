@@ -17,6 +17,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -28,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -176,6 +178,68 @@ fun CloudProviderCard(
 
         Spacer(Modifier.height(12.dp))
 
+        if (!direct || spec.requiresBaseUrl) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.Warning,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Allow insecure HTTP",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "Only for a local model (for example Ollama) or a trusted self-hosted endpoint. Prompts and API keys would be sent unencrypted.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = settings.allowInsecureHttp,
+                    onCheckedChange = { enabled ->
+                        scope.launch {
+                            container.settingsRepository.update { current ->
+                                current.copy(
+                                    allowInsecureHttp = enabled,
+                                    // Fail closed: an HTTP endpoint cannot outlive the opt-in.
+                                    relayBaseUrl = if (!enabled && current.relayBaseUrl.startsWith("http://")) {
+                                        ""
+                                    } else {
+                                        current.relayBaseUrl
+                                    },
+                                    apiBaseUrl = if (!enabled && current.apiBaseUrl.startsWith("http://")) {
+                                        ""
+                                    } else {
+                                        current.apiBaseUrl
+                                    }
+                                )
+                            }
+                            if (!enabled) {
+                                if (relayInput.startsWith("http://")) relayInput = ""
+                                if (baseUrlInput.startsWith("http://")) baseUrlInput = ""
+                                relayError = null
+                                fieldError = null
+                            }
+                            onNotice(
+                                if (enabled) {
+                                    "Insecure HTTP allowed. Only use it with endpoints you trust; traffic is unencrypted."
+                                } else {
+                                    "Insecure HTTP disabled. Any saved HTTP endpoint was cleared."
+                                }
+                            )
+                        }
+                    }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
         if (!direct) {
             OutlinedTextField(
                 value = relayInput,
@@ -183,14 +247,22 @@ fun CloudProviderCard(
                     relayInput = it
                     relayError = null
                 },
-                label = { Text("HTTPS relay origin") },
-                placeholder = { Text("https://relay.example.com") },
+                label = {
+                    Text(if (settings.allowInsecureHttp) "Relay origin" else "HTTPS relay origin")
+                },
+                placeholder = {
+                    Text(if (settings.allowInsecureHttp) "http://192.168.1.20:8787" else "https://relay.example.com")
+                },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 isError = relayError != null,
                 supportingText = {
                     Text(
-                        relayError ?: "TLS required. Localhost HTTP is allowed in debug builds only.",
+                        relayError ?: if (settings.allowInsecureHttp) {
+                            "HTTP allowed because you enabled insecure HTTP. HTTPS is still recommended."
+                        } else {
+                            "TLS required. Loopback HTTP is allowed in debug builds; enable insecure HTTP for a local relay."
+                        },
                         color = if (relayError != null) {
                             MaterialTheme.colorScheme.error
                         } else {
@@ -209,7 +281,10 @@ fun CloudProviderCard(
                                 onNotice("Relay cleared. Cloud requests and Live are unavailable until a relay is set.")
                             }
                         } else {
-                            RelayUrlPolicy.normalizeBase(relayInput)
+                            RelayUrlPolicy.normalizeBase(
+                                relayInput,
+                                allowInsecureHttp = settings.allowInsecureHttp
+                            )
                                 .onSuccess { normalized ->
                                     scope.launch {
                                         container.settingsRepository.update { it.copy(relayBaseUrl = normalized) }
@@ -409,7 +484,10 @@ fun CloudProviderCard(
                             return@Button
                         }
                         val normalizedBase = if (spec.requiresBaseUrl) {
-                            val result = ApiUrlPolicy.normalizeBase(baseUrlInput)
+                            val result = ApiUrlPolicy.normalizeBase(
+                                baseUrlInput,
+                                allowInsecureHttp = settings.allowInsecureHttp
+                            )
                             val error = result.exceptionOrNull()
                             if (error != null) {
                                 fieldError = error.message ?: "Invalid API base URL."

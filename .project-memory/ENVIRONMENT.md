@@ -223,6 +223,10 @@ for normal development.
   pending. The provider trust pass also verified OpenAI-compatible SSE streaming,
   the Reasoning section, a mid-stream error and an HTTP 500 against
   `tools/mock_provider.py` with `adb reverse tcp:8099 tcp:8099`.)*
+  *(2026-12-15: OpenRouter is now verified with the user's real key —
+  `openrouter/free` and a dropdown-selected free model streamed real replies with
+  reasoning and model attribution. No `sk-or-v1-` string appeared in app files or
+  logcat. OpenAI/Anthropic remain untested because no free key is available.)*
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

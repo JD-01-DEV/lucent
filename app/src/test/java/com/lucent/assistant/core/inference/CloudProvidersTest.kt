@@ -245,6 +245,30 @@ class CloudProvidersTest {
     }
 
     @Test
+    fun `http endpoints are accepted only with the insecure opt-in`() {
+        val localModel = "http://192.168.1.20:11434/v1"
+        assertTrue(ApiUrlPolicy.normalizeBase(localModel).isFailure)
+        assertEquals(
+            localModel,
+            ApiUrlPolicy.normalizeBase(localModel, allowInsecureHttp = true).getOrThrow()
+        )
+        assertTrue(
+            ApiUrlPolicy.normalizeBase(
+                "http://user:pass@192.168.1.20:11434/v1",
+                allowInsecureHttp = true
+            ).isFailure
+        )
+        val settings = direct(
+            CloudProvider.CUSTOM_OPENAI,
+            model = "llama3.2",
+            baseUrl = localModel
+        )
+        assertNull(resolveCloudTarget(settings))
+        val target = resolveCloudTarget(settings.copy(allowInsecureHttp = true))
+        assertTrue(target is CloudTarget.Direct)
+    }
+
+    @Test
     fun `gateway refuses to send while cloud is off`() = kotlinx.coroutines.runBlocking {
         val settings = direct(CloudProvider.OPENROUTER).copy(cloudAssistantEnabled = false)
         val result = CloudGateway().complete(
@@ -268,13 +292,14 @@ class CloudProvidersTest {
             CloudProvider.OPENAI,
             key = "sk-openai-secret",
             model = "gpt-4o-mini"
-        )
+        ).copy(allowInsecureHttp = true)
         val next = settingsAfterProviderSwitch(current, CloudProvider.ANTHROPIC)
 
         assertEquals(CloudProvider.ANTHROPIC, next.cloudProvider)
         assertTrue(next.apiKey.isBlank())
         assertEquals(CloudProvider.ANTHROPIC.spec.defaultModel, next.apiModel)
         assertEquals("", next.apiBaseUrl)
+        assertTrue("transport opt-in is device-wide", next.allowInsecureHttp)
     }
 
     @Test

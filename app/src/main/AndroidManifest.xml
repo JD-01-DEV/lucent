@@ -46,6 +46,13 @@
         </intent>
     </queries>
 
+    <!--
+        Cleartext is permitted at the platform level so the explicit, off-by-
+        default "Allow insecure HTTP" setting can reach a local model (Ollama)
+        or a trusted self-hosted relay. Request URLs are still gated by
+        ApiUrlPolicy/RelayUrlPolicy, which reject http:// unless that setting is
+        on (or the build is debug and the host is loopback).
+    -->
     <application
         android:name=".LucentApp"
         android:allowBackup="false"
@@ -55,7 +62,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Lucent"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
 
         <activity
             android:name=".MainActivity"

@@ -28,6 +28,30 @@ class RelayUrlPolicyTest {
     }
 
     @Test
+    fun `cleartext is accepted only with the explicit opt-in`() {
+        assertTrue(RelayUrlPolicy.normalizeBase("http://192.168.1.20:8787").isFailure)
+        val allowed = RelayUrlPolicy.normalizeBase(
+            "http://192.168.1.20:8787",
+            allowInsecureHttp = true
+        )
+        assertEquals("http://192.168.1.20:8787", allowed.getOrThrow())
+        assertEquals(
+            "http://192.168.1.20:8787/v1/chat",
+            RelayUrlPolicy.chatEndpoint("http://192.168.1.20:8787", allowInsecureHttp = true)
+        )
+        assertEquals(
+            "ws://192.168.1.20:8787/v1/live",
+            RelayUrlPolicy.liveEndpoint("http://192.168.1.20:8787", allowInsecureHttp = true)
+        )
+        assertTrue(
+            RelayUrlPolicy.normalizeBase(
+                "http://user:pass@192.168.1.20:8787",
+                allowInsecureHttp = true
+            ).isFailure
+        )
+    }
+
+    @Test
     fun `rejects credentials in the origin`() {
         val result = RelayUrlPolicy.normalizeBase("https://user:secret@relay.example.com")
         assertTrue(result.isFailure)

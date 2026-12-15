@@ -240,6 +240,12 @@ data class PrivacySettings(
     val apiModel: String = "",
     /** Custom endpoint base URL; only used by CUSTOM_OPENAI/CUSTOM_ANTHROPIC. */
     val apiBaseUrl: String = "",
+    /**
+     * Explicitly allow plaintext HTTP endpoints (for local models such as
+     * Ollama or a trusted LAN relay). Off by default; the UI warns that prompts
+     * and keys are unencrypted when it is on.
+     */
+    val allowInsecureHttp: Boolean = false,
     val alwaysGrantedCapabilities: Set<String> = emptySet(),
     val integrationToggles: Map<String, Boolean> = emptyMap()
 )

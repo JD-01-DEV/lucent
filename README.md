@@ -246,6 +246,11 @@ Settings → Cloud AI can bypass the relay with a key stored on the device:
 | Custom OpenAI-compatible | user-supplied base URL and model |
 | Custom Claude-compatible | user-supplied base URL and model |
 
+Custom endpoints and the relay normally require HTTPS. For a local model such as
+Ollama, Settings → Cloud AI has an off-by-default **Allow insecure HTTP** switch;
+when it is on, `http://` endpoints are accepted (the consent dialog then says the
+request is unencrypted). Turning it off clears any saved HTTP endpoint.
+
 Built-in providers show a curated dropdown of current models with a short note;
 an unknown model saved by an earlier build stays selectable as “Saved current
 model”, so upgrades never silently change it. Custom endpoints keep manual model

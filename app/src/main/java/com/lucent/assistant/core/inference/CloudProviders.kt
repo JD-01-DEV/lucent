@@ -117,8 +117,8 @@ object CloudProviders {
             ModelOption("openrouter/free", "Free Models Router", "Automatically picks an available free model"),
             ModelOption("nvidia/nemotron-3-ultra-550b-a55b:free", "Nemotron 3 Ultra (free)", "1M context · strongest free model"),
             ModelOption("nvidia/nemotron-3.5-super-vl:free", "Nemotron 3.5 Super VL (free)", "1M context · multimodal"),
-            ModelOption("baidu/ernie-5.5-flash-preview:free", "ERNIE 5.5 Flash (free)", "1M context · fast"),
             ModelOption("nvidia/nemotron-3.5-lightning:free", "Nemotron 3.5 Lightning (free)", "1M context · low latency"),
+            ModelOption("z-ai/glm-5.3:free", "GLM 5.3 (free)", "1M context · strong general model"),
             ModelOption("google/gemma-4-31b-it:free", "Gemma 4 31B (free)", "262K context · multimodal"),
             ModelOption("google/gemma-4-26b-a4b-it:free", "Gemma 4 26B A4B (free)", "262K context · compact"),
             ModelOption("recursive/flint-v1.1:free", "Flint 1.1 (free)", "262K context"),
@@ -168,9 +168,13 @@ object CloudProviders {
     }
 }
 
-/** HTTPS-only endpoint policy. Debug loopback HTTP exists for local testing only. */
+/**
+ * Endpoint policy. HTTPS is the default; plaintext HTTP is accepted only for
+ * debug loopback hosts or when the user explicitly allows insecure HTTP for a
+ * trusted local endpoint.
+ */
 object ApiUrlPolicy {
-    fun normalizeBase(input: String): Result<String> {
+    fun normalizeBase(input: String, allowInsecureHttp: Boolean = false): Result<String> {
         val trimmed = input.trim().trimEnd('/')
         if (trimmed.isBlank()) {
             return Result.failure(IllegalArgumentException("API base URL is empty."))
@@ -182,8 +186,12 @@ object ApiUrlPolicy {
         if (scheme != "https") {
             val localDebug = BuildConfig.DEBUG &&
                 (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
-            if (!(scheme == "http" && localDebug)) {
-                return Result.failure(IllegalArgumentException("API base URL must use HTTPS."))
+            if (!(scheme == "http" && (localDebug || allowInsecureHttp))) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "API base URL must use HTTPS. Turn on \"Allow insecure HTTP\" in Cloud AI settings for a trusted local endpoint."
+                    )
+                )
             }
         }
         if (host.isNullOrBlank()) {
@@ -252,14 +260,20 @@ fun settingsAfterProviderSwitch(
 fun resolveCloudTarget(settings: PrivacySettings): CloudTarget? {
     val provider = settings.cloudProvider
     if (provider == CloudProvider.RELAY) {
-        val base = RelayUrlPolicy.normalizeBase(settings.relayBaseUrl).getOrNull() ?: return null
+        val base = RelayUrlPolicy.normalizeBase(
+            settings.relayBaseUrl,
+            allowInsecureHttp = settings.allowInsecureHttp
+        ).getOrNull() ?: return null
         return CloudTarget.Relay(base)
     }
 
     if (settings.apiKey.isBlank()) return null
     val spec = provider.spec
     val base = if (spec.requiresBaseUrl) {
-        ApiUrlPolicy.normalizeBase(settings.apiBaseUrl).getOrNull() ?: return null
+        ApiUrlPolicy.normalizeBase(
+            settings.apiBaseUrl,
+            allowInsecureHttp = settings.allowInsecureHttp
+        ).getOrNull() ?: return null
     } else {
         spec.defaultBaseUrl
     }
@@ -276,7 +290,11 @@ fun cloudTargetProblem(settings: PrivacySettings): String {
         if (settings.relayBaseUrl.isBlank()) {
             return "Cloud assistance is on, but no relay is configured. Add an HTTPS relay in Settings or choose a direct API provider."
         }
-        if (RelayUrlPolicy.normalizeBase(settings.relayBaseUrl).isFailure) {
+        if (RelayUrlPolicy.normalizeBase(
+                settings.relayBaseUrl,
+                allowInsecureHttp = settings.allowInsecureHttp
+            ).isFailure
+        ) {
             return "Cloud assistance is on, but the relay URL is invalid. Fix it in Settings."
         }
         return "Cloud assistance is not ready."
@@ -287,10 +305,14 @@ fun cloudTargetProblem(settings: PrivacySettings): String {
     }
     if (provider.spec.requiresBaseUrl) {
         if (settings.apiBaseUrl.isBlank()) {
-            return "Add the ${provider.spec.label} base URL in Settings. It must use HTTPS."
+            return "Add the ${provider.spec.label} base URL in Settings. It must use HTTPS unless insecure HTTP is allowed."
         }
-        if (ApiUrlPolicy.normalizeBase(settings.apiBaseUrl).isFailure) {
-            return "The custom API base URL is invalid. It must use HTTPS."
+        if (ApiUrlPolicy.normalizeBase(
+                settings.apiBaseUrl,
+                allowInsecureHttp = settings.allowInsecureHttp
+            ).isFailure
+        ) {
+            return "The custom API base URL is invalid. It must use HTTPS unless insecure HTTP is allowed."
         }
     }
     val model = settings.apiModel.trim().ifBlank { provider.spec.defaultModel }

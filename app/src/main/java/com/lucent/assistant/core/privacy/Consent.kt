@@ -156,12 +156,12 @@ class ConsentManager(
 }
 
 /**
- * Transport policy for the relay: TLS is mandatory in release. Cleartext is
- * accepted only in debuggable builds for local relay development and only for
- * loopback / emulator hosts.
+ * Transport policy for the relay. TLS is the default; cleartext is accepted for
+ * debug loopback hosts or when the user explicitly allows insecure HTTP in
+ * Cloud AI settings.
  */
 object RelayUrlPolicy {
-    fun normalizeBase(input: String): Result<String> {
+    fun normalizeBase(input: String, allowInsecureHttp: Boolean = false): Result<String> {
         val trimmed = input.trim().trimEnd('/')
         if (trimmed.isBlank()) return Result.failure(IllegalArgumentException("Relay URL is empty"))
         val uri = runCatching { URI(trimmed) }
@@ -171,8 +171,12 @@ object RelayUrlPolicy {
         if (scheme != "https") {
             val localDebug = BuildConfig.DEBUG &&
                 (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2")
-            if (!(scheme == "http" && localDebug)) {
-                return Result.failure(IllegalArgumentException("Relay must use an HTTPS origin."))
+            if (!(scheme == "http" && (localDebug || allowInsecureHttp))) {
+                return Result.failure(
+                    IllegalArgumentException(
+                        "Relay must use an HTTPS origin. Turn on \"Allow insecure HTTP\" in Cloud AI settings for a trusted local relay."
+                    )
+                )
             }
         }
         if (host.isNullOrBlank()) return Result.failure(IllegalArgumentException("Relay host is missing."))
@@ -185,10 +189,11 @@ object RelayUrlPolicy {
         return Result.success(trimmed)
     }
 
-    fun chatEndpoint(base: String): String = "${normalizeBase(base).getOrThrow()}/v1/chat"
+    fun chatEndpoint(base: String, allowInsecureHttp: Boolean = false): String =
+        "${normalizeBase(base, allowInsecureHttp).getOrThrow()}/v1/chat"
 
-    fun liveEndpoint(base: String): String {
-        val normalized = normalizeBase(base).getOrThrow()
+    fun liveEndpoint(base: String, allowInsecureHttp: Boolean = false): String {
+        val normalized = normalizeBase(base, allowInsecureHttp).getOrThrow()
         return when {
             normalized.startsWith("https://") -> normalized.replaceFirst("https://", "wss://") + "/v1/live"
             normalized.startsWith("http://") -> normalized.replaceFirst("http://", "ws://") + "/v1/live"

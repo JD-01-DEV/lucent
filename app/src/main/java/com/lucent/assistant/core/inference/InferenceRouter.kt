@@ -100,6 +100,15 @@ class InferenceRouter(
 
     private fun cloudDisclosure(target: CloudTarget, categories: Set<DataCategory>): String {
         val categoryText = categories.joinToString { it.label }.ifBlank { "no special categories" }
+        val baseUrl = when (target) {
+            is CloudTarget.Relay -> target.baseUrl
+            is CloudTarget.Direct -> target.baseUrl
+        }
+        val transport = if (baseUrl.startsWith("http://")) {
+            "over an unencrypted HTTP connection"
+        } else {
+            "over TLS"
+        }
         val destination = when (target) {
             is CloudTarget.Relay -> "your relay at ${target.host}"
             is CloudTarget.Direct -> "${target.provider.spec.label} at ${target.host}"
@@ -109,7 +118,7 @@ class InferenceRouter(
         } else {
             ""
         }
-        return "This request ($categoryText) will be sent over TLS to $destination for cloud processing." +
+        return "This request ($categoryText) will be sent $transport to $destination for cloud processing." +
             directNote +
             " Lucent does not train on your data; server-side retention and the model provider's terms apply. " +
             "Screen content, images and attachments are excluded. You can decline and nothing will be sent."

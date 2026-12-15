@@ -29,7 +29,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Area | Alpha status | Notes |
 |---|---|---|
 | Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
-| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
@@ -472,7 +472,8 @@ discarding audio. Do not treat it as a working model bridge.
 
 ### 6.3 Direct provider protocol (optional)
 
-When a direct provider is selected, the app calls the provider over HTTPS and
+When a direct provider is selected, the app calls the provider over HTTPS (or
+over HTTP only when the user enabled insecure HTTP) and
 bypasses the relay:
 
 - **OpenAI-compatible:** `POST <base>/chat/completions` with
@@ -489,7 +490,8 @@ The overall OkHttp call timeout is disabled for streams so long answers are not
 cut off; the 120 s read timeout still fails a stalled connection, and cancelling
 the collector closes the socket.
 
-Base URLs must use HTTPS; only loopback HTTP is allowed in debug builds. Request
+Base URLs must use HTTPS; loopback HTTP is allowed in debug builds, and any HTTP
+host is accepted only when the user turns on “Allow insecure HTTP”. Request
 bodies contain the consented prompt plus cloud-safe history, never screen
 content, images or attachments. The API key is stored encrypted on-device and is
 never placed in a URL, logged or echoed in error text. Provider errors are

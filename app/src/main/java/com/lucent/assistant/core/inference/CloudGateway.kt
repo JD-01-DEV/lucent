@@ -117,9 +117,12 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
     suspend fun complete(
         relayBase: String,
         messages: List<CloudMessage>,
-        categories: Set<DataCategory>
+        categories: Set<DataCategory>,
+        allowInsecureHttp: Boolean = false
     ): CloudResult {
-        val endpoint = runCatching { RelayUrlPolicy.chatEndpoint(relayBase) }.getOrElse {
+        val endpoint = runCatching {
+            RelayUrlPolicy.chatEndpoint(relayBase, allowInsecureHttp)
+        }.getOrElse {
             return CloudResult.Failure("Cloud relay is not configured correctly.")
         }
         if (messages.isEmpty()) return CloudResult.Failure("There is nothing to send yet.")
@@ -192,9 +195,12 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
     fun stream(
         relayBase: String,
         messages: List<CloudMessage>,
-        categories: Set<DataCategory>
+        categories: Set<DataCategory>,
+        allowInsecureHttp: Boolean = false
     ): Flow<CloudStreamEvent> {
-        val endpoint = runCatching { RelayUrlPolicy.chatEndpoint(relayBase) }.getOrElse {
+        val endpoint = runCatching {
+            RelayUrlPolicy.chatEndpoint(relayBase, allowInsecureHttp)
+        }.getOrElse {
             return flowOfFailure("Cloud relay is not configured correctly.")
         }
         if (messages.isEmpty()) return flowOfFailure("There is nothing to send yet.")
@@ -404,7 +410,12 @@ class CloudGateway(
         val target = resolveCloudTarget(settings)
             ?: return CloudResult.Failure(cloudTargetProblem(settings))
         return when (target) {
-            is CloudTarget.Relay -> relay.complete(target.baseUrl, messages, categories)
+            is CloudTarget.Relay -> relay.complete(
+                target.baseUrl,
+                messages,
+                categories,
+                allowInsecureHttp = settings.allowInsecureHttp
+            )
             is CloudTarget.Direct -> direct.complete(
                 DirectApiRequest(
                     provider = target.provider,
@@ -431,7 +442,12 @@ class CloudGateway(
         val target = resolveCloudTarget(settings)
             ?: return flowOfFailure(cloudTargetProblem(settings))
         return when (target) {
-            is CloudTarget.Relay -> relay.stream(target.baseUrl, messages, categories)
+            is CloudTarget.Relay -> relay.stream(
+                target.baseUrl,
+                messages,
+                categories,
+                allowInsecureHttp = settings.allowInsecureHttp
+            )
             is CloudTarget.Direct -> direct.stream(
                 DirectApiRequest(
                     provider = target.provider,
