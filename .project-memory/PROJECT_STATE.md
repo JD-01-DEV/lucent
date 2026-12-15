@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-12
+Last updated: 2026-12-15
 
 ## One-line status
 
@@ -14,7 +14,8 @@ dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
 Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
 assistant; Live now presents as a dark floating voice surface with a state-aware
 waveform, local-only camera preview and screen-context sharing.
-The debug app builds, 104 JVM tests pass, lint has 0 errors, and a broad feature pass has
+The debug app builds, 122 JVM tests and 16 instrumented privacy tests pass, lint
+has 0 errors, and a broad feature pass has
 run on a physical Android 16 device, including real Gemini output through an
 encrypted direct API key, incremental streaming, the collapsible Reasoning
 section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
@@ -39,13 +40,15 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~64 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-12, 104 tests:
-  8 router, 19 cloud-provider, 9 streaming parser/request, 6 local-engine/classifier,
-  5 relay-URL-policy, 3 retention-cutoff, 2 retention-load-order, 7 Markdown parser,
-  4 Markdown inline, 5 speech text/chunking, 17 Digital Assistant parser/action,
-  7 app matcher, 4 reminder retention/snooze, 8 Live visual-state.
-- `./gradlew lintDebug` — **passed** on 2026-12-12 with 0 errors and 42 warnings
-  (CameraX dependency-version warnings add to the existing set; see `ENVIRONMENT.md`).
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-15, 122 tests:
+  8 router, 23 cloud-provider (including provider-switch key clearing),
+  7 direct-gateway SSE (MockWebServer), 9 streaming parser/request,
+  6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
+  2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
+  5 speech text/chunking, 17 Digital Assistant parser/action, 7 app matcher,
+  4 reminder retention/snooze, 8 Live visual-state.
+- `./gradlew lintDebug` — **passed** on 2026-12-15 with 0 errors and 56 warnings
+  (dependency-version suggestions; see `ENVIRONMENT.md`).
   Re-run after UI changes.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
   2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
@@ -296,7 +299,9 @@ Physical Android 16, same device, final debug build lineage:
   cloud-consent prompt and no network request; no image bytes were sent.
 - Provider switching was exercised before a key was saved. The code clears a
   stored key on switch, but clearing a *saved* key by switching providers still
-  needs an explicit device test.
+  needs an explicit device test. *(Verified in the 2026-12-14/15 provider trust
+  pass: switching Custom OpenAI-compatible → Self-hosted relay cleared the saved
+  key and no plaintext key remained in app storage.)*
 - The final build (default model and classifier changes) was reinstalled and
   launched; see the final build verification above.
 
@@ -516,6 +521,37 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   UI automation; it stays in the manual pass. Camera-prompt denial was not
   repeated on device because it mirrors the verified mic path.
 
+## Provider trust pass (2026-12-14/15)
+
+- **Network-path tests:** `DirectGatewayStreamTest` (7 tests, OkHttp MockWebServer)
+  covers partial SSE deltas followed by one done event, a mid-stream error after
+  partial text, HTTP 500 detail surfacing, key redaction in both error paths,
+  Anthropic thinking-vs-answer separation, and auth placement (Bearer only; no
+  key in the URL). `CloudProvidersTest` gained provider-switch coverage: switching
+  clears the saved key, resets the model, seeds custom base URLs, drops the key
+  when returning to relay, and leaves the key untouched on re-selection.
+- **Device mock pass:** with a local mock endpoint (`tools/mock_provider.py`,
+  `adb reverse tcp:8099`) and a fake 18-character key entered through Settings,
+  the app streamed `Partial answer. Second part.` with a `Cloud • Custom
+  OpenAI-compatible` badge; a mid-stream error showed `Cloud • not completed` with
+  the provider message; an HTTP 500 showed “declined the request (HTTP 500) …
+  Nothing was retried.”; a reasoning scenario rendered the separate Reasoning
+  section. The mock recorded `Authorization: Bearer …` with
+  `key_in_url=false`; app-private files contained no plaintext key and logcat had
+  no app entry with it (the only match was `adbd` echoing the test command).
+- **Fixed:** custom-provider Model ID became a read-only dropdown after the first
+  save (the saved model was the only option), so it could not be changed. Custom
+  providers now always keep the editable Model ID field; built-in providers keep
+  the curated dropdown.
+- **Fixed:** mid-stream provider errors now redact the key before truncation via
+  `sanitizeProviderError`, matching the HTTP-status path; previously a key echoed
+  in an SSE error could surface verbatim.
+- **Restored:** provider switched back to Self-hosted relay (key cleared), cloud
+  assistance turned off, and the mock test conversations deleted. Accessibility
+  left enabled as before the pass.
+- **Still pending:** real-key OpenRouter, OpenAI and Anthropic calls (the user
+  must supply keys through Settings), and a real Claude/GPT model-list refresh.
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
@@ -535,9 +571,11 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
   consent, encrypted key storage, the model dropdown, streaming replies and
   provider reasoning. The relay path is mock-verified only, including its SSE
-  stream framing. Direct OpenRouter/OpenAI/Anthropic real-key calls, their
-  reasoning payloads on device, OAuth, user auth and production relay hardening
-  are not done.
+  stream framing. The OpenAI-compatible SSE path is now device-verified against a
+  local mock (streaming text, Reasoning section, mid-stream error, HTTP 500,
+  redacted key, no key in the URL); Anthropic thinking deltas are covered by JVM
+  network tests. Direct OpenRouter/OpenAI/Anthropic real-key calls, their live
+  model catalogs, OAuth, user auth and production relay hardening are not done.
 - **Third-party integrations:** no OAuth. The Digital Assistant executes standard
   Android intents and local reminders, but it cannot read or modify another app's
   content or automate its UI.
@@ -572,12 +610,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 1. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
-2. Run the provider trust sprint: exercise OpenRouter, OpenAI and Anthropic
-   direct modes with real keys, including their model dropdowns, GPT reasoning
-   payloads and Claude sampling/thinking compatibility; then test clearing a saved
-   key by switching providers and by rotating the key. Re-check relay streaming on
-   device after a provider switch, and verify a mid-stream HTTP error. Consent
-   scopes, encryption, retention and deletion are now instrumented.
+2. Run the remaining provider trust pass with real keys: OpenRouter, OpenAI and
+   Anthropic direct modes, their model dropdowns, GPT reasoning payloads and
+   Claude sampling/thinking compatibility. The mock/SSE path, mid-stream errors,
+   key redaction and clearing a saved key by provider switch are now verified.
 3. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent. The 2026-12-09 audit found no bypass: general prompts use
    the one-time cloud disclosure, and “remember to …”/“don’t forget to …” now stay

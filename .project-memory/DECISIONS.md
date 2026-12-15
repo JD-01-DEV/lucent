@@ -578,3 +578,21 @@ date, status, context, decision and consequences.
 - Consequence: the camera cannot answer questions about what it sees, and screen
   sharing requires Android Accessibility access. Screen text is not streamed;
   only the next turn reads a snapshot, in memory.
+
+## D-037 — Provider keys are cleared on switch and redacted in every error path
+
+- Date: 2026-12-15
+- Status: accepted
+- Context: direct-provider keys are encrypted at rest, but a key echoed in a
+  provider error (HTTP status body or an SSE error event) could reach the UI, and
+  the provider-switch clearing logic lived inside a composable and was untested.
+- Decision: extract `settingsAfterProviderSwitch` as a pure function that clears
+  the key, resets the model, and seeds custom base URLs; use two layers of
+  redaction (`sanitizeProviderError`) for both HTTP-status and mid-stream errors,
+  redacting before truncation. Keep custom-provider model IDs editable after the
+  first save; only built-in providers use the read-only curated dropdown.
+- Why: a key must never be carried to another company, appear in a surfaced
+  error, or be frozen to a single model on a custom endpoint.
+- Consequence: every direct-provider switch still requires re-entering the key,
+  which is intentional. Mid-stream SSE failures may show partial progress before
+  the terminal error, and the reply is marked “Cloud • not completed”.

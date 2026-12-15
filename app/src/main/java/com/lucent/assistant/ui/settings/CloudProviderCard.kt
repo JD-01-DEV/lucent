@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.inference.ApiUrlPolicy
 import com.lucent.assistant.core.inference.CloudProviders
+import com.lucent.assistant.core.inference.settingsAfterProviderSwitch
 import com.lucent.assistant.core.inference.spec
 import com.lucent.assistant.core.model.CloudProvider
 import com.lucent.assistant.core.model.PrivacySettings
@@ -104,21 +105,7 @@ fun CloudProviderCard(
         if (provider == settings.cloudProvider) return
         scope.launch {
             container.settingsRepository.update { current ->
-                current.copy(
-                    cloudProvider = provider,
-                    // Never carry a key across providers.
-                    apiKey = Secret(),
-                    apiModel = provider.spec.defaultModel,
-                    apiBaseUrl = if (provider.spec.custom) {
-                        if (provider == CloudProvider.CUSTOM_ANTHROPIC) {
-                            "https://api.anthropic.com/v1"
-                        } else {
-                            "https://api.openai.com/v1"
-                        }
-                    } else {
-                        ""
-                    }
-                )
+                settingsAfterProviderSwitch(current, provider)
             }
             apiKeyInput = ""
             fieldError = null
@@ -296,7 +283,10 @@ fun CloudProviderCard(
                 }
             )
             Spacer(Modifier.height(10.dp))
-            if (modelChoices.isNotEmpty()) {
+            // Custom endpoints have no known model list, so keep the field
+            // editable even after the first save; a saved value must never
+            // turn into a read-only dropdown with only itself as an option.
+            if (!spec.custom && modelChoices.isNotEmpty()) {
                 val selectedModel = modelChoices.firstOrNull { it.id == modelInput }
                     ?: modelChoices.firstOrNull { it.id == spec.defaultModel }
                     ?: modelChoices.first()

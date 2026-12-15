@@ -261,4 +261,49 @@ class CloudProvidersTest {
         val secret = Secret("sk-should-not-print")
         assertFalse(secret.toString().contains("sk-should-not-print"))
     }
+
+    @Test
+    fun `switching providers clears the previous key and resets the model`() {
+        val current = direct(
+            CloudProvider.OPENAI,
+            key = "sk-openai-secret",
+            model = "gpt-4o-mini"
+        )
+        val next = settingsAfterProviderSwitch(current, CloudProvider.ANTHROPIC)
+
+        assertEquals(CloudProvider.ANTHROPIC, next.cloudProvider)
+        assertTrue(next.apiKey.isBlank())
+        assertEquals(CloudProvider.ANTHROPIC.spec.defaultModel, next.apiModel)
+        assertEquals("", next.apiBaseUrl)
+    }
+
+    @Test
+    fun `switching to a custom provider seeds its conventional base url`() {
+        val current = direct(CloudProvider.OPENROUTER, key = "sk-or-secret")
+
+        val openAi = settingsAfterProviderSwitch(current, CloudProvider.CUSTOM_OPENAI)
+        assertTrue(openAi.apiKey.isBlank())
+        assertEquals("https://api.openai.com/v1", openAi.apiBaseUrl)
+
+        val anthropic = settingsAfterProviderSwitch(current, CloudProvider.CUSTOM_ANTHROPIC)
+        assertTrue(anthropic.apiKey.isBlank())
+        assertEquals("https://api.anthropic.com/v1", anthropic.apiBaseUrl)
+    }
+
+    @Test
+    fun `switching to the relay also drops the on-device key`() {
+        val current = direct(CloudProvider.OPENROUTER, key = "sk-or-secret")
+        val next = settingsAfterProviderSwitch(current, CloudProvider.RELAY)
+
+        assertTrue(next.apiKey.isBlank())
+        assertEquals(CloudProvider.RELAY, next.cloudProvider)
+    }
+
+    @Test
+    fun `re-selecting the active provider leaves its key untouched`() {
+        val current = direct(CloudProvider.OPENROUTER, key = "sk-or-secret", model = "custom/model")
+        val next = settingsAfterProviderSwitch(current, CloudProvider.OPENROUTER)
+        assertEquals("sk-or-secret", next.apiKey.value)
+        assertEquals("custom/model", next.apiModel)
+    }
 }

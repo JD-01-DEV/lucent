@@ -3,6 +3,7 @@ package com.lucent.assistant.core.inference
 import com.lucent.assistant.BuildConfig
 import com.lucent.assistant.core.model.CloudProvider
 import com.lucent.assistant.core.model.PrivacySettings
+import com.lucent.assistant.core.model.Secret
 import com.lucent.assistant.core.privacy.RelayUrlPolicy
 import java.net.URI
 
@@ -214,6 +215,34 @@ sealed interface CloudTarget {
         override val host: String
             get() = runCatching { URI(baseUrl).host }.getOrNull() ?: provider.spec.label
     }
+}
+
+/**
+ * Settings after the user picks a different transport. The previous key is
+ * always cleared so it can never be carried to another provider, and custom
+ * endpoints get their conventional default base URL. Selecting the already
+ * active provider is a no-op.
+ */
+fun settingsAfterProviderSwitch(
+    current: PrivacySettings,
+    provider: CloudProvider
+): PrivacySettings {
+    if (provider == current.cloudProvider) return current
+    val spec = provider.spec
+    return current.copy(
+        cloudProvider = provider,
+        apiKey = Secret(),
+        apiModel = spec.defaultModel,
+        apiBaseUrl = if (spec.custom) {
+            if (provider == CloudProvider.CUSTOM_ANTHROPIC) {
+                "https://api.anthropic.com/v1"
+            } else {
+                "https://api.openai.com/v1"
+            }
+        } else {
+            ""
+        }
+    )
 }
 
 /**

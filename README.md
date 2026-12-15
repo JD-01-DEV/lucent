@@ -8,7 +8,7 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 111 JVM tests and 16 instrumented
+> **Alpha status:** the debug APK builds, 122 JVM tests and 16 instrumented
 > privacy tests pass, and a broad feature
 > pass has run on a physical Android 16 device as of 2026-12-14, including real
 > Gemini output through an optional direct API key, streaming replies,
@@ -198,6 +198,21 @@ Run them with `am instrument` rather than `connectedDebugAndroidTest`: the Gradl
 task uninstalls the app when it finishes, which wipes the user's local data.
 The tests write only to randomized cache roots and Keystore aliases, so they
 never read or modify real chat, activity, settings or attachment files.
+
+For direct-provider wire checks without a real key, `tools/mock_provider.py`
+serves OpenAI- and Anthropic-compatible SSE on the workstation:
+
+```bash
+python3 tools/mock_provider.py          # terminal 1
+adb reverse tcp:8099 tcp:8099          # terminal 2
+```
+
+Point a **Custom OpenAI-compatible** provider at `http://127.0.0.1:8099/v1` (the
+debug build allows loopback HTTP only). Model IDs select a scenario: `miderr-*`
+partially streams then errors, `httperr-*` returns HTTP 500, `reasoning-*` sends
+a reasoning delta first, `empty-*` sends no second chunk. The mock records the
+request shape (auth header kind, model, sampling fields, whether the key appeared
+in the URL) to `provider-requests.jsonl`, never the key itself.
 
 ## Relay
 

@@ -374,7 +374,8 @@ class DirectApiCloudGateway(private val client: OkHttpClient = defaultCloudHttpC
                     append(" Nothing was retried.")
                 }
             },
-            invalidMessage = "${http.providerLabel} returned an invalid response."
+            invalidMessage = "${http.providerLabel} returned an invalid response.",
+            sanitizeError = { message -> sanitizeProviderError(message, apiKey) }
         )
     }
 }
@@ -733,7 +734,14 @@ internal fun providerErrorDetail(body: String?, apiKey: String): String? {
             else -> null
         }
     }.getOrNull()?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    // Redact before truncating so a key cannot survive at the cut boundary.
+    return sanitizeProviderError(message, apiKey)
+}
+
+/**
+ * Redacts the key first, then truncates, so neither a whole key nor a fragment
+ * of one can survive a cut boundary in a surfaced provider error.
+ */
+internal fun sanitizeProviderError(message: String, apiKey: String): String {
     val redacted = if (apiKey.isBlank()) message else message.replace(apiKey, "[redacted]")
     return redacted.take(180)
 }
@@ -870,7 +878,7 @@ private fun JsonObject.streamError(): String? {
         is JsonPrimitive -> error.contentOrNull
         else -> null
     }
-    return message?.trim()?.take(180) ?: "The provider reported an error."
+    return message?.trim() ?: "The provider reported an error."
 }
 
 /**
@@ -883,7 +891,8 @@ private fun streamSse(
     protocol: CloudProtocol,
     providerLabel: String,
     failureForStatus: (Int, String?) -> String,
-    invalidMessage: String
+    invalidMessage: String,
+    sanitizeError: (String) -> String = { it.take(180) }
 ): Flow<CloudStreamEvent> = flow {
     val call = client.newCall(request)
     val cancellation = currentCoroutineContext()[Job]?.invokeOnCompletion {
@@ -918,7 +927,7 @@ private fun streamSse(
                 val piece = parseStreamData(protocol, data) ?: continue
                 piece.error?.let { message ->
                     if (currentCoroutineContext().isActive) {
-                        emit(CloudStreamEvent.Failure("$providerLabel: $message"))
+                        emit(CloudStreamEvent.Failure("$providerLabel: ${sanitizeError(message)}"))
                     }
                     return@use
                 }

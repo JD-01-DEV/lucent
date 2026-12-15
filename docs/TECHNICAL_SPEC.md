@@ -696,9 +696,9 @@ Unit tests cover routing invariants, direct-provider target resolution, request
 building/parsing and key redaction, sensitivity classification, local summaries,
 quiz generation, relay-URL policy, retention, Markdown block parsing and inline
 styling, the Live visual-state mapping, plus the Digital Assistant command/time
-parser. On 2026-12-14 all three commands passed on JDK 17 / Android SDK 35:
-`assembleDebug` produced a debug APK, 111 JVM unit tests passed, and lint
-reported 0 errors and 51 warnings. The same
+parser. On 2026-12-15 all three commands passed on JDK 17 / Android SDK 35:
+`assembleDebug` produced a debug APK, 122 JVM unit tests passed, and lint
+reported 0 errors and 56 warnings. The same
 build was installed on a physical Android 16 device; real Gemini output,
 per-request consent, attachment-local-only behavior, the provider model dropdown
 and Markdown rendering of a table, lists, inline code and a fenced block were
@@ -752,6 +752,18 @@ wipes local data. Instrumented UI automation of the cloud-consent decline path
 is not included because it needs injected fakes; it remains part of the manual
 fail-closed pass. Re-check `PROJECT_STATE.md` before assuming a later change
 still builds.
+
+The 2026-12-14/15 provider trust pass added MockWebServer coverage for the
+direct-provider SSE path and device-verified the same paths against a local mock:
+partial deltas followed by a done event, a mid-stream error after partial text,
+an HTTP 500 with a redacted provider detail, reasoning deltas rendered in the
+separate Reasoning section, and the key sent only as `Authorization: Bearer ...`
+with no key material in the URL or app storage. Mid-stream provider errors now
+redact the configured key before truncation, matching the HTTP-status path. The
+device pass also found and fixed a Settings bug: after saving a custom-provider
+model, the Model ID field became a read-only dropdown whose only option was the
+saved ID, so the model could never be changed. Custom providers now always keep
+an editable field; built-in providers keep the curated dropdown.
 
 ## 11. Acceptance criteria for the alpha
 

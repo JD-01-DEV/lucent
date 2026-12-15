@@ -218,7 +218,11 @@ for normal development.
   a real third-party screen, camera-prompt denial (mirrors the mic path), power
   button invocation, camera capture/return, and direct
   OpenAI/Anthropic/OpenRouter keys plus saved-key clearing on provider switch
-  remain unverified.
+  remain unverified. *(2026-12-15: clearing a saved key by switching providers is
+  now verified; real-key direct OpenAI/Anthropic/OpenRouter calls are still
+  pending. The provider trust pass also verified OpenAI-compatible SSE streaming,
+  the Reasoning section, a mid-stream error and an HTTP 500 against
+  `tools/mock_provider.py` with `adb reverse tcp:8099 tcp:8099`.)*
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.
@@ -236,3 +240,13 @@ for normal development.
   on Android. Retention must use the tested `retentionCutoffMillis` helper.
 - The emulator's default userdata creation needs ~7.2 GB free; do not retry it on
   this host without KVM and more disk. Prefer the physical device.
+- The host root filesystem is only 25 GB and has filled before. A full disk
+  surfaces as Gradle `No space left on device` or `CorruptedCacheException` in
+  `journal-1`. After `./gradlew --stop`, deleting
+  `~/.gradle/caches/8.10.2/transforms` and `~/.gradle/caches/build-cache-1`
+  frees ~2.4 GB and Gradle regenerates them.
+- For `adb shell input text`, encode spaces as `%s` (e.g.
+  `input text "hello%sworld"`); otherwise only part of the text reaches the
+  field. `input keycombination 113 29` selects all in a Compose text field.
+  With the soft keyboard open, recompute button coordinates from a fresh
+  `uiautomator dump` before tapping Send.
