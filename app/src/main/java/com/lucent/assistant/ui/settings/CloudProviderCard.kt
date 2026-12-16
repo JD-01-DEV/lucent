@@ -45,7 +45,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.inference.ApiUrlPolicy
+import com.lucent.assistant.core.inference.CloudProtocol
 import com.lucent.assistant.core.inference.CloudProviders
+import com.lucent.assistant.core.inference.OllamaAdmin
 import com.lucent.assistant.core.inference.settingsAfterProviderSwitch
 import com.lucent.assistant.core.inference.spec
 import com.lucent.assistant.core.model.CloudProvider
@@ -326,9 +328,15 @@ fun CloudProviderCard(
                     apiKeyInput = it
                     fieldError = null
                 },
-                label = { Text("API key") },
+                label = { Text(if (spec.custom) "API key (optional)" else "API key") },
                 placeholder = {
-                    Text(if (settings.apiKey.isBlank()) "Paste key" else "Saved key • enter a new key to replace")
+                    Text(
+                        when {
+                            !settings.apiKey.isBlank() -> "Saved key • enter a new key to replace"
+                            spec.custom -> "Leave blank for a local server"
+                            else -> "Paste key"
+                        }
+                    )
                 },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
@@ -345,7 +353,11 @@ fun CloudProviderCard(
                 supportingText = {
                     Text(
                         fieldError ?: if (settings.apiKey.isBlank()) {
-                            "Stored AES-256-GCM encrypted. Never sent in a URL or log."
+                            if (spec.custom) {
+                                "Optional for a local server such as Ollama. If set, it is encrypted with AES-256-GCM and never sent in a URL or log."
+                            } else {
+                                "Stored AES-256-GCM encrypted. Never sent in a URL or log."
+                            }
                         } else {
                             "A key is saved for ${spec.label}. Enter a new value only to replace it."
                         },
@@ -465,16 +477,90 @@ fun CloudProviderCard(
                     singleLine = true,
                     isError = fieldError != null,
                     supportingText = {
-                        Text("HTTPS required. The app appends /chat/completions or /messages.")
+                        Text(
+                            if (settings.allowInsecureHttp) {
+                                "HTTP is allowed (unencrypted). A bare origin is treated as /v1; the app appends /chat/completions or /messages."
+                            } else {
+                                "HTTPS required. A bare origin is treated as /v1; the app appends /chat/completions or /messages."
+                            }
+                        )
                     }
                 )
+            }
+            if (spec.custom && spec.protocol == CloudProtocol.OPENAI) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Disable model thinking",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Sends reasoning_effort=none so local reasoning models (qwen3 and similar) answer instead of spending the whole reply on hidden thought.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.disableModelThinking,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update {
+                                    it.copy(disableModelThinking = enabled)
+                                }
+                                onNotice(
+                                    if (enabled) {
+                                        "Model thinking disabled. The next request asks for a direct answer."
+                                    } else {
+                                        "Model thinking allowed. Reasoning-capable models may think before answering."
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Web search for this model",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            "Lets the model ask for a web search when it needs current facts. Queries go directly from this device to Wikipedia and Google News; prompts are still sent only to your local endpoint. Results are treated as untrusted data.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = settings.localWebSearch,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                container.settingsRepository.update {
+                                    it.copy(localWebSearch = enabled)
+                                }
+                                onNotice(
+                                    if (enabled) {
+                                        "Web search enabled for this local model. Searches use keyless public endpoints and never include your prompt."
+                                    } else {
+                                        "Web search disabled. The model will answer only from its own knowledge."
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
             }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         val key = apiKeyInput.trim()
-                        if (key.isBlank() && settings.apiKey.isBlank()) {
+                        if (key.isBlank() && settings.apiKey.isBlank() && !spec.custom) {
                             fieldError = "Enter an API key."
                             return@Button
                         }
@@ -498,6 +584,25 @@ fun CloudProviderCard(
                             ""
                         }
                         scope.launch {
+                            val previousModel = settings.apiModel
+                            val released = if (
+                                spec.custom &&
+                                spec.protocol == CloudProtocol.OPENAI &&
+                                previousModel.isNotBlank() &&
+                                model != previousModel &&
+                                settings.apiBaseUrl.isNotBlank() &&
+                                ApiUrlPolicy.normalizeBase(
+                                    settings.apiBaseUrl,
+                                    allowInsecureHttp = settings.allowInsecureHttp
+                                ).isSuccess
+                            ) {
+                                // Best effort: Ollama keeps the old model in memory
+                                // until asked to release it. Other local servers
+                                // simply ignore this call.
+                                OllamaAdmin.unloadModel(settings.apiBaseUrl, previousModel)
+                            } else {
+                                false
+                            }
                             container.settingsRepository.update {
                                 it.copy(
                                     apiKey = if (key.isNotBlank()) Secret(key) else it.apiKey,
@@ -508,7 +613,18 @@ fun CloudProviderCard(
                             apiKeyInput = ""
                             fieldError = null
                             modelError = null
-                            onNotice("Saved. The key is encrypted on this device and is sent only to ${spec.label}.")
+                            val saved = if (key.isNotBlank() || !settings.apiKey.isBlank()) {
+                                "Saved. The key is encrypted on this device and is sent only to ${spec.label}."
+                            } else {
+                                "Saved. No API key is used; requests go only to ${spec.label}."
+                            }
+                            onNotice(
+                                if (released) {
+                                    "$saved The previous model was released from memory."
+                                } else {
+                                    saved
+                                }
+                            )
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -521,7 +637,13 @@ fun CloudProviderCard(
                             container.settingsRepository.update { it.copy(apiKey = Secret()) }
                             apiKeyInput = ""
                             fieldError = null
-                            onNotice("API key removed. Direct cloud requests are disabled until you save a key.")
+                            onNotice(
+                                if (spec.custom) {
+                                    "API key removed. Requests continue without an authorization header."
+                                } else {
+                                    "API key removed. Direct cloud requests are disabled until you save a key."
+                                }
+                            )
                         }
                     }
                 ) {

@@ -203,6 +203,14 @@ object ApiUrlPolicy {
         if (!uri.query.isNullOrBlank() || !uri.fragment.isNullOrBlank()) {
             return Result.failure(IllegalArgumentException("API base URL must not contain a query or fragment."))
         }
+        // OpenAI-compatible servers (Ollama, LM Studio, vLLM) conventionally
+        // serve under /v1. A bare origin such as http://host:11434 is the most
+        // common input mistake, so treat it as the /v1 root. An explicit path
+        // is always respected.
+        val path = uri.path.orEmpty().trimEnd('/')
+        if (path.isBlank()) {
+            return Result.success("$trimmed/v1")
+        }
         return Result.success(trimmed)
     }
 }
@@ -267,7 +275,7 @@ fun resolveCloudTarget(settings: PrivacySettings): CloudTarget? {
         return CloudTarget.Relay(base)
     }
 
-    if (settings.apiKey.isBlank()) return null
+    if (settings.apiKey.isBlank() && !provider.spec.custom) return null
     val spec = provider.spec
     val base = if (spec.requiresBaseUrl) {
         ApiUrlPolicy.normalizeBase(
@@ -300,7 +308,7 @@ fun cloudTargetProblem(settings: PrivacySettings): String {
         return "Cloud assistance is not ready."
     }
 
-    if (settings.apiKey.isBlank()) {
+    if (settings.apiKey.isBlank() && !provider.spec.custom) {
         return "Cloud assistance is on and ${provider.spec.label} is selected, but no API key is saved. Add one in Settings or switch to the relay."
     }
     if (provider.spec.requiresBaseUrl) {
@@ -323,4 +331,4 @@ fun cloudTargetProblem(settings: PrivacySettings): String {
 }
 
 fun PrivacySettings.hasDirectApi(): Boolean =
-    cloudProvider != CloudProvider.RELAY && !apiKey.isBlank()
+    cloudProvider != CloudProvider.RELAY && (!apiKey.isBlank() || cloudProvider.spec.custom)

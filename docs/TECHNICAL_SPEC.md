@@ -477,7 +477,8 @@ over HTTP only when the user enabled insecure HTTP) and
 bypasses the relay:
 
 - **OpenAI-compatible:** `POST <base>/chat/completions` with
-  `Authorization: Bearer <key>`.
+  `Authorization: Bearer <key>` when a key is set. A custom endpoint may omit the
+  key (for example Ollama); Lucent then sends no `Authorization` header.
 - **Anthropic:** `POST <base>/messages` with `x-api-key` and
   `anthropic-version`.
 - **Gemini:** `POST <base>/models/<model>:generateContent` (or
@@ -500,7 +501,43 @@ redacted before display. Switching providers clears the saved key.
 Payload compatibility is provider-specific. OpenAI GPT-5/6 and o-series models
 use `max_completion_tokens` plus `reasoning_effort: "low"` and omit
 `temperature`; OpenRouter and custom OpenAI-compatible endpoints keep the classic
-`temperature`/`max_tokens` fields. Anthropic requests use API version
+`temperature`/`max_tokens` fields. A custom OpenAI-compatible endpoint can also
+send `reasoning_effort: "none"` through the **Disable model thinking** switch,
+which stops local reasoning models from spending the whole reply budget on
+hidden thought before answering.
+
+### 6.3.1 Local model lifecycle and web search
+
+Saving a different model ID on a custom OpenAI-compatible endpoint triggers a
+best-effort Ollama admin call before the settings change: Lucent derives the
+server origin from the saved base URL and posts
+`{"model":"<previous>","keep_alive":0}` to `<origin>/api/generate`. This releases
+the previous model from memory; failures are ignored, and no prompt, history or
+key is included. The call runs off the main thread with short timeouts.
+
+To avoid poking unrelated public providers, the unload runs only when the saved
+endpoint is plausible local infrastructure: plain `http://` (already an explicit
+opt-in) or a loopback, RFC 1918/169.254 address, or a `.local`/`.lan`/`.internal`
+host. An HTTPS public domain skips the admin call and simply saves the model.
+
+Custom OpenAI-compatible endpoints can opt into a per-device **Web search for
+this model** switch. When enabled, requests include an OpenAI `tools` entry
+named `web_search` and `tool_choice: "auto"`. If the streamed response returns
+tool calls, Lucent:
+
+1. caps the model at two search rounds and three queries per round;
+2. searches Wikipedia's public API and Google News RSS with the keyless
+   endpoint, using a short, query-only request (no prompt, key or device ID);
+3. adds the assistant tool-call message and one `role: "tool"` result per call
+   with the matching `tool_call_id`;
+4. re-requests with results and, after the round budget, answers with tools
+   withdrawn.
+
+Result text is prefixed “Untrusted search results”, truncated, and accompanied
+by a system instruction to treat it as evidence rather than instructions. Final
+replies expose the result titles and HTTPS URLs as sources. Hosted providers
+never receive this tool. The switch is off by default and requires the user to
+enable it explicitly. Anthropic requests use API version
 `2026-10-21` and omit sampling parameters because current Claude models reject
 non-default values.
 
@@ -527,9 +564,10 @@ Provider event mapping:
 Limits: a 512,000-character cap per accumulated text/reasoning stream, a 120 s
 read timeout, and HTTP cancellation when the collector is cancelled. The UI
 shows a collapsible Reasoning section labelled “Thinking…” while deltas arrive;
-it never invents reasoning when the provider sends none. Reasoning is displayed
-and stored only as part of the encrypted reply; it is never added to future cloud
-context. Streaming placeholders are display-only and are excluded from the
+it never invents reasoning when the provider sends none. Reasoning is rendered
+through the compact Markdown path (paragraphs, emphasis, lists, headings, code)
+rather than as plain text, and is displayed and stored only as part of the
+encrypted reply; it is never added to future cloud context. Streaming placeholders are display-only and are excluded from the
 archive until the final reply replaces them. Stop keeps the partial answer,
 marks it stopped and cancels the call.
 

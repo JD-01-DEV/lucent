@@ -461,3 +461,22 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Added `.github/workflows/android-ci.yml` for JVM tests, lint and debug assemble.
 - `assembleDebug`, 111 JVM tests and `lintDebug` (0 errors, 51 warnings) pass;
   16 instrumented tests pass on the RMX5250 (Android 16).
+
+## 2026-12-16 — Local model lifecycle, Markdown reasoning, local web search
+
+- Added `OllamaAdmin`: native-origin derivation and a best-effort
+  `keep_alive: 0` unload used when a custom model ID changes.
+- Reasoning now renders through `MarkdownText` in compact mode, so lists,
+  emphasis, headings and code in streamed thought are formatted instead of shown
+  as raw plain text.
+- Added an off-by-default **Web search for this model** setting for custom
+  OpenAI-compatible endpoints. It adds an OpenAI tool loop with keyless
+  Wikipedia/Google News search, untrusted-result labelling, two-round and
+  result caps, source links, and a system prompt that prefers dated results.
+- Added `WebSearch.kt` with pure parsers and tests, tool-call/`tool_call_id`
+  request construction, streamed tool-call parsing, and an injectable search
+  seam for MockWebServer tests.
+- Fixed main-thread OkHttp execution in the tool flow and preservation of
+  empty-content assistant tool-call messages through request sanitisation.
+- 141 JVM tests, lint (0 errors) and `assembleDebug` pass; device-verified
+  Ollama streaming, auto-unload, Reasoning Markdown and local web search.

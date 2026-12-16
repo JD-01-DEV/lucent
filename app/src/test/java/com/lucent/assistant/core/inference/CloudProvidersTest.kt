@@ -39,6 +39,51 @@ class CloudProvidersTest {
     }
 
     @Test
+    fun `custom provider works without a key for a local server`() {
+        val settings = direct(
+            CloudProvider.CUSTOM_OPENAI,
+            key = "",
+            model = "qwen3.5:4b",
+            baseUrl = "http://10.0.0.5:11434/v1"
+        )
+        assertNull(resolveCloudTarget(settings))
+
+        val target = resolveCloudTarget(settings.copy(allowInsecureHttp = true)) as CloudTarget.Direct
+        assertEquals("http://10.0.0.5:11434/v1", target.baseUrl)
+        val request = DirectApiRequest(
+            provider = target.provider,
+            baseUrl = target.baseUrl,
+            model = target.model,
+            apiKey = ""
+        )
+        val built = buildProviderRequest(
+            request,
+            listOf(CloudMessage("user", "Say hello."))
+        ).getOrThrow()
+        assertNull(built.headers["Authorization"])
+        assertNull(built.headers["x-api-key"])
+    }
+
+    @Test
+    fun `a bare custom origin is treated as the v1 root`() {
+        assertEquals(
+            "https://example.com/v1",
+            ApiUrlPolicy.normalizeBase("https://example.com").getOrThrow()
+        )
+        assertEquals(
+            "http://192.168.1.20:11434/v1",
+            ApiUrlPolicy.normalizeBase(
+                "http://192.168.1.20:11434",
+                allowInsecureHttp = true
+            ).getOrThrow()
+        )
+        assertEquals(
+            "https://example.com/custom/path",
+            ApiUrlPolicy.normalizeBase("https://example.com/custom/path").getOrThrow()
+        )
+    }
+
+    @Test
     fun `custom provider requires an https base url`() {
         assertNull(resolveCloudTarget(direct(CloudProvider.CUSTOM_OPENAI, model = "llama-3")))
         val insecure = resolveCloudTarget(
@@ -69,6 +114,25 @@ class CloudProvidersTest {
         assertEquals("Bearer sk-or-secret", built.headers["Authorization"])
         assertTrue(built.body.contains("\"model\":\"openrouter/free\""))
         assertTrue(built.body.contains("Explain photosynthesis"))
+    }
+
+    @Test
+    fun `custom openai can ask a local model to skip hidden reasoning`() {
+        val base = DirectApiRequest(
+            provider = CloudProvider.CUSTOM_OPENAI,
+            baseUrl = "http://10.0.0.5:11434/v1",
+            model = "qwen3.5:4b",
+            apiKey = ""
+        )
+        val messages = listOf(CloudMessage("user", "Say hello in three words."))
+        val withThinking = buildProviderRequest(base, messages).getOrThrow()
+        assertFalse(withThinking.body.contains("reasoning_effort"))
+
+        val withoutThinking = buildProviderRequest(
+            base.copy(disableReasoning = true),
+            messages
+        ).getOrThrow()
+        assertTrue(withoutThinking.body.contains("\"reasoning_effort\":\"none\""))
     }
 
     @Test

@@ -246,6 +246,18 @@ data class PrivacySettings(
      * and keys are unencrypted when it is on.
      */
     val allowInsecureHttp: Boolean = false,
+    /**
+     * Ask a custom OpenAI-compatible server to skip hidden reasoning tokens
+     * (`reasoning_effort=none`). Useful for local reasoning models such as
+     * qwen3 that otherwise spend the whole reply budget thinking.
+     */
+    val disableModelThinking: Boolean = false,
+    /**
+     * Offer a `web_search` tool to a custom OpenAI-compatible (local) model.
+     * Off by default. Queries go to public, keyless search endpoints, so this
+     * is an explicit per-device opt-in rather than part of cloud consent.
+     */
+    val localWebSearch: Boolean = false,
     val alwaysGrantedCapabilities: Set<String> = emptySet(),
     val integrationToggles: Map<String, Boolean> = emptyMap()
 )

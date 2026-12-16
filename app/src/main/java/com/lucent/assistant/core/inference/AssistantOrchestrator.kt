@@ -390,7 +390,8 @@ class AssistantOrchestrator(
                         model = event.model,
                         mock = event.mock,
                         providerLabel = event.providerLabel,
-                        reasoning = event.reasoning
+                        reasoning = event.reasoning,
+                        sources = event.sources
                     )
 
                     is CloudStreamEvent.Failure -> terminal = CloudResult.Failure(event.userMessage)
@@ -414,8 +415,17 @@ class AssistantOrchestrator(
                         append(result.model ?: "Cloud model")
                         if (result.mock) append(" • mock response, no real model configured")
                         if (!result.mock && result.providerLabel != null) {
-                            append(" • direct provider; key stored encrypted on-device")
+                            append(
+                                if (settingsValue.cloudProvider.spec.custom &&
+                                    settingsValue.apiKey.isBlank()
+                                ) {
+                                    " • direct provider; no API key used"
+                                } else {
+                                    " • direct provider; key stored encrypted on-device"
+                                }
+                            )
                         }
+                        if (result.sources.isNotEmpty()) append(" • web search")
                     }
                 ),
                 blocks = if (result.mock) {
@@ -431,7 +441,8 @@ class AssistantOrchestrator(
                 },
                 cloudSafe = true,
                 categories = categories,
-                reasoning = result.reasoning
+                reasoning = result.reasoning,
+                sources = result.sources
             )
 
             is CloudResult.Failure -> AssistantReply(

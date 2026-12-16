@@ -48,19 +48,25 @@ import androidx.compose.ui.unit.dp
 fun MarkdownText(
     markdown: String,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurface
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    compact: Boolean = false
 ) {
     if (markdown.isBlank()) return
     val blocks = remember(markdown) { parseMarkdown(markdown) }
     val linkColor = MaterialTheme.colorScheme.primary
     val codeBackground = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+    val bodyStyle = if (compact) {
+        MaterialTheme.typography.bodySmall
+    } else {
+        MaterialTheme.typography.bodyLarge
+    }
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)
     ) {
         blocks.forEach { block ->
-            MarkdownBlockView(block, color, linkColor, codeBackground)
+            MarkdownBlockView(block, color, linkColor, codeBackground, bodyStyle, compact)
         }
     }
 }
@@ -70,23 +76,34 @@ private fun MarkdownBlockView(
     block: MarkdownBlock,
     textColor: Color,
     linkColor: Color,
-    codeBackground: Color
+    codeBackground: Color,
+    bodyStyle: TextStyle,
+    compact: Boolean
 ) {
     when (block) {
         is MarkdownBlock.Paragraph -> MarkdownInlineText(
             text = block.text,
-            style = MaterialTheme.typography.bodyLarge,
+            style = bodyStyle,
             color = textColor,
             linkColor = linkColor,
             codeBackground = codeBackground
         )
 
         is MarkdownBlock.Heading -> {
-            val style = when (block.level) {
-                1 -> MaterialTheme.typography.headlineSmall
-                2 -> MaterialTheme.typography.titleLarge
-                3 -> MaterialTheme.typography.titleMedium
-                else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+            val style = if (compact) {
+                when (block.level) {
+                    1 -> MaterialTheme.typography.titleMedium
+                    2 -> MaterialTheme.typography.titleSmall
+                    3 -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                    else -> bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                when (block.level) {
+                    1 -> MaterialTheme.typography.headlineSmall
+                    2 -> MaterialTheme.typography.titleLarge
+                    3 -> MaterialTheme.typography.titleMedium
+                    else -> bodyStyle.copy(fontWeight = FontWeight.SemiBold)
+                }
             }
             MarkdownInlineText(
                 text = block.text,
@@ -102,7 +119,8 @@ private fun MarkdownBlockView(
             ordered = false,
             textColor = textColor,
             linkColor = linkColor,
-            codeBackground = codeBackground
+            codeBackground = codeBackground,
+            bodyStyle = bodyStyle
         )
 
         is MarkdownBlock.OrderedList -> MarkdownList(
@@ -110,7 +128,8 @@ private fun MarkdownBlockView(
             ordered = true,
             textColor = textColor,
             linkColor = linkColor,
-            codeBackground = codeBackground
+            codeBackground = codeBackground,
+            bodyStyle = bodyStyle
         )
 
         is MarkdownBlock.FencedCode -> MarkdownCodeBlock(
@@ -134,7 +153,7 @@ private fun MarkdownBlockView(
             Spacer(Modifier.width(10.dp))
             MarkdownInlineText(
                 text = block.text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                style = bodyStyle.copy(fontStyle = FontStyle.Italic),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 linkColor = linkColor,
                 codeBackground = codeBackground,
@@ -162,7 +181,8 @@ private fun MarkdownList(
     ordered: Boolean,
     textColor: Color,
     linkColor: Color,
-    codeBackground: Color
+    codeBackground: Color,
+    bodyStyle: TextStyle
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         items.forEach { item ->
@@ -180,14 +200,14 @@ private fun MarkdownList(
                     } else {
                         "◦"
                     },
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = bodyStyle,
                     color = linkColor,
                     modifier = Modifier.padding(top = 1.dp)
                 )
                 Spacer(Modifier.width(8.dp))
                 MarkdownInlineText(
                     text = item.text,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = bodyStyle,
                     color = textColor,
                     linkColor = linkColor,
                     codeBackground = codeBackground,

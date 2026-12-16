@@ -113,13 +113,28 @@ class InferenceRouter(
             is CloudTarget.Relay -> "your relay at ${target.host}"
             is CloudTarget.Direct -> "${target.provider.spec.label} at ${target.host}"
         }
+        val settings = settingsProvider()
         val directNote = if (target is CloudTarget.Direct) {
-            " The provider key is stored encrypted on this device and is sent only to this provider."
+            if (target.provider.spec.custom && settings.apiKey.isBlank()) {
+                " No API key is used for this endpoint."
+            } else {
+                " The provider key is stored encrypted on this device and is sent only to this provider."
+            }
+        } else {
+            ""
+        }
+        val searchNote = if (
+            target is CloudTarget.Direct &&
+            target.provider.spec.custom &&
+            settings.localWebSearch
+        ) {
+            " The model may request a web search; those queries go directly from this device to Wikipedia and Google News over TLS, not through the model endpoint."
         } else {
             ""
         }
         return "This request ($categoryText) will be sent $transport to $destination for cloud processing." +
             directNote +
+            searchNote +
             " Lucent does not train on your data; server-side retention and the model provider's terms apply. " +
             "Screen content, images and attachments are excluded. You can decline and nothing will be sent."
     }

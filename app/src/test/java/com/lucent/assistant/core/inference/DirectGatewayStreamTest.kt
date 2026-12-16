@@ -194,6 +194,162 @@ class DirectGatewayStreamTest {
         assertNull(recorded.getHeader("Authorization"))
     }
 
+    private fun localRequest(model: String = "qwen-local") = DirectApiRequest(
+        provider = CloudProvider.CUSTOM_OPENAI,
+        baseUrl = server.url("/v1").toString().trimEnd('/'),
+        model = model,
+        apiKey = "",
+        disableReasoning = true,
+        webSearch = true
+    )
+
+    private fun collectWithSearch(
+        search: suspend (String) -> Result<List<WebSearchResult>>
+    ): List<CloudStreamEvent> = runBlocking {
+        DirectApiCloudGateway(OkHttpClient()).streamWithSearch(
+            localRequest(),
+            listOf(CloudMessage("user", "What is current in Tokyo?")),
+            search
+        ).toList()
+    }
+
+    private fun toolCallStream(query: String, id: String = "call_1") = sse(
+        """
+        data: {"model":"qwen-local","choices":[{"delta":{"tool_calls":[{"index":0,"id":"$id","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"$query\"}"}}]}}]}
+
+        data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+
+        data: [DONE]
+
+        """.trimIndent()
+    )
+
+    @Test
+    fun `custom model performs a web search round trip and reports sources`() {
+        server.enqueue(toolCallStream("tokyo time"))
+        server.enqueue(
+            sse(
+                """
+                data: {"model":"qwen-local","choices":[{"delta":{"content":"Tokyo is UTC+9."}}]}
+
+                data: [DONE]
+
+                """.trimIndent()
+            )
+        )
+
+        val events = collectWithSearch {
+            Result.success(
+                listOf(
+                    WebSearchResult(
+                        title = "Tokyo",
+                        url = "https://en.wikipedia.org/wiki/Tokyo",
+                        snippet = "Tokyo is the capital of Japan.",
+                        source = "Wikipedia"
+                    )
+                )
+            )
+        }
+
+        val done = events.last() as CloudStreamEvent.Done
+        assertEquals("Tokyo is UTC+9.", done.text)
+        assertEquals(1, done.sources.size)
+        assertEquals("Tokyo", done.sources.single().title)
+        assertEquals("https://en.wikipedia.org/wiki/Tokyo", done.sources.single().url)
+        assertNull(events.firstOrNull { it is CloudStreamEvent.Failure })
+
+        val first = server.takeRequest()
+        assertTrue(first.body.readUtf8().contains("\"web_search\""))
+        val second = server.takeRequest()
+        val secondBody = second.body.readUtf8()
+        assertTrue(secondBody.contains("\"role\":\"assistant\""))
+        assertTrue(secondBody.contains("\"tool_calls\""))
+        assertTrue(secondBody.contains("\"role\":\"tool\""))
+        assertTrue(secondBody.contains("\"tool_call_id\":\"call_1\""))
+        assertTrue(secondBody.contains("Tokyo is the capital of Japan."))
+        assertFalse(secondBody.contains("sk-test-secret"))
+    }
+
+    @Test
+    fun `a failed search is passed back as data and the model still answers`() {
+        server.enqueue(toolCallStream("unreachable query"))
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"I could not verify that."}}]}
+
+                data: [DONE]
+
+                """.trimIndent()
+            )
+        )
+
+        val events = collectWithSearch {
+            Result.failure(IllegalStateException("The search returned no usable results."))
+        }
+
+        val done = events.last() as CloudStreamEvent.Done
+        assertEquals("I could not verify that.", done.text)
+        assertTrue(done.sources.isEmpty())
+        server.takeRequest()
+        val secondBody = server.takeRequest().body.readUtf8()
+        assertTrue(secondBody.contains("Web search failed"))
+        assertTrue(secondBody.contains("The search returned no usable results."))
+    }
+
+    @Test
+    fun `every requested tool call gets a matching result message`() {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"web_search","arguments":"{\"query\":\"tokyo\"}"}},{"index":1,"id":"call_2","type":"function","function":{"name":"other_tool","arguments":"{}"}}]}}]}
+
+                data: [DONE]
+
+                """.trimIndent()
+            )
+        )
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"Done."}}]}
+
+                data: [DONE]
+
+                """.trimIndent()
+            )
+        )
+
+        val events = collectWithSearch { Result.success(emptyList()) }
+
+        assertEquals("Done.", (events.last() as CloudStreamEvent.Done).text)
+        server.takeRequest()
+        val body = server.takeRequest().body.readUtf8()
+        assertTrue(body.contains("\"tool_call_id\":\"call_1\""))
+        assertTrue(body.contains("\"tool_call_id\":\"call_2\""))
+        assertTrue(body.contains("Unknown tool. Only the web_search tool is available."))
+    }
+
+    @Test
+    fun `web search tools are never offered to a hosted provider`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.OPENROUTER,
+            baseUrl = "https://openrouter.ai/api/v1",
+            model = "openrouter/free",
+            apiKey = "sk-test-secret"
+        )
+
+        val body = buildProviderRequest(
+            request,
+            listOf(CloudMessage("user", "Hello")),
+            stream = true,
+            includeWebSearch = true
+        ).getOrThrow().body
+
+        assertFalse(body.contains("\"tools\""))
+        assertFalse(body.contains("web_search"))
+    }
+
     @Test
     fun `an empty stream reports a failure instead of a blank answer`() {
         server.enqueue(sse("data: [DONE]\n\n"))

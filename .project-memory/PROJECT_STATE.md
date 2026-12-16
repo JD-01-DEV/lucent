@@ -574,6 +574,38 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Not attempted:** OpenAI and Anthropic real-key calls, because the user does
   not have free keys for them.
 
+## Local model pass (2026-12-16)
+
+- **Ollama verified end-to-end:** selected Custom OpenAI-compatible with base
+  `http://10.70.123.145:11434/v1`, an empty key and insecure HTTP on. Streaming
+  replies arrived from `qwen3.5:4b` with `Cloud • Custom OpenAI-compatible`, no
+  `Authorization` header, and route detail “no API key used”. The endpoint sent
+  reasoning deltas and tool calls compatible with the OpenAI wire format.
+- **Auto-unload:** saving a different custom-model ID now calls Ollama's native
+  `<origin>/api/generate` with `keep_alive: 0` for the previous model before the
+  settings write. Device check: while `qwen3.5:4b` was loaded, switching the
+  model and saving emptied `/api/ps` and showed “The previous model was released
+  from memory”; the failed target (`qwen2.5:3b`, not installed) did not prevent
+  the settings change. Returned the device to `qwen3.5:4b`.
+- **Markdown reasoning:** the Reasoning section renders through
+  `MarkdownText(compact = true)` instead of plain `Text`. Device check with
+  thinking enabled produced a Reasoning section whose bullets and paragraphs
+  rendered as separate parsed nodes, plus the correct answer `391`.
+- **Local web search:** off-by-default **Web search for this model** switch for
+  custom OpenAI-compatible endpoints. The model receives a `web_search` tool;
+  Lucent runs up to two rounds of keyless Wikipedia + Google News RSS searches,
+  appends untrusted tool messages, and asks for a final answer. Device check
+  produced six source links under the reply and a route detail ending in
+  “• web search”. No prompt text is sent to the search endpoints.
+- **Fixed during the pass:** `streamWithSearch` initially ran OkHttp on the main
+  thread (`NetworkOnMainThreadException`); added `flowOn(Dispatchers.IO)`. Tool
+  messages were also being dropped by the shared blank-text filter, so assistant
+  tool-call turns now survive request sanitisation. Both paths have JVM tests.
+- **Totals:** 141 JVM tests pass, lint reports 0 errors (6 warnings, 4 info),
+  debug APK builds and installs. Accessibility re-enabled after install; the
+  web-search switch is on and model thinking is disabled again, matching the
+  intentional device state.
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,

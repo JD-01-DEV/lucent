@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
@@ -74,11 +73,10 @@ fun ReasoningSection(
             }
             if (expanded) {
                 Spacer(Modifier.height(7.dp))
-                Text(
-                    reasoning,
-                    style = MaterialTheme.typography.bodySmall,
+                MarkdownText(
+                    markdown = reasoning,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    overflow = TextOverflow.Clip
+                    compact = true
                 )
             }
         }

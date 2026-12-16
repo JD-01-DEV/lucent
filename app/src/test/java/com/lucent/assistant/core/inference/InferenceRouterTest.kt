@@ -151,4 +151,32 @@ class InferenceRouterTest {
         assertTrue(decision is RoutingDecision.Cloud)
         assertTrue((decision as RoutingDecision.Cloud).disclosure.contains("unencrypted"))
     }
+
+    @Test
+    fun `local search and a missing key are disclosed before sensitive consent`() {
+        val settings = PrivacySettings(
+            cloudAssistantEnabled = true,
+            cloudProvider = CloudProvider.CUSTOM_OPENAI,
+            apiKey = Secret(),
+            apiModel = "qwen3.5:4b",
+            apiBaseUrl = "http://192.168.1.20:11434/v1",
+            allowInsecureHttp = true,
+            localWebSearch = true
+        )
+        val router = InferenceRouter(
+            settingsProvider = { settings },
+            onDeviceGenerativeAvailable = { false },
+            networkOnline = { true }
+        )
+        val decision = router.decide(
+            prompt = "Summarize my medical results",
+            categories = setOf(DataCategory.HEALTH),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        val disclosure = (decision as RoutingDecision.CloudConsentRequired).disclosure
+        assertTrue(disclosure.contains("No API key"))
+        assertTrue(disclosure.contains("Wikipedia and Google News"))
+    }
 }

@@ -48,7 +48,8 @@ explicit, revocable exception.
 - Replies stream in incrementally instead of appearing as one finished block.
   When a provider supplies reasoning text (OpenAI-compatible reasoning fields,
   Claude thinking deltas or Gemini thought parts), Lucent shows a collapsible
-  Reasoning section and streams it live; it never fabricates reasoning when the
+  Reasoning section and streams it live; reasoning is rendered with the same
+  Markdown parser as replies, and Lucent never fabricates reasoning when the
   provider exposes none. Stop cancels the HTTP call and keeps the partial text.
 - Every cloud reply remains consent-gated and local-only data (screen content,
   images, attachments) is still structurally excluded from cloud context.
@@ -250,6 +251,21 @@ Custom endpoints and the relay normally require HTTPS. For a local model such as
 Ollama, Settings → Cloud AI has an off-by-default **Allow insecure HTTP** switch;
 when it is on, `http://` endpoints are accepted (the consent dialog then says the
 request is unencrypted). Turning it off clears any saved HTTP endpoint.
+
+A custom OpenAI-compatible endpoint may also run without an API key, which is the
+normal Ollama setup. Saving a different model ID asks a local/LAN Ollama server
+to release the previous model (`keep_alive: 0`) before switching, so only one
+local model stays in memory. The unload is best effort and is skipped for public
+HTTPS hosts: if the server is not Ollama or the model is already gone, saving
+still succeeds.
+
+Local models can opt into a **Web search for this model** switch (off by
+default). When it is on, Lucent offers a `web_search` tool to the model; if the
+model asks for it, the query goes directly from the device to keyless public
+endpoints (Wikipedia search and Google News RSS). Search results are labelled
+untrusted, capped, and shown as sources under the reply. Prompts and history are
+still sent only to the configured local endpoint; this path is not available to
+hosted providers.
 
 Built-in providers show a curated dropdown of current models with a short note;
 an unknown model saved by an earlier build stays selectable as “Saved current

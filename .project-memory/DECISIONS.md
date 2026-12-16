@@ -616,3 +616,43 @@ date, status, context, decision and consequences.
   plaintext to an endpoint they configure; this is documented in the warning and
   the consent dialog. Integrations that are not user-configured still use HTTPS
   (built-in providers have fixed HTTPS bases).
+
+## D-039 — Release an Ollama model when the user switches models
+
+- Date: 2026-12-16
+- Status: accepted
+- Context: local Ollama keeps a model resident after a request. Switching to a
+  different model left the previous one in memory, which wastes RAM on a phone
+  host or LAN box and can make the next model slow to load.
+- Decision: before persisting a changed model ID for a custom OpenAI-compatible
+  endpoint, derive the server origin from the saved base URL and post
+  `{"model":"<previous>","keep_alive":0}` to `<origin>/api/generate`. Only do this
+  for plain HTTP or loopback/private/`.local` hosts, so a public HTTPS provider
+  never receives an unexpected admin request. Treat the call as best effort with
+  short timeouts; it carries no prompt, history or key.
+- Why: Ollama exposes no OpenAI-compatible unload route, and failing the save
+  because a non-Ollama server does not implement `/api/generate` would be worse
+  than leaving a model resident.
+- Consequence: only model *switches* unload; closing the app or stopping a reply
+  leaves the selected model loaded for fast follow-ups. The success notice is
+  shown only when the server acknowledged the unload.
+
+## D-040 — Local web search is an explicit, keyless, untrusted-data tool
+
+- Date: 2026-12-16
+- Status: accepted
+- Context: local models have no browsing ability, and adding a hosted search API
+  would introduce another account, key and data processor into a local-first
+  path.
+- Decision: add an off-by-default `localWebSearch` setting for custom
+  OpenAI-compatible endpoints. Offer an OpenAI `web_search` tool; execute it
+  against Wikipedia's public search API and Google News RSS with query-only
+  requests; cap rounds, queries and results; feed results back as labelled
+  untrusted tool messages; show titles/URLs as sources. Never offer the tool to
+  hosted providers.
+- Why: keyless public endpoints keep the path usable without new credentials,
+  and the caps plus untrusted labelling limit prompt-injection and context
+  flooding. An explicit switch preserves the privacy default.
+- Consequence: enabling the switch discloses that search queries leave the
+  device directly (not through the model endpoint), and results may be stale or
+  wrong. Search is skipped when the model chooses not to call the tool.
