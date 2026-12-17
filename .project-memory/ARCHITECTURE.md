@@ -18,6 +18,8 @@ UI (Compose)
   ├── MarkdownText / MarkdownParser (local reply rendering)
   ├── LiveScreen + LiveViewModel (hands-free voice loop)
   ├── VoiceSessionBus (phase/mic/TTS indicators)
+  ├── WakeWordService (opt-in mic FGS) → WakeWordPolicy / WakeWordRuntime
+  │     └── SherpaWakeWordDetector ← bundled sherpa-onnx + assets/wake
   ├── PrivacyHubScreen
   ├── SettingsScreen
   └── OnboardingScreen
@@ -69,11 +71,26 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 - **CloudGateway** is the only network client. It chooses the relay or a direct
   provider from `PrivacySettings`, builds provider-specific requests, parses
   responses, redacts errors and refuses to run when cloud is off.
+- **WakeWordPolicy** is pure gating for the opt-in wake word: it decides
+  Listening vs. a named pause reason (feature off, missing consent/permission,
+  call, other-app recording, assistant visible, engine unavailable), whether a
+  detected wake opens the assistant or shows “Unlock to continue”, and whether
+  a wake turn starts on-device STT or fails closed. **WakeWordRuntime** holds
+  only in-memory status, STARTED-surface visibility count and assistant-start
+  acknowledgements. **WakeWordService** is a `microphone` foreground service
+  that keeps 16 kHz PCM16 in memory, feeds `SherpaWakeWordDetector`, stops
+  capture on any pause reason, and opens the assistant/overlay or posts a
+  notification on trigger. It stores no audio or transcript. After wake, the
+  assistant requests `SpeechRecognizer` with `onDeviceOnly = true`; there is no
+  network fallback.
 - **Repositories/stores** encrypt at rest and expose StateFlows.
-- **Services** own OS integration: Accessibility snapshots and the assistant
-  tile. They publish only in-memory state. Voice is a screen-owned ViewModel
-  loop, not a background service: `SpeechRecognizer`, `TextToSpeech` and
-  `VoiceSessionBus` status are released when the surface leaves composition.
+- **Services** own OS integration: Accessibility snapshots, the assistant tile,
+  the optional over-app host and the opt-in wake-word listener. They publish
+  only in-memory state. Voice is a screen-owned ViewModel loop, not a background
+  service: `SpeechRecognizer`, `TextToSpeech` and `VoiceSessionBus` status are
+  released when the surface leaves composition. The wake service shares the
+  microphone with the assistant by pausing whenever an assistant surface is
+  STARTED.
 
 ## Key invariants
 
@@ -104,6 +121,12 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
     `QUERY_ALL_PACKAGES` is not requested.
 12. The Quick Settings tile calls `unlockAndRun`, so assistant content is not
     shown above the keyguard.
+13. Wake word is off by default and opt-in only after disclosure. It runs from
+    a bundled open-source model with no account/key/network; audio is converted
+    in memory and discarded, never stored or logged. Listening pauses during
+    calls, other-app recording, assistant visibility or missing permission;
+    locked wakes post “Unlock to continue” without capturing command audio;
+    post-wake speech recognition is on-device only and fails closed.
 
 ## State and threading
 
@@ -123,6 +146,11 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   recognizer start.
 - Voice phase, microphone and TTS indicators live in `VoiceSessionBus` and are
   cleared when the owning surface disposes.
+- Wake status, assistant visibility (STARTED lifecycle count) and assistant
+  start acknowledgements live in `WakeWordRuntime`; they are memory-only and
+  never persisted. `WakeWordService` runs its capture loop in a coroutine on
+  `Dispatchers.IO`, holds a partial wake lock only while capturing, and restores
+  consent before checking its gate on process start.
 - The Activity-scoped `ChatViewModel` survives tab switches.
 
 ## Storage

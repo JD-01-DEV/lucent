@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Local models are first-class (Ollama installed-model picker, auto-unload, local web search) and the trust surface is verified: automated cloud-consent decline/approve tests, fail-closed microphone/camera revocation and denial, and prompt Stop cancellation. Next: real OpenAI/Anthropic keys (blocked), overlay/password redaction on a third-party screen and keyguard edge cases, camera capture/return, voice regression tests, relay hardening.",
+  "currentFocus": "Opt-in “Hey Lucent” wake word implemented and JVM-tested: bundled sherpa-onnx arm64-v8a runtime + zh-en KWS model, microphone FGS with persistent notification, pure pause gate, locked “Unlock to continue” with no command capture, and on-device-only STT after wake with fail-closed notice. Next: physical-device wake verification (device unreachable on 2026-12-17), then wake hardware/false-accept checks and real OpenAI/Anthropic keys (blocked), overlay/password redaction/keyguard, camera capture/return, voice regression tests, relay hardening.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
     "verifiedAt": "2026-12-17",
-    "unitTestCount": 148,
+    "unitTestCount": 168,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (148 tests) and lintDebug (0 errors, 6 warnings) passed on 2026-12-17 with Gradle 8.10.2, JDK 17 and Android SDK 35. All 18 instrumented tests passed on the RMX5250 (Android 16) via `am instrument`, including ChatCloudConsentInstrumentedTest: declining cloud consent sends zero requests and records a blocked local turn, while approving sends exactly one request (no Authorization header for a blank custom key) and records the disclosure. Device fail-closed checks: revoking microphone/camera in Android Settings updated Privacy Hub; Live with mic revoked stopped at consent; denying the OS camera prompt left Chat with no capture and no system camera; rotating during Live listening ended the session cleanly. Local models verified on device: Ollama streaming with no API key, auto-unload on model switch, Reasoning Markdown, local web search with sources, and the installed-model picker (/api/tags). OpenRouter real-key streaming verified; real OpenAI/Anthropic keys, real relay upstream, password redaction on a third-party screen, overlay over non-Settings apps/keyguard, camera capture/return and cloud vision/localization/AISeal/Nano remain unverified or not implemented."
+    "note": "assembleDebug (debug APK ~104 MB with bundled sherpa-onnx arm64-v8a runtime and zh-en wake model), assembleDebugAndroidTest, testDebugUnitTest (168 tests, including 20 wake tests) and lintDebug (0 errors, 6 warnings) passed on 2026-12-17 with Gradle 8.10.2, JDK 17 and Android SDK 35. 18 instrumented tests previously passed on the RMX5250 (Android 16) via am instrument; the wake-word change added two assertions (19 compiled) that were not run because the device became unreachable (Connection refused). Wake hardware behavior (screen-on/off detection, background launch, locked flow, on-device STT, call/other-mic pause, false-accept rate) is unverified. Earlier device passes covered cloud-consent decline/approve, fail-closed mic/camera revocation, Live rotation, local Ollama models (streaming, auto-unload, Reasoning Markdown, web search, installed-model picker) and real-key OpenRouter/Gemini streaming. Real OpenAI/Anthropic keys, real relay upstream, password redaction on a third-party screen, overlay over non-Settings apps/keyguard, camera capture/return and cloud vision/localization/AISeal/Nano remain unverified or not implemented."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -90,7 +90,13 @@
     "in-flight HTTP cancellation on Stop, including web_search tool rounds, with MockWebServer tests",
     "ChatCloudConsentInstrumentedTest (decline/approve) with AppContainer storageRoot/networkOnlineOverride seams",
     "device-verified fail-closed microphone/camera revocation and camera runtime-prompt denial; Live rotation ends the session cleanly",
-    "148 JVM tests and 18 instrumented tests passing; lint 0 errors, 6 warnings"
+    "bundled open-source sherpa-onnx v2.0.4 arm64-v8a runtime (Apache-2.0) and zh-en KWS model in assets/wake (Apache-2.0 per ModelScope; ONNX Runtime MIT in THIRD_PARTY_NOTICES.md)",
+    "opt-in off-by-default “Hey Lucent” wake word: encrypted setting, Settings disclosure + mic ALWAYS + notification permission, WakeWordService microphone FGS with persistent notification/Turn off, partial wake lock only while capturing, 16 kHz in-memory AudioRecord → KeywordSpotter",
+    "pure WakeWordPolicy gating (feature/consent/permission/call/other-app-recording/assistant visibility/engine) and in-memory WakeWordRuntime status/visibility/start-acks",
+    "wake trigger opens assistant/overlay wake-listen turn with locked “Unlock to continue” notification and no command capture; silent fallback “Lucent is ready” notification if no assistant ack",
+    "post-wake on-device-only SpeechRecognizer (createOnDeviceSpeechRecognizer / EXTRA_PREFER_OFFLINE) with fail-closed notice and no network fallback",
+    "Privacy Hub wake status indicator; microphone revoke and all-data wipe clear wakeWordEnabled and stop the service",
+    "20 wake JVM tests (168 total passing) and 2 instrumented assertions (19 compiled; not yet run on device)"
   ],
   "scaffoldedOrMissing": [
     "password redaction on a real third-party screen",
@@ -110,7 +116,9 @@
     "emulator testing (blocked: no KVM, TCG crashes)",
     "bidirectional Gemini Live audio bridge and open-mic barge-in (voice is turn-based STT/TTS)",
     "voice regression tests for background pause/resume, mic revocation during an active conversation and TTS failure",
-    "legal review, localization and 45+ language metadata"
+    "legal review, localization and 45+ language metadata",
+    "physical-device wake-word verification: screen-on/off “Hey Lucent” detection, false-accept rate in noise, Android 16 background launch, locked unlock flow, on-device STT availability, call/other-app-mic pause (device unreachable 2026-12-17)",
+    "non-arm64-v8a ABIs (bundled wake runtime ships arm64-v8a only)"
   ],
   "privacyInvariants": [
     "screen content and attachments never go to cloud",
@@ -132,7 +140,8 @@
     "over-app presentation is opt-in: the Display over other apps grant and an off-by-default setting are both required; the overlay is FLAG_SECURE, shows a generic ongoing notification, and reads the caller only on an explicit screen chip",
     "local web search is off by default and sends only the search query to keyless Wikipedia/Google News endpoints; results are labelled untrusted",
     "insecure HTTP is an off-by-default per-device opt-in for local endpoints; turning it off clears saved HTTP endpoints; hosted providers keep HTTPS bases",
-    "Ollama admin calls (unload and /api/tags listing) are refused for public hosts and carry no prompt, history or key"
+    "Ollama admin calls (unload and /api/tags listing) are refused for public hosts and carry no prompt, history or key",
+    "wake word is off by default and opt-in after disclosure; bundled on-device model, audio memory-only and never stored/logged/uploaded; pauses during calls, other-app recording, assistant visibility and missing consent/permission; locked wakes show “Unlock to continue” with no command capture; post-wake STT is on-device-only and fails closed"
   ],
   "defaults": {
     "cloudAssistantEnabled": false,
@@ -147,7 +156,8 @@
     "assistantOverOtherApps": false,
     "allowInsecureHttp": false,
     "localWebSearch": false,
-    "disableModelThinking": false
+    "disableModelThinking": false,
+    "wakeWordEnabled": false
   },
   "keyFiles": [
     "app/src/main/java/com/lucent/assistant/LucentApp.kt",
@@ -188,9 +198,17 @@
     "app/src/main/java/com/lucent/assistant/service/AssistantOverlayService.kt",
     "app/src/main/java/com/lucent/assistant/service/AssistantBridgeActivity.kt",
     "app/src/main/java/com/lucent/assistant/ui/assistant/AssistantSheet.kt",
-    "app/src/main/java/com/lucent/assistant/ui/assistant/AssistantOverlayHost.kt"
+    "app/src/main/java/com/lucent/assistant/ui/assistant/AssistantOverlayHost.kt",
+    "app/src/main/java/com/lucent/assistant/core/wake/WakeWord.kt",
+    "app/src/main/java/com/lucent/assistant/core/wake/WakeWordRuntime.kt",
+    "app/src/main/java/com/lucent/assistant/core/wake/SherpaWakeWordDetector.kt",
+    "app/src/main/java/com/lucent/assistant/service/WakeWordService.kt",
+    "app/src/test/java/com/lucent/assistant/core/wake/WakeWordPolicyTest.kt",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "nextTasks": [
+    "verify the opt-in “Hey Lucent” wake word on the physical device: Settings disclosure/permission/toggle, screen-on/off detection, locked “Unlock to continue” with no command capture, unlocked assistant/overlay wake + on-device-only STT, call/other-app-mic pause, mic revoke/wipe stopping service, no audio files, then run 19 instrumented tests via am instrument with wake off",
+    "add voice regression coverage for background pause/resume, microphone revocation during an active conversation and TTS failure",
     "verify the overlay over a non-Settings app, password redaction on a real third-party screen, and keyguard behavior if a temporary credential is permitted",
     "add voice regression coverage for background pause/resume, microphone revocation during an active conversation and TTS failure",
     "complete camera capture/return verification",
@@ -207,7 +225,7 @@
     "gradleWrapper": true,
     "gitAvailable": true,
     "deviceAvailable": true,
-    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; latest pass 2026-12-17 (cloud-consent instrumentation, fail-closed mic/camera, Live rotation, local-model picker)",
+    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; last successful pass 2026-12-17 (cloud-consent instrumentation, fail-closed mic/camera, Live rotation, local-model picker); unreachable (Connection refused) for the wake-word pass",
     "emulator": "installed but blocked: no /dev/kvm or VMX/SVM; TCG ANRs and segfaults",
     "relayRuntime": "Node 26.14.0 / npm 11.21.3; relay mock runtime verified 2026-12-05"
   },

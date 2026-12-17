@@ -12,6 +12,9 @@ Lucent is a privacy-first Android assistant. It combines:
 - local screen understanding through an AccessibilityService;
 - hands-free voice conversation built on Android's default speech recognizer
   and text-to-speech, with turn-based listening only while TTS is silent;
+- an opt-in on-device “Hey Lucent” wake word with a bundled open-source
+  sherpa-onnx spotter, foreground service, persistent notification, and
+  on-device-only speech recognition after wake;
 - on-device content tasks (extractive summaries and quizzes);
 - an on-device Digital Assistant for common device actions, reminders, alarms and
   timers, exposed through Android's assistant role and an in-app surface;
@@ -34,6 +37,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
+| Wake word (“Hey Lucent”) | Implemented, JVM-tested; device pass pending | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Physical-device verification was not possible because the test device was unreachable at handoff. |
 | Live camera preview | Implemented, local-only | CameraX front/rear viewfinder inside the Live sheet, gated by the existing camera consent ledger and Android runtime permission. Preview only: no capture, recording, storage or upload path. |
 | Live screen sharing | Implemented, local-only | The share switch attaches a bounded Accessibility snapshot to the next turn and shows a persistent “Sharing screen” pill. Screen content never has a cloud path. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
@@ -110,11 +114,12 @@ com.lucent.assistant
 │   ├── data/                 Repositories, attachments, retention lifecycle
 │   ├── inference/            Router, orchestrator, local engine, Nano seam, cloud gateway
 │   ├── voice/                In-memory voice session status bus
+│   ├── wake/                 Wake policy, runtime status, sherpa-onnx detector
 │   ├── model/                Serializable domain models
 │   ├── privacy/              Consent ledger/manager, relay URL policy
 │   ├── screen/               Screen provider, accessibility helpers
 │   └── worker/               Daily retention worker
-├── service/                  ScreenContextService, AssistantTileService
+├── service/                  ScreenContextService, AssistantTileService, AssistantOverlayService, WakeWordService
 └── ui/                       Chat, Live, Privacy Hub, Settings, onboarding, assistant, components
 ```
 
@@ -357,6 +362,66 @@ sequenceDiagram
   and **Edit** only. **Edit** appears only on user prompts; saving truncates that
   turn and every later turn, then resubmits the edited text through the normal
   router and streaming path. Editing is disabled while a reply is in flight.
+
+### 4.8 Wake word (“Hey Lucent”)
+
+`wakeWordEnabled` is an encrypted `PrivacySettings` flag, false by default.
+`WakeWordPolicy` is pure, unit-tested gating: capture listens only when the
+feature is on, microphone ledger consent, Android `RECORD_AUDIO` and (API 33+)
+`POST_NOTIFICATIONS` are all present, no call is active (`AudioManager.mode` not in-call/communication/
+ringtone), no other app has an active recording configuration, the assistant is
+not actually on screen (`WakeWordRuntime` counts STARTED assistant surfaces),
+and the bundled detector initialized. Otherwise capture is stopped and the
+persistent notification shows the pause reason.
+
+Settings → Wake word shows the disclosure, requests `RECORD_AUDIO` and (API 33+)
+`POST_NOTIFICATIONS`, grants microphone consent as `ALWAYS`, persists
+`wakeWordEnabled = true`, and starts `WakeWordService`
+(`FOREGROUND_SERVICE_MICROPHONE`, `foregroundServiceType="microphone"`). Denial
+keeps the feature off. Turning it off, revoking microphone in Privacy Hub,
+losing consent/permission at app resume, tapping notification Turn off, or
+“Delete all local data” stops the service and clears the setting. The ongoing
+low-importance notification has a Turn off action and reports listening/paused
+state; there are no wake-word notification sounds or vibrations.
+
+`WakeWordService` feeds 16 kHz mono PCM16 from `AudioRecord` (VOICE_RECOGNITION
+fallback MIC) in 100 ms chunks into `SherpaWakeWordDetector`, wrapping
+`KeywordSpotter` from the slim arm64-v8a sherpa-onnx v2.0.4 AAR and the
+`assets/wake` model (`encoder.int8.onnx`, `decoder.onnx`, `joiner.int8.onnx`,
+`tokens.txt`, `keywords.txt` with
+`HH EY1 L UW1 S AH0 N T @HEY_LUCENT`, score 1.5, threshold 0.25). Samples are
+floats in memory only; nothing is written, logged or uploaded. A partial wake
+lock is held only while capturing so the detector continues with the screen off.
+The service is `START_STICKY` but stops itself when settings/consent say off.
+
+On wake (unlocked), the service stops wake capture, suppresses re-triggering
+briefly, and opens the assistant: over-app via `AssistantOverlayService` with a
+wake-listen request when enabled and overlay-permitted, otherwise via a
+`PendingIntent` (`MODE_BACKGROUND_ACTIVITY_START_ALLOWED` on API 34+) to
+`MainActivity` with `EXTRA_WAKE_LISTEN`, feeding the assistant invocation bus. If
+the assistant does not acknowledge within 2 seconds (background launch blocked),
+a silent high-priority “Lucent is ready — Tap to speak” notification is posted.
+`AssistantScreen` consumes a wake nonce once, checks `KeyguardManager`, and
+starts `VoiceRecognizer.start(onDeviceOnly = true)`: API 31+, checks
+`SpeechRecognizer.isOnDeviceRecognitionAvailable`, creates an on-device
+recognizer via `createOnDeviceSpeechRecognizer`, sets `EXTRA_PREFER_OFFLINE`,
+and never falls back to a network recognizer. If unavailable or it errors, the
+session stops with an inline “on-device speech recognition unavailable / no
+network fallback” notice. The session remains on-device-only across its turns
+until the voice session ends.
+
+On a locked device, the service starts no activity and no command recognizer. It
+posts a public “Unlock to continue” notification stating no command audio was
+captured while locked; its PendingIntent opens the assistant wake turn after
+unlock (where keyguard is checked again), and the alert clears on unlock or
+service stop.
+
+Known untested items: real wake detection while screen off/on on the physical
+device, background activity launch behavior on Android 16, locked
+unlock-to-continue flow, on-device recognizer availability/behavior on the
+device, and false-accept rate in noise. JVM tests cover gate precedence, paused
+reasons, locked triggers, wake-turn fail-closed decisions, runtime reference
+counting/acks, and asset keyword/token consistency.
 
 ## 5. Privacy and consent model
 
@@ -612,9 +677,11 @@ model-listing endpoint. The only model-listing request is the opt-in local Ollam
 |---|---|
 | `INTERNET` | Opt-in cloud chat. |
 | `ACCESS_NETWORK_STATE` | Refuse cloud requests offline; no queuing. |
-| `RECORD_AUDIO` | Dictation and hands-free voice; requested at first use. |
+| `RECORD_AUDIO` | Dictation, hands-free voice and the opt-in wake-word foreground service; requested at first use or during wake-word disclosure. |
+| `FOREGROUND_SERVICE_MICROPHONE` | Required for the opt-in wake-word service to process microphone audio; Android shows the persistent notification. |
+| `WAKE_LOCK` | Partial wake lock only while the opt-in wake-word service is capturing, so “Hey Lucent” works with the screen off. |
 | `CAMERA` | Take a photo on explicit tap only. |
-| `POST_NOTIFICATIONS` | Reminder delivery; Android's own microphone indicator covers voice. |
+| `POST_NOTIFICATIONS` | Reminder delivery and the persistent wake-word listening indicator (requested with the wake-word toggle). Android's own microphone indicator covers voice. |
 | `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
 | `BIND_QUICK_SETTINGS_TILE` | Restricts the “Ask Lucent” tile service to the system. |
 | `RoleManager.ROLE_ASSISTANT` | Opt-in system role request; enables assistant invocation. |
@@ -712,6 +779,13 @@ fun `screen context can never route to cloud`() {
 ```
 
 ## 9. Known limitations and risks
+
+- Wake-word hardware verification is pending (device unreachable): screen-off
+  listening, Android 16 background launch of the assistant/overlay, locked
+  unlock-to-continue flow, on-device STT availability, call/other-mic pausing,
+  and false-trigger rate in real noise remain unverified. The bundled zh-en model
+  is compiled and matched against the model's phoneme tokens in JVM tests; only
+  the Linux CLI was validated with synthetic “Hey Lucent”/negative audio.
 
 1. **Screen capture invocation:** the service excludes Lucent's own UI. In-app
    questions read the app under the sheet only when it is not Lucent; over-app
@@ -838,7 +912,19 @@ Local Ollama was device-verified for keyless streaming, model unload, Reasoning
 Markdown, web search with sources and the `/api/tags` installed-model picker;
 Google News relevance filtering and the Stop-cancellation fix for in-flight tool
 rounds are covered by JVM/MockWebServer tests. `assembleDebug`, 148 JVM tests
-and `lintDebug` (0 errors, 6 warnings) pass.
+and `lintDebug` (0 errors, 6 warnings) passed at that point.
+
+The 2026-12-17 wake-word change added 19 JVM tests (168 total, all passing) and
+one instrumented test (19 total compiled, including revoking microphone turning
+wake word off and all-data wipe stopping the service). `assembleDebug`,
+`assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass; the
+debug APK is ~104 MB because it bundles the arm64-v8a sherpa-onnx runtime and
+the zh-en KWS model (~14 MB AAR, ~5.3 MB assets). The test device at
+`10.70.123.101:5555` was unreachable (`Connection refused`), so the new
+instrumented tests and the physical-device wake flow (screen on/off detection,
+locked unlock prompt, background activity launch, on-device STT,
+calls/other-mic pause, microphone revoke fail-closed, no audio files) have not
+yet been run on hardware.
 
 ## 11. Acceptance criteria for the alpha
 
@@ -858,6 +944,10 @@ and `lintDebug` (0 errors, 6 warnings) pass.
   remote image fetch; only HTTPS links are clickable.
 - Voice sessions are screen-owned: leaving Live or the assistant stops the
   recognizer and TTS. Android's microphone and TTS indicators remain authoritative.
+- Wake word stays off unless disclosed and enabled; its audio is memory-only and
+  never uploaded; locked devices show “Unlock to continue” without capturing
+  command audio; wake-initiated speech recognition is on-device-only and fails
+  closed when unavailable.
 - Digital-assistant commands are parsed on-device; only unrecognized prompts can
   enter the existing cloud path with consent.
 - Side-effecting assistant actions require confirmation, and reminders are

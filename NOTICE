@@ -4,3 +4,11 @@ Copyright 2026 JD-01-DEV and Lucent contributors
 Lucent is developed by an AI coding agent (OpenCode) under human direction and
 review. Human maintainers are responsible for releases, security reviews and
 privacy decisions.
+
+Third-party components:
+- sherpa-onnx v2.0.4 Android runtime (Apache-2.0) and the optional bundled
+  sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20 wake-word model (Apache-2.0 per
+  upstream ModelScope model repository).
+- ONNX Runtime (MIT), bundled inside the sherpa-onnx runtime.
+
+See THIRD_PARTY_NOTICES.md for provenance, license text and caveats.

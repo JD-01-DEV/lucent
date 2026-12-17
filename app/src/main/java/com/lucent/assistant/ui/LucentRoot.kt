@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -115,12 +116,20 @@ private fun MainShell(
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showAssistant by rememberSaveable { mutableStateOf(assistantLaunch) }
-    var handledAssistantRequest by rememberSaveable { mutableStateOf(0L) }
+    var handledAssistantRequest by rememberSaveable { mutableLongStateOf(0L) }
+    var handledWakeRequest by rememberSaveable { mutableLongStateOf(0L) }
+    var assistantWakeRequest by rememberSaveable { mutableLongStateOf(0L) }
     val assistantRequests by container.assistantInvocation.requests.collectAsStateWithLifecycle()
+    val wakeRequests by container.assistantInvocation.wakeRequests.collectAsStateWithLifecycle()
 
-    LaunchedEffect(assistantRequests) {
+    LaunchedEffect(assistantRequests, wakeRequests) {
         if (assistantRequests > handledAssistantRequest) {
             handledAssistantRequest = assistantRequests
+            showAssistant = true
+        }
+        if (wakeRequests > handledWakeRequest) {
+            handledWakeRequest = wakeRequests
+            assistantWakeRequest = wakeRequests
             showAssistant = true
         }
     }
@@ -174,7 +183,11 @@ private fun MainShell(
         if (showAssistant) {
             AssistantScreen(
                 container = container,
-                onClose = { showAssistant = false }
+                onClose = {
+                    showAssistant = false
+                    assistantWakeRequest = 0L
+                },
+                wakeRequest = assistantWakeRequest
             )
         }
     }

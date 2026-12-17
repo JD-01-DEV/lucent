@@ -49,7 +49,17 @@
     “Reminder / Unlock to view”; the text is in the private notification. Done and
     Snooze act without opening the conversation. The Quick Settings tile uses
     `unlockAndRun`, so assistant content is not shown above the keyguard.
-15. **Over-app presentation is opt-in and non-invasive.** The overlay requires
+15. **Wake word is opt-in, memory-only and local-only.** The bundled
+    sherpa-onnx “Hey Lucent” detector is off by default and requires the
+    Settings disclosure, microphone consent as Allow always, Android
+    `RECORD_AUDIO` and (API 33+) notification permission. Audio is converted to
+    floats in memory and discarded; no recording, transcript, account, API key
+    or network request is involved. Listening pauses during calls, other-app
+    recording, assistant visibility or missing permission. A locked wake posts
+    a public “Unlock to continue” notification and captures no command audio.
+    After wake, `SpeechRecognizer` is created on-device-only and fails closed if
+    unavailable; there is no network fallback.
+16. **Over-app presentation is opt-in and non-invasive.** The overlay requires
     Android's per-app Display over other apps permission and an off-by-default
     setting; either being absent keeps the sheet inside Lucent. The overlay window
     is `FLAG_SECURE`, shows a generic ongoing notification, and does not read the
@@ -72,6 +82,7 @@
 | Assistant commands | app names, reminder text, destinations, numbers | Local only; reminders encrypted at rest |
 | General | public/how-to questions | Local demo or opt-in cloud |
 | Voice transcript | recognized speech, spoken reply text | Memory only by default; encrypted Chat only with history + save-voice enabled; no audio stored |
+| Wake-word audio | 16 kHz PCM16 microphone buffer for “Hey Lucent” detection | Memory only; never stored, logged or uploaded; processed by the bundled on-device model while the opt-in foreground service is listening |
 
 ## Consent scopes
 
@@ -116,6 +127,10 @@ fails closed.
   only when the model requests the `web_search` tool): query-only requests to
   Wikipedia's search API and Google News RSS leave the device directly; results
   are labelled untrusted and capped. No prompt, key or device identifier is sent.
+- Wake word: no network destination at all. Detection uses the bundled
+  sherpa-onnx model in `assets/wake/`; the post-wake recognizer is created with
+  `createOnDeviceSpeechRecognizer` / `EXTRA_PREFER_OFFLINE` and fails closed
+  when on-device recognition is unavailable.
 - No other network destinations. No analytics, ads, crash reporting, fonts or
   remote config. Screen content, images and attachments never use any of these.
 - Assistant actions leave Lucent through standard Android intents (for example a
@@ -153,6 +168,11 @@ fails closed.
   windows differently. There is still no background capture, shortcut trigger or
   area selection; password redaction on a real third-party screen and keyguard
   behavior remain unverified.
+- Wake-word hardware behavior and false-accept rate in noise are not yet
+  verified on the physical device; the bundled model is an upstream open-source
+  zh-en KWS model whose training-data provenance is not separately documented
+  (see `THIRD_PARTY_NOTICES.md`). Only arm64-v8a devices are supported by the
+  bundled runtime.
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
 - Reminder notifications are private on the lock screen, but there is no
@@ -168,6 +188,9 @@ fails closed.
 - [ ] Does this change add a new network destination? If yes, stop and review.
 - [ ] Does it include screen/image data in cloud context? If yes, reject.
 - [ ] Does it log prompt/output/screen/audio? If yes, reject.
+- [ ] Does wake-word code stay off by default, memory-only, paused on
+      calls/other recording/assistant visibility/locked device, and on-device
+      only after wake? If not, reject.
 - [ ] Does Markdown or rich text introduce a remote fetch? Reject; render locally
       and keep image syntax as text.
 - [ ] Does it store a secret or personal identifier? Reject, except the reviewed

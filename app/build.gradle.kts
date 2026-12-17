@@ -18,6 +18,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // The bundled wake-word runtime ships arm64-v8a native libraries only.
+        ndk { abiFilters += listOf("arm64-v8a") }
+
         vectorDrawables { useSupportLibrary = true }
 
         // Relay base URL is supplied by the user at runtime. Never put an API key here.
@@ -58,6 +61,11 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        // The bundled wake runtime ships arm64-v8a libraries only by design.
+        disable += "ChromeOsAbiSupport"
+    }
 }
 
 dependencies {
@@ -85,6 +93,10 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+
+    // Bundled open-source on-device keyword spotter (Apache-2.0), slimmed to
+    // arm64-v8a. See NOTICE for runtime and model provenance.
+    implementation(files("libs/sherpa-onnx-2.0.4-arm64-v8a.aar"))
 
     testImplementation("junit:junit:4.13.2")
     testImplementation(libs.okhttp.mockwebserver)

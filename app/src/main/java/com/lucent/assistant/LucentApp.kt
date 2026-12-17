@@ -22,8 +22,11 @@ import com.lucent.assistant.core.inference.GeminiNanoEngine
 import com.lucent.assistant.core.inference.InferenceRouter
 import com.lucent.assistant.core.inference.NetworkMonitor
 import com.lucent.assistant.core.privacy.ConsentManager
+import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.core.wake.WakeWordRuntime
 import com.lucent.assistant.core.worker.RetentionWorker
+import com.lucent.assistant.service.WakeWordService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -75,6 +78,7 @@ class AppContainer(
     val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val assistantInvocation = AssistantInvocationBus()
+    val wakeRuntime = WakeWordRuntime()
 
     private val _dataDeletionEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val dataDeletionEvents = _dataDeletionEvents.asSharedFlow()
@@ -119,7 +123,11 @@ class AppContainer(
         attachments = attachmentStore,
         resetConsent = consentManager::reset,
         cancelReminders = reminderScheduler::cancelAll,
-        clearReminders = reminderRepository::clear
+        clearReminders = reminderRepository::clear,
+        cancelWakeWord = {
+            WakeWordService.stop(appContext)
+            wakeRuntime.reset()
+        }
     )
 
     init {
@@ -132,6 +140,14 @@ class AppContainer(
             consentManager.initialize()
             activityRepository.load()
             reminderRepository.load()
+            // Restore the opt-in wake listener if it was on and consent still
+            // holds. If Android blocks a background start, MainActivity retries
+            // when the user next opens Lucent.
+            if (settingsRepository.settings.value.wakeWordEnabled &&
+                consentManager.canUse(Capability.MICROPHONE)
+            ) {
+                WakeWordService.start(appContext)
+            }
         }
     }
 }

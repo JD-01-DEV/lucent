@@ -12,8 +12,9 @@ Last updated: 2026-12-08
 - Public origin: `https://github.com/JD-01-DEV/lucent` (SSH push key configured
   on the build host). Push with `git push origin main`.
 - OS: Linux, x86_64.
-- Disk: ~25 GB root filesystem, roughly 3.1 GB free after SDK/emulator installs
-  and cleanup (87% used).
+- Disk: ~25 GB root filesystem, very tight after SDK/emulator installs and
+  bundling the wake runtime (was ~95–96% used on 2026-12-17, under 1 GB free).
+  Clear Gradle transform/build caches (see Constraints) before large builds.
 - RAM: ~3.8 GB. Keep Gradle at `-Xmx1536m` and avoid parallel heavy builds.
 - Network: available (HTTPS downloads worked).
 
@@ -77,7 +78,10 @@ Useful flags in this low-RAM environment:
 ./gradlew --no-daemon -Dorg.gradle.jvmargs=-Xmx1536m assembleDebug
 ```
 
-APK output: `app/build/outputs/apk/debug/app-debug.apk` (about 58 MB in debug).
+APK output: `app/build/outputs/apk/debug/app-debug.apk` (about 104 MB in debug
+after bundling the arm64-v8a sherpa-onnx runtime and zh-en KWS model; ~64 MB
+before that change). The app now declares `ndk { abiFilters += listOf("arm64-v8a") }`
+because the bundled wake runtime only ships arm64-v8a `.so` files.
 
 ## Relay
 
@@ -157,6 +161,14 @@ Device-testing notes:
   ROM. Re-enable it after installing:
   `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
   plus `accessibility_enabled 1`.
+- Wake-word device testing needs care: before installing, turn wake word off or
+  expect `adb install -r` to leave the FGS stopped until the app is launched;
+  check `adb shell dumpsys activity services com.lucent.assistant.debug | grep WakeWord`
+  and `adb shell dumpsys notification --noredact` for the persistent listening
+  notification. The test device has no secure lock credential, so the locked
+  “Unlock to continue” path can only be partially exercised via keyguard state
+  without changing the user's lock settings; do not change lock settings without
+  asking. The test device was unreachable on 2026-12-17.
 - `am force-stop` also disables the package's Accessibility service on this ROM.
   Re-enable it *after* launching the app:
   `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
@@ -176,23 +188,31 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-17 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed** on 2026-12-17, 148 tests across router/consent
-  disclosure, cloud providers and URL policy, MockWebServer direct SSE and tool
-  loop (including cancellation), streaming parsing/requests, local engine and
-  classifier, relay URL policy, retention, Markdown, speech text/chunking,
-  Digital Assistant/app matcher/reminders, Live visual state, web-search parsing
-  and relevance filtering, and Ollama `/api/tags` parsing.
-- `lintDebug`: **passed** on 2026-12-17 with 0 errors and 6 warnings
-  (dependency-version suggestions; see the HTML/XML report). Re-run after UI
-  changes.
+- `assembleDebug`: **passed** on 2026-12-17 after the wake-word change (Gradle
+  8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed** on 2026-12-17 after the wake-word change, 168
+  tests across router/consent disclosure, cloud providers and URL policy,
+  MockWebServer direct SSE and tool loop (including cancellation), streaming
+  parsing/requests, local engine and classifier, relay URL policy, retention,
+  Markdown, speech text/chunking, Digital Assistant/app matcher/reminders, Live
+  visual state, web-search parsing and relevance filtering, Ollama `/api/tags`
+  parsing, and 20 wake tests (gate/pause precedence, locked/unlocked wake turns,
+  on-device fail-closed decisions, runtime visibility/acks, default-off setting,
+  bundled keyword/token consistency).
+- `lintDebug`: **passed** on 2026-12-17 after the wake-word change with 0
+  errors and 6 warnings (dependency-version suggestions; see the HTML/XML
+  report). `ChromeOsAbiSupport` is intentionally disabled in `lint` because the
+  bundled wake runtime is arm64-v8a only.
 - `connectedDebugAndroidTest` was **not used** after the first attempt: it
   uninstalls the app and wipes local data. Instead, 18 instrumented tests passed
   on the RMX5250 via `am instrument` (encryption round-trip/tamper/wrong key,
   attachments, consent scopes and denial, retention and deletion, and
   `ChatCloudConsentInstrumentedTest` decline/approve), with isolated cache roots
   and Keystore aliases. Verify app storage after the run with `run-as`; only
-  encrypted app files and normal WorkManager databases remain.
+  encrypted app files and normal WorkManager databases remain. The wake-word
+  change added two assertions (19 compiled; `assembleDebugAndroidTest` passes)
+  but the device became unreachable (`adb connect 10.70.123.101:5555` →
+  `Connection refused`) so they were not run on hardware.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,

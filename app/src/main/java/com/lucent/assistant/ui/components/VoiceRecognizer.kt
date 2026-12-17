@@ -2,6 +2,7 @@ package com.lucent.assistant.ui.components
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -29,8 +30,19 @@ class VoiceRecognizer(context: Context) {
         fun onRmsChanged(level: Float) = Unit
     }
 
+    companion object {
+        /** True only when Android offers a real on-device recognizer on this device. */
+        fun isOnDeviceRecognitionAvailable(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+            return runCatching {
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context.applicationContext)
+            }.getOrDefault(false)
+        }
+    }
+
     private val appContext = context.applicationContext
     private var recognizer: SpeechRecognizer? = null
+    private var recognizerOnDevice = false
     private var listening = false
 
     var listener: Listener? = null
@@ -81,23 +93,55 @@ class VoiceRecognizer(context: Context) {
         override fun onEvent(eventType: Int, params: Bundle?) = Unit
     }
 
-    /** Creates the recognizer lazily and starts one listening turn. */
-    fun start(): Boolean {
-        if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
+    /**
+     * Creates the recognizer lazily and starts one listening turn.
+     *
+     * When [onDeviceOnly] is true (wake-word sessions) the turn uses Android's
+     * on-device recognizer exclusively. If no on-device recognizer exists this
+     * fails closed with `false` and never falls back to a network service.
+     */
+    fun start(onDeviceOnly: Boolean = false): Boolean {
+        if (onDeviceOnly) {
+            if (!isOnDeviceRecognitionAvailable(appContext)) {
+                listening = false
+                return false
+            }
+        } else if (!SpeechRecognizer.isRecognitionAvailable(appContext)) {
             listening = false
             return false
         }
-        val engine = recognizer ?: runCatching {
-            SpeechRecognizer.createSpeechRecognizer(appContext).also {
-                it.setRecognitionListener(proxy)
+        if (listening && recognizerOnDevice != onDeviceOnly) {
+            listening = false
+            runCatching { recognizer?.cancel() }
+            destroy()
+        }
+        if (recognizer == null || recognizerOnDevice != onDeviceOnly) {
+            destroy()
+            val created = runCatching {
+                val raw = if (onDeviceOnly) {
+                    @Suppress("NewApi")
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(appContext)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(appContext)
+                }
+                raw.also { it.setRecognitionListener(proxy) }
+            }.getOrNull() ?: run {
+                listening = false
+                return false
             }
-        }.getOrNull()?.also { recognizer = it } ?: return false
+            recognizer = created
+            recognizerOnDevice = onDeviceOnly
+        }
+        val engine = recognizer ?: return false
         if (listening) return true
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
+            if (onDeviceOnly) {
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            }
         }
         return runCatching {
             engine.startListening(intent)
@@ -126,6 +170,7 @@ class VoiceRecognizer(context: Context) {
         listening = false
         runCatching { recognizer?.destroy() }
         recognizer = null
+        recognizerOnDevice = false
     }
 }
 

@@ -14,6 +14,11 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Opt-in wake-word listening keeps the microphone active in a foreground
+         service; Android shows a persistent notification while it runs. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Partial wake lock keeps the opt-in wake detector responsive with the screen off. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- The assistant works on devices without a camera or microphone. -->
     <uses-feature
@@ -137,6 +142,14 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="assistant_overlay" />
         </service>
+
+        <!-- Opt-in wake-word listener: an on-device detector runs while the
+             screen is on or off, with a persistent notification. Not exported;
+             only Lucent's own toggles and actions address it. -->
+        <service
+            android:name=".service.WakeWordService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Transparent helper so the overlay can use the system photo picker
              and runtime permission prompts, which need an Activity token. -->

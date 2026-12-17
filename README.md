@@ -8,9 +8,9 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 148 JVM tests and 18 instrumented
-> tests pass, and a broad feature pass has run on a physical Android 16 device as
-> of 2026-12-17, including real Gemini and OpenRouter output through optional
+> **Alpha status:** the debug APK builds, 168 JVM tests pass and 19 instrumented
+> tests are compiled (18 passed on device before the wake-word change), and a
+> broad feature pass has run on a physical Android 16 device as of 2026-12-17, including real Gemini and OpenRouter output through optional
 > direct API keys, local Ollama models with an installed-model picker, unload on
 > switch, Reasoning Markdown and an opt-in local web-search tool, streaming
 > replies, Markdown-rendered replies, the curated model picker, the frosted-glass
@@ -71,6 +71,20 @@ explicit, revocable exception.
   pill. **Settings → Voice conversation** controls voice-first startup,
   save-vs-temporary transcripts, hands-free cloud sends and Auto-speak. Voice
   transcripts are temporary unless saving is enabled *and* chat history is on.
+- Opt-in wake word: **“Hey Lucent”**, off by default. Settings → Wake word shows
+  a disclosure, requests microphone and notification permission, keeps
+  microphone consent as Allow always, and runs a foreground service with a
+  persistent notification (plus Turn off). Any voice can trigger it. The bundled
+  open-source sherpa-onnx detector processes 16 kHz audio in memory only — no
+  account, API key, network call, recording or transcript storage. It listens
+  with the screen on or off (partial wake lock while capturing) and pauses
+  during calls, while another app records, while the assistant is on screen, or
+  when consent/permission is missing. A locked device shows “Unlock to continue”
+  and captures no command audio. After wake, the assistant opens (in-app or
+  over-app when enabled) and listens for a turn using Android's on-device
+  `SpeechRecognizer` only; if on-device recognition is unavailable it fails
+  closed with a notice instead of using the network. Privacy Hub shows a Wake
+  word dot and revoking microphone turns wake word off and stops the service.
 - User prompts have **Copy** and **Edit**; assistant replies have **Copy** and
   **Speak/Stop**. Editing replaces that prompt and everything after it, then
   resubmits through the same routing and streaming path.
@@ -132,6 +146,48 @@ taps a screen chip, and is processed locally. To read the app underneath,
 Lucent's own overlay is hidden for a moment during that explicit capture, then
 restored. Raw window data is never persisted or sent to a cloud provider.
 
+### Wake word (“Hey Lucent”)
+
+Wake word is opt-in and off by default (`wakeWordEnabled = false` in the
+encrypted settings store). Turning it on in Settings shows a disclosure, then
+asks for microphone and notification permission, grants microphone consent as
+Allow always in Lucent's ledger, persists the setting and starts
+`WakeWordService` as a `microphone` foreground service with a persistent
+notification. Revoking microphone in Privacy Hub, tapping Turn off on the
+notification, or wiping all local data stops the service and clears the
+setting. Android 13+ notification permission is required so the listening
+indicator stays visible; if either permission is denied, wake word stays off.
+
+The service feeds 16 kHz mono PCM16 audio from `AudioRecord` into the bundled
+sherpa-onnx `KeywordSpotter` using the phoneme keyword
+`HH EY1 L UW1 S AH0 N T @HEY_LUCENT` and config `wake/keywords.txt`. Audio is
+converted to floats in memory and discarded; nothing is written to disk, logged
+or uploaded. The service acquires a partial wake lock only while capturing so
+the detector stays responsive with the screen off, and pauses/releases the
+microphone during calls (`AudioManager.mode`), when another app has an active
+recording configuration, while the assistant sheet/overlay is actually on
+screen, or when microphone consent/permission is missing. Session and overlay
+lifecycle state is tracked in `WakeWordRuntime`.
+
+On an unlocked wake, the service stops wake capture and opens the assistant
+through the assistant invocation bus (in-app) or `AssistantOverlayService` with
+a wake-listen request (over-app when enabled and permitted). Android 16 may
+block background activity starts, so the service also posts a silent high-
+priority “Lucent is ready — Tap to speak” notification if the assistant does not
+acknowledge within 2 seconds. The assistant then starts a voice turn with
+`VoiceRecognizer.start(onDeviceOnly = true)`, which requires
+`SpeechRecognizer.isOnDeviceRecognitionAvailable` and
+`createOnDeviceSpeechRecognizer`, sets `EXTRA_PREFER_OFFLINE`, and never falls
+back to a network recognizer; if on-device recognition is unavailable the turn
+fails closed with an inline notice. On a locked device the service does not
+start the activity or any command recognizer; it posts “Unlock to continue”
+(public, no command audio captured) whose PendingIntent opens the assistant for
+a wake-listening turn after unlock. Unlocking clears the alert.
+
+The bundled runtime and model are documented in `THIRD_PARTY_NOTICES.md`
+(sherpa-onnx Apache-2.0, model Apache-2.0 per upstream ModelScope repository,
+ONNX Runtime MIT). Only arm64-v8a native libraries are packaged.
+
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,
 “remind me to call Sam at 6 pm”, “set an alarm for 7:30 am”, “set a timer for
@@ -159,8 +215,10 @@ sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings�
 
 ```text
 app/                 Android application
+  libs/              Slim arm64-v8a sherpa-onnx v2.0.4 AAR (Apache-2.0)
+  src/main/assets/wake/  Bundled zh-en KWS model, tokens and “Hey Lucent” keywords
   src/main/java/     Kotlin source
-  src/test/java/     JVM unit tests for routing, providers, retention, Markdown and assistant commands
+  src/test/java/     JVM unit tests for routing, providers, retention, Markdown, assistant commands and wake gating
   src/androidTest/   Instrumented privacy and cloud-consent tests (isolated roots, unique Keystore aliases)
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference

@@ -520,3 +520,26 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   18 instrumented tests pass on the RMX5250 (Android 16) via `am instrument`.
   Camera and microphone permissions were restored and Accessibility re-enabled
   after the device pass.
+
+## 2026-12-17 — Opt-in “Hey Lucent” wake word (compiled, JVM-tested; device pass pending)
+
+- Bundled the Apache-2.0 sherpa-onnx v2.0.4 Android AAR (slim arm64-v8a,
+  `app/libs/`, ~14 MB) and the zh-en KWS model/tokens/keywords in
+  `app/src/main/assets/wake/` (~5.3 MB); added `abiFilters arm64-v8a` and
+  documented licenses/provenance in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
+- Added encrypted `wakeWordEnabled` (default false), `WakeWordPolicy` pure
+  gating, `WakeWordRuntime` status/visibility/acks, and `SherpaWakeWordDetector`
+  wrapping `KeywordSpotter` with 16 kHz in-memory PCM16 audio.
+- Added `WakeWordService` microphone foreground service with persistent
+  notification + Turn off, disclosure/permission flow in Settings, Privacy Hub
+  wake indicator, microphone-revoke and all-data-wipe cancellation, and partial
+  wake lock only while capturing.
+- Added wake plumbing: `AssistantInvocationBus.requestWake`,
+  `MainActivity`/`AssistantOverlayService` wake-listen extra, assistant
+  auto-listen with locked “Unlock to continue”, silent fallback notification
+  after 2 s without ack, and on-device-only `SpeechRecognizer` with fail-closed
+  notice.
+- Added 19 JVM wake tests (168 total) and two instrumented assertions (19
+  compiled). `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug`
+  (0 errors, 6 warnings) pass. The test device was unreachable, so the wake
+  hardware pass and the new instrumented assertions remain pending.

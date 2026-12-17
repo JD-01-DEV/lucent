@@ -21,7 +21,7 @@ enum class Capability(
     MICROPHONE(
         key = "microphone",
         label = "Microphone",
-        rationale = "Used while you dictate a message or hold a Live voice session. Audio is processed for that session only and is not stored.",
+        rationale = "Used while you dictate a message, hold a Live voice session, or run the opt-in wake-word listener shown in the ongoing notification. Audio is processed in memory only and is not stored.",
         permission = Manifest.permission.RECORD_AUDIO
     ),
     CAMERA(
@@ -117,6 +117,11 @@ class ConsentManager(
     suspend fun revoke(capability: Capability) {
         ledger.revoke(capability)
         persistAlways()
+        if (capability == Capability.MICROPHONE) {
+            // Always-on wake listening requires microphone consent. Revoking it
+            // turns the feature off instead of leaving a paused listener behind.
+            settings.update { it.copy(wakeWordEnabled = false) }
+        }
     }
 
     suspend fun endSession() {

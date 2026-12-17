@@ -5,6 +5,25 @@ future. Keep this list ordered. Mark done with a date.
 
 ## P0 — correctness and verification
 
+- [ ] Verify the opt-in “Hey Lucent” wake word on the physical device (blocked
+      2026-12-17: device unreachable): Settings disclosure/permission/toggle,
+      detection with screen on and off, locked “Unlock to continue” with no
+      command capture, unlocked assistant/overlay wake with on-device-only STT
+      (and fail-closed notice when unavailable), pause during calls/other-app
+      recording, microphone revoke and all-data wipe stopping the service, no
+      audio/transcript files, then run the 19 instrumented tests via
+      `am instrument` with wake word disabled first.
+- [x] (2026-12-17) Add the opt-in “Hey Lucent” wake word: bundled arm64-v8a
+      sherpa-onnx v2.0.4 AAR + zh-en KWS model assets, pure `WakeWordPolicy`,
+      in-memory `WakeWordRuntime`, `SherpaWakeWordDetector`, `WakeWordService`
+      microphone FGS with persistent notification/Turn off and partial wake lock
+      while capturing, Settings disclosure/permission flow, Privacy Hub status
+      and mic-revoke/wipe cancellation, assistant/overlay wake-listen plumbing
+      with locked “Unlock to continue” and silent fallback notification, and
+      on-device-only post-wake `SpeechRecognizer`. Added 20 JVM tests (168 total)
+      and two instrumented assertions (19 compiled); `assembleDebug`,
+      `assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass.
+      Device verification pending (device unreachable).
 - [x] (2026-12-04) Complete first `assembleDebug`; manifest merge and Kotlin
       compile errors fixed. APK builds.
 - [x] (2026-12-04) Run `testDebugUnitTest`; 17 tests pass. Fixed relay policy to

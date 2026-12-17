@@ -63,6 +63,7 @@ class DataLifecycleInstrumentedTest {
 
         val consentReset = AtomicBoolean(false)
         val remindersCancelled = AtomicBoolean(false)
+        val wakeCancelled = AtomicBoolean(false)
         var remindersCleared = false
         val manager = DataLifecycleManager(
             chats = chats,
@@ -71,7 +72,8 @@ class DataLifecycleInstrumentedTest {
             attachments = attachments,
             resetConsent = { consentReset.set(true) },
             cancelReminders = { remindersCancelled.set(true) },
-            clearReminders = { remindersCleared = true }
+            clearReminders = { remindersCleared = true },
+            cancelWakeWord = { wakeCancelled.set(true) }
         )
 
         manager.deleteAllData()
@@ -83,6 +85,7 @@ class DataLifecycleInstrumentedTest {
         assertTrue(consentReset.get())
         assertTrue(remindersCancelled.get())
         assertTrue(remindersCleared)
+        assertTrue(wakeCancelled.get())
         assertFalse(File(storage.root, "chats.enc").exists())
         assertFalse(File(storage.root, "activity.enc").exists())
         assertFalse(File(storage.root, "privacy-settings.enc").exists())

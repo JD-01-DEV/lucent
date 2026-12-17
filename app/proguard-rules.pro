@@ -3,3 +3,5 @@
 -keepattributes *Annotation*, InnerClasses
 -keep class kotlinx.serialization.** { *; }
 -keepclassmembers class **$$serializer { *; }
+# Bundled sherpa-onnx JNI classes are looked up from native code by name.
+-keep class com.k2fsa.sherpa.onnx.** { *; }

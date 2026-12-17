@@ -2,6 +2,7 @@ package com.lucent.assistant.ui.assistant
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.speech.SpeechRecognizer
@@ -64,9 +65,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,6 +105,8 @@ import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.voice.VoiceSessionState
+import com.lucent.assistant.core.wake.WakeTurnStart
+import com.lucent.assistant.core.wake.WakeWordPolicy
 import com.lucent.assistant.ui.components.AutoSpeakEffect
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
@@ -128,7 +133,8 @@ fun AssistantScreen(
     container: AppContainer,
     onClose: () -> Unit,
     overApps: Boolean = false,
-    overlayHost: AssistantOverlayHost? = null
+    overlayHost: AssistantOverlayHost? = null,
+    wakeRequest: Long = 0L
 ) {
     val inOverlay = overlayHost != null
     val viewModel: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container))
@@ -151,6 +157,12 @@ fun AssistantScreen(
     var voiceNonce by remember { mutableStateOf(0) }
     var voiceRetries by remember { mutableStateOf(0) }
     var voiceSuspended by remember { mutableStateOf(false) }
+    // A wake-word session uses Android's on-device recognizer for every turn.
+    // It never falls back to a network speech service.
+    var voiceOnDeviceOnly by remember { mutableStateOf(false) }
+    var wakeInitiated by remember { mutableStateOf(false) }
+    var consumedWakeRequest by rememberSaveable { mutableLongStateOf(0L) }
+    val keyguardManager = remember(context) { context.getSystemService(KeyguardManager::class.java) }
     var dictating by remember { mutableStateOf(false) }
     var dictationBase by remember { mutableStateOf("") }
     var inlineNotice by remember { mutableStateOf<String?>(null) }
@@ -249,6 +261,41 @@ fun AssistantScreen(
         }
 
         override fun onError(code: Int) {
+            if (voiceOnDeviceOnly) {
+                when (code) {
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                        voiceRetries++
+                        if (voiceRetries >= 3) {
+                            voicePaused = true
+                            inlineNotice = "I didn't hear anything. Tap the sparkle to resume."
+                        } else {
+                            scope.launch {
+                                delay(450)
+                                voiceNonce++
+                            }
+                        }
+                    }
+
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        voiceActive = false
+                        voicePaused = false
+                        voiceOnDeviceOnly = false
+                        inlineNotice = "Microphone permission is not active. Nothing was captured."
+                    }
+
+                    else -> {
+                        // Fail closed: the wake session is on-device only, so a
+                        // recognizer failure never switches to a network service.
+                        voiceActive = false
+                        voicePaused = false
+                        voiceOnDeviceOnly = false
+                        voicePartial = ""
+                        inlineNotice = "On-device speech recognition stopped. No network fallback was used; typing still works."
+                    }
+                }
+                return
+            }
             when (code) {
                 SpeechRecognizer.ERROR_NO_MATCH,
                 SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
@@ -313,6 +360,7 @@ fun AssistantScreen(
             } else {
                 voiceActive = false
                 voicePaused = false
+                voiceOnDeviceOnly = false
                 inlineNotice = "Speech output stopped. Tap the sparkle to try again."
             }
         }
@@ -326,12 +374,19 @@ fun AssistantScreen(
         state.pendingCloudConsent == null &&
         state.pendingAction == null &&
         state.appChoices.isEmpty()
-    LaunchedEffect(canListen, voiceNonce, voiceActive) {
+    LaunchedEffect(canListen, voiceNonce, voiceActive, voiceOnDeviceOnly) {
         if (canListen) {
-            if (!voice.start()) {
+            if (!voice.start(voiceOnDeviceOnly)) {
+                val failedOnDevice = voiceOnDeviceOnly
                 voiceActive = false
                 voicePaused = false
-                inlineNotice = "Speech recognition is unavailable on this device."
+                voiceOnDeviceOnly = false
+                inlineNotice = if (failedOnDevice) {
+                    "On-device speech recognition is unavailable, so wake listening stopped. " +
+                        "Nothing was sent to the network; typing still works."
+                } else {
+                    "Speech recognition is unavailable on this device."
+                }
             }
         } else {
             voice.cancel()
@@ -388,9 +443,12 @@ fun AssistantScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (settings.voiceFirstAssistant && container.consentManager.canUse(Capability.MICROPHONE)) {
+        if (!wakeInitiated &&
+            settings.voiceFirstAssistant &&
+            container.consentManager.canUse(Capability.MICROPHONE)
+        ) {
             delay(450)
-            if (!voiceActive) {
+            if (!voiceActive && !wakeInitiated) {
                 voiceActive = true
                 voicePaused = false
                 voiceNonce++
@@ -441,9 +499,24 @@ fun AssistantScreen(
 
     val lifecycleOwnerForScreen = lifecycleOwner
     DisposableEffect(lifecycleOwnerForScreen) {
+        val runtime = container.wakeRuntime
+        var markedVisible = false
+        fun markAssistantVisible(visible: Boolean) {
+            if (visible == markedVisible) return
+            markedVisible = visible
+            runtime.setAssistantVisible(visible)
+        }
+        if (lifecycleOwnerForScreen.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            markAssistantVisible(true)
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
+                Lifecycle.Event.ON_START -> markAssistantVisible(true)
+
                 Lifecycle.Event.ON_STOP -> {
+                    // The wake service only pauses while the assistant is
+                    // actually on screen, not when Lucent is backgrounded.
+                    markAssistantVisible(false)
                     if (dictating) {
                         dictating = false
                         viewModel.onInputChange(dictationBase)
@@ -465,7 +538,10 @@ fun AssistantScreen(
             }
         }
         lifecycleOwnerForScreen.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwnerForScreen.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwnerForScreen.lifecycle.removeObserver(observer)
+            markAssistantVisible(false)
+        }
     }
 
     val imeVisible = WindowInsets.isImeVisible
@@ -490,11 +566,68 @@ fun AssistantScreen(
 
     fun startVoiceSession() {
         dictating = false
+        voiceOnDeviceOnly = false
         voiceActive = true
         voicePaused = false
         voiceSuspended = false
         voiceNonce++
         if (stop == AssistantSheetStop.PEEK) stop = AssistantSheetStop.HALF
+    }
+
+    fun startWakeVoiceSession() {
+        dictating = false
+        voicePartial = ""
+        voiceOnDeviceOnly = true
+        voiceActive = true
+        voicePaused = false
+        voiceSuspended = false
+        voiceRetries = 0
+        voiceNonce++
+        if (stop == AssistantSheetStop.PEEK) stop = AssistantSheetStop.HALF
+    }
+
+    // “Hey Lucent” opens the sheet (or overlay) and starts one on-device turn.
+    // The service already stopped wake capture; while this sheet is composed the
+    // wake service stays paused. A locked device never starts capture here.
+    LaunchedEffect(wakeRequest) {
+        if (wakeRequest <= 0L || wakeRequest <= consumedWakeRequest) return@LaunchedEffect
+        consumedWakeRequest = wakeRequest
+        wakeInitiated = true
+        container.wakeRuntime.ackAssistantStart()
+
+        val locked = keyguardManager?.isKeyguardLocked == true
+        val micConsent = container.consentManager.canUse(Capability.MICROPHONE)
+        val onDeviceAvailable = VoiceRecognizer.isOnDeviceRecognitionAvailable(context)
+        when (WakeWordPolicy.wakeTurn(locked, micConsent, onDeviceAvailable)) {
+            WakeTurnStart.START_ON_DEVICE -> {
+                focusManager.clearFocus()
+                inlineNotice = null
+                startWakeVoiceSession()
+            }
+
+            WakeTurnStart.SHOW_UNLOCK -> {
+                voiceActive = false
+                voicePaused = false
+                voiceOnDeviceOnly = false
+                inlineNotice = "Unlock to continue. Lucent does not capture commands while the device is locked."
+            }
+
+            WakeTurnStart.MICROPHONE_REQUIRED -> {
+                voiceActive = false
+                voicePaused = false
+                voiceOnDeviceOnly = false
+                inlineNotice = "Microphone access is off. Enable it in Privacy Hub, then say “Hey Lucent” again. Nothing was captured."
+            }
+
+            WakeTurnStart.ON_DEVICE_STT_UNAVAILABLE -> {
+                voiceActive = false
+                voicePaused = false
+                voiceOnDeviceOnly = false
+                voicePartial = ""
+                inlineNotice = "On-device speech recognition is unavailable, so wake listening stopped. " +
+                    "Nothing was sent to the network; typing still works."
+            }
+        }
     }
 
     fun startDictation() {
@@ -515,6 +648,7 @@ fun AssistantScreen(
             voiceActive = false
             voicePaused = false
             voiceSuspended = false
+            voiceOnDeviceOnly = false
             voicePartial = ""
             voice.cancel()
             speech.stop()

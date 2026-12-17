@@ -706,3 +706,32 @@ date, status, context, decision and consequences.
 - Consequence: Stop/mid-stream cancellation is prompt for direct and relay
   streams; two MockWebServer tests lock in search-loop and follow-up-stream
   cancellation.
+
+## D-044 — Opt-in wake word with bundled sherpa-onnx and on-device-only STT
+
+- Date: 2026-12-17
+- Status: accepted (physical-device verification pending)
+- Context: the user asked for always-on “Hey Lucent” listening with the screen on
+  or off, no account/API key, any voice, unlock required, no command audio while
+  locked, and on-device-only speech recognition after wake, while keeping
+  Lucent's privacy invariants.
+- Decision: bundle the Apache-2.0 sherpa-onnx v2.0.4 Android runtime (slimmed to
+  arm64-v8a) and the the zh-en 3M zipformer KWS model (named in THIRD_PARTY_NOTICES.md) model in
+  `assets/wake/`; use the phoneme keyword
+  `HH EY1 L UW1 S AH0 N T @HEY_LUCENT` (score 1.5, threshold 0.25). Run it in
+  an opt-in microphone foreground service with persistent notification/Turn off
+  and a partial wake lock only while capturing, pausing via pure
+  `WakeWordPolicy` on calls, other-app recording, assistant visibility, missing
+  consent/permission or engine failure. Locked wakes post a public “Unlock to
+  continue” notification and capture no command audio. After wake, create an
+  on-device-only `SpeechRecognizer` and fail closed if unavailable. Keep the
+  feature off by default, memory-only, network-free, and cleared on microphone
+  revoke or all-data wipe.
+- Why: a bundled open-source KWS engine avoids accounts, keys and cloud calls;
+  sensor-only foreground service + explicit disclosure keeps the always-on
+  microphone visible and revocable. Locked-device and on-device-STT fail-closed
+  rules prevent command capture or silent network fallback.
+- Consequence: APK grows to ~104 MB and supports arm64-v8a only; the model's
+  training-data provenance is not separately documented upstream (recorded in
+  `THIRD_PARTY_NOTICES.md`). Physical-device wake/STT/lock behavior and false
+  accept rate still need verification.

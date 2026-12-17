@@ -76,6 +76,8 @@ import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.core.wake.WakePauseReason
+import com.lucent.assistant.service.WakeWordService
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.PrivacyDot
@@ -101,6 +103,7 @@ fun PrivacyHubScreen(
     val activity by container.activityRepository.archive.collectAsStateWithLifecycle()
     val grants by container.consentManager.ledger.grants.collectAsStateWithLifecycle()
     val voiceState by VoiceSessionBus.state.collectAsStateWithLifecycle()
+    val wakeStatus by container.wakeRuntime.status.collectAsStateWithLifecycle()
     val screenConnected by ScreenContextProvider.connected.collectAsStateWithLifecycle()
 
     var resumeTick by remember { mutableStateOf(0) }
@@ -213,9 +216,28 @@ fun PrivacyHubScreen(
                     PrivacyDot(active = ttsLive, label = "Speech output")
                     PrivacyDot(active = screenConnected, label = "Screen reader")
                 }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PrivacyDot(active = wakeStatus.listening, label = "Wake word")
+                    Text(
+                        when {
+                            !settings.wakeWordEnabled -> "Wake word off"
+                            wakeStatus.listening -> "Wake word listening on-device"
+                            wakeStatus.enabled && wakeStatus.pauseReason != null &&
+                                wakeStatus.pauseReason != WakePauseReason.DISABLED -> wakeStatus.pauseReason!!.label
+                            else -> "Wake word starting"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Android's own microphone, camera and screen indicators remain authoritative. Lucent adds its own dot for screen context.",
+                    "Android's own microphone, camera and screen indicators remain authoritative. Lucent adds its own dots " +
+                        "for screen context and wake-word listening; wake audio is processed in memory only.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -235,8 +257,17 @@ fun PrivacyHubScreen(
                     onManage = { consentCapability = Capability.MICROPHONE },
                     onRevoke = {
                         scope.launch {
+                            val wakeWasOn = container.settingsRepository.settings.value.wakeWordEnabled
                             container.consentManager.revoke(Capability.MICROPHONE)
-                            notice = "Microphone access revoked inside Lucent. The Android permission can also be removed in system settings."
+                            WakeWordService.stop(container.appContext)
+                            container.wakeRuntime.setListening(false, false, WakePauseReason.DISABLED)
+                            container.wakeRuntime.setLockedPrompt(false)
+                            notice = if (wakeWasOn) {
+                                "Microphone access revoked inside Lucent. Wake word was turned off and stopped. " +
+                                    "The Android permission can also be removed in system settings."
+                            } else {
+                                "Microphone access revoked inside Lucent. The Android permission can also be removed in system settings."
+                            }
                         }
                     }
                 )

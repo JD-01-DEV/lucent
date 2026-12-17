@@ -214,6 +214,12 @@ data class PrivacySettings(
     val autoSpeakReplies: Boolean = false,
     /** Start the Digital Assistant in hands-free voice conversation mode. */
     val voiceFirstAssistant: Boolean = true,
+    /**
+     * Keep an on-device foreground service listening for “Hey Lucent” while the
+     * screen is on or off. Off by default; requires always-on microphone consent
+     * and a persistent notification. Audio is processed in memory only.
+     */
+    val wakeWordEnabled: Boolean = false,
     /** Persist Live voice turns into encrypted Chat history instead of memory only. */
     val saveVoiceConversations: Boolean = false,
     /**

@@ -46,6 +46,12 @@
 | **VoiceSessionBus** | In-memory phase/source/partial state used for microphone and TTS indicators; no audio or transcript storage. |
 | **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |
 | **Auto-speak** | Persistent, off-by-default setting that reads each newly finished assistant reply; enabling it or opening a conversation baselines existing history. |
+| **Wake word (“Hey Lucent”)** | Opt-in, off-by-default on-device keyword detection using the bundled sherpa-onnx zh-en KWS model; audio is memory-only. |
+| **WakeWordPolicy** | Pure gating function returning `Listening`, a named pause reason, or the locked/unlocked wake-turn decision. |
+| **WakeWordRuntime** | In-memory status, STARTED assistant-surface visibility count and start-ack bus for the wake service. |
+| **Wake pause** | Capture is stopped during calls, other-app recording, assistant visibility, locked prompt or missing consent/permission/engine. |
+| **On-device-only STT** | Wake-initiated `SpeechRecognizer` path using `createOnDeviceSpeechRecognizer` / offline preference; fails closed with no network fallback. |
+| **sherpa-onnx** | Apache-2.0 open-source speech toolkit bundled as a slim arm64-v8a Android AAR; ONNX Runtime is its MIT runtime. |
 | **Legacy `/v1/live`** | Unused relay PCM16 WebSocket endpoint retained in the reference server; the app no longer connects to it. |
 | **Mock upstream** | Relay returns a labeled placeholder because no model key/bridge is configured. |
 | **Cloud transcript** | `buildCloudMessages()` output; only cloud-safe history plus the consented prompt. |

@@ -11,12 +11,13 @@ Markdown-rendered replies with provider-supplied reasoning, a curated model
 picker, an on-device Digital Assistant presented as a dark frosted-glass bottom
 sheet with an optional permission-gated over-app overlay, Android-default voice
 dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
-Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
-assistant; Live now presents as a dark floating voice surface with a state-aware
-waveform, local-only camera preview and screen-context sharing.
-The debug app builds, 148 JVM tests and 18 instrumented tests pass, lint has
-0 errors (6 warnings), and a broad feature pass has run on a physical Android 16
-device, including real Gemini and OpenRouter output through encrypted direct API
+Auto-speak toggle, hands-free STT/TTS voice conversation on Live and in the
+assistant, and an opt-in on-device “Hey Lucent” wake word; Live now presents as
+a dark floating voice surface with a state-aware waveform, local-only camera
+preview and screen-context sharing.
+The debug app builds, 168 JVM tests pass, 19 instrumented tests are compiled
+(18 verified on device before the wake-word change), lint has 0 errors
+(6 warnings), and a broad feature pass has run on a physical Android 16 device, including real Gemini and OpenRouter output through encrypted direct API
 keys, local Ollama models (no key, installed-model picker, unload on switch,
 Reasoning Markdown, local web search with sources), incremental streaming, the
 collapsible Reasoning section, Stop mid-stream, Markdown rendering, the curated
@@ -38,23 +39,38 @@ mock-only until a server key is configured. A real Gemini Live audio bridge,
 Gemini Nano, cloud vision, AISeal, third-party OAuth integrations and screen
 automation are not implemented.
 
+The 2026-12-17 wake-word change is compiled and JVM-tested only: the test device
+was unreachable (ADB `Connection refused`), so no wake-word behavior on hardware
+is claimed yet.
+
 ## Build and test verification
 
 Verified on 2026-12-12 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed**; debug APK ~64 MB at
-  `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-17, 148 tests, including
-  router/consent disclosure, cloud-provider/URL policy, MockWebServer direct SSE
-  and tool-loop cancellation, streaming parser/request, local engine/classifier,
-  Markdown, speech, Digital Assistant/app matcher/reminders, Live visual-state,
-  web-search parsing/relevance filtering and Ollama tag listing.
+- `./gradlew assembleDebug` — **passed** on 2026-12-17 after the wake-word
+  change; debug APK ~104 MB at `app/build/outputs/apk/debug/app-debug.apk`
+  (grew because it bundles the arm64-v8a sherpa-onnx runtime and zh-en KWS
+  model: ~14 MB AAR, ~5.3 MB assets).
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-17 after the wake-word
+  change, 168 tests, including router/consent disclosure, cloud-provider/URL
+  policy, MockWebServer direct SSE and tool-loop cancellation, streaming
+  parser/request, local engine/classifier, Markdown, speech, Digital
+  Assistant/app matcher/reminders, Live visual-state, web-search
+  parsing/relevance filtering, Ollama tag listing, and 20 wake tests (gate
+  precedence, pause reasons, locked/unlocked wake triggers, fail-closed
+  wake-turn decisions, runtime visibility reference counting and start-ack
+  waiting, default-off setting, and bundled keyword/token asset consistency).
 - `./gradlew lintDebug` — **passed** on 2026-12-17 with 0 errors and 6 warnings
   (dependency-version suggestions; see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Instrumented suite — passed** on 2026-12-17: 18 tests via `am instrument`
-  (crypto, data lifecycle, consent manager and cloud-consent decline/approve),
-  using isolated cache roots and Keystore aliases.
+- **Instrumented suite — 18 passed** on 2026-12-17 via `am instrument` (crypto,
+  data lifecycle, consent manager and cloud-consent decline/approve), using
+  isolated cache roots and Keystore aliases. The wake-word change added one
+  instrumented test each to the consent (revoking microphone clears
+  `wakeWordEnabled`) and data-lifecycle (all-data wipe invokes `cancelWakeWord`)
+  suites, for **19 compiled**; `assembleDebugAndroidTest` passes, but the new
+  tests were not run because the device became unreachable (`Connection
+  refused`).
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
   2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
@@ -227,6 +243,20 @@ green JVM build.
   on 2026-12-05 in mock mode; no auth/TLS/rate limiting yet.
 - Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
+- Opt-in “Hey Lucent” wake word (off by default): encrypted `wakeWordEnabled`,
+  Settings disclosure and microphone (ALWAYS grant) + notification permission
+  flow, `WakeWordPolicy` pure gating (feature, mic consent, OS permission, call
+  mode, other-app recording, assistant visibility, engine ready), in-memory
+  `WakeWordRuntime` status/visibility/start-ack bus, and `WakeWordService`
+  microphone FGS with persistent notification/Turn off, partial wake lock only
+  while capturing, 16 kHz PCM16 in-memory `AudioRecord` → bundled sherpa-onnx
+  v2.0.4 `KeywordSpotter` (slim arm64-v8a AAR; zh-en KWS model in
+  `assets/wake/`), wake → assistant/overlay wake-listen request or “Unlock to
+  continue” notification when locked (no command capture), silent fallback
+  “Lucent is ready — Tap to speak” notification after 2 s without assistant ack,
+  and post-wake `SpeechRecognizer` on-device-only path with fail-closed notice.
+  Revoking microphone clears the flag; wake service is cancelled on all-data
+  wipe. Runtime/model licenses in `NOTICE` and `THIRD_PARTY_NOTICES.md`.
 - Technical specification with Mermaid diagrams, permissions table, protocol,
   threat model, acceptance criteria; privacy-policy outline; project memory and
   validator.
@@ -650,6 +680,26 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Totals:** 148 JVM tests, 18 instrumented tests, lint 0 errors (6 warnings),
   `assembleDebug` passes and installs. Accessibility was re-enabled after install.
 
+## Wake-word pass (2026-12-17 — compiled and JVM-tested, device pass pending)
+
+- **Bundled engine and model:** slimmed `sherpa-onnx` v2.0.4 Android AAR
+  (arm64-v8a only, ~14 MB) in `app/libs/` and the int8 chunk-8
+  `sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20` model, `tokens.txt` and
+  `keywords.txt` (`HH EY1 L UW1 S AH0 N T @HEY_LUCENT`, score 1.5, threshold
+  0.25) in `app/src/main/assets/wake/` (~5.3 MB). The older Linux KWS CLI in
+  `/tmp/opencode/wake` validated the keyword line with synthetic positive and
+  negative audio; that is not a substitute for on-device verification.
+- **Privacy design:** audio is converted to floats in memory and discarded, no
+  account/key/network, no audio/transcript storage, listening pauses during
+  calls, other-app recording, while the assistant surface is STARTED, and on
+  missing consent/permission, locked wake shows a public “Unlock to continue”
+  notification without starting a recognizer, and post-wake STT uses
+  `createOnDeviceSpeechRecognizer` only.
+- **Tests:** 20 wake JVM tests added (168 total passing). One instrumented test
+  each added to consent-revoke and data-lifecycle wipe (19 compiled, not run).
+  `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug` (0 errors,
+  6 warnings) pass. The test device was unreachable (`Connection refused`).
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
@@ -708,24 +758,32 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 ## Next move
 
-1. Verify password redaction and bounds on a real third-party screen, and
+1. When the physical device is reachable, verify the wake-word pass: install the
+   debug APK, re-enable Accessibility, confirm Settings disclosure/permission
+   flow and toggle, “Hey Lucent” detection with the screen on and off, locked
+   “Unlock to continue” with no command capture, unlocked assistant/overlay wake
+   plus on-device STT (and the fail-closed notice when unavailable), pause during
+   calls/another app recording, microphone revoke and all-data wipe stopping the
+   service, no audio/transcript files, then run the 19 instrumented tests via
+   `am instrument` (with wake word disabled first).
+2. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
-2. Complete camera capture/return and add voice regression tests for background
+3. Complete camera capture/return and add voice regression tests for background
    pause/resume, microphone revocation during an active conversation, and TTS
    failure.
-3. Exercise OpenAI and Anthropic direct modes with real keys when available
+4. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE paths cover OpenAI/Anthropic).
-4. Exercise a real relay upstream only after the missing server key and privacy
+5. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
-5. Harden the relay with authentication, rate limiting and a TLS deployment
+6. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-6. Decide whether general (non-sensitive) cloud turns should also require
+7. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent; keep the sensitive-only model unless deliberately changed.
-7. Deferred: cloud-vision design, localization/45+ languages, AISeal/Nano SDKs,
+8. Deferred: cloud-vision design, localization/45+ languages, AISeal/Nano SDKs,
    legal policy review, and removing or documenting the legacy `/v1/live` relay
    endpoint.
-8. If the user permits a temporary secure lock credential, verify the Quick
+9. If the user permits a temporary secure lock credential, verify the Quick
    Settings tile’s `unlockAndRun` behavior above a secure keyguard and the overlay
    not appearing above the keyguard; otherwise keep the limitation documented.
 
@@ -751,3 +809,6 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   and returns to onboarding.
 - Auto-speak is off by default, is persisted with the other privacy settings, and
   never replays existing history when enabled or when a conversation is opened.
+- Wake word (`wakeWordEnabled`) is off by default. Turning it on requires the
+  disclosure, microphone consent as Allow always, Android `RECORD_AUDIO` and
+  (API 33+) `POST_NOTIFICATIONS`. Wake-initiated STT is on-device only.

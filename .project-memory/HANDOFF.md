@@ -31,6 +31,15 @@
   `service/AssistantBridgeActivity.kt` (picker/permission/deep-link results),
   `ui/theme/Theme.kt` (`LucentAssistantTheme`).
 - Markdown rendering: `ui/components/MarkdownParser.kt`, `MarkdownText.kt`.
+- Wake word: `core/wake/WakeWord.kt` (spec + pure `WakeWordPolicy`),
+  `core/wake/WakeWordRuntime.kt` (status/visibility/acks),
+  `core/wake/SherpaWakeWordDetector.kt` (sherpa-onnx `KeywordSpotter` wrapper),
+  `service/WakeWordService.kt` (microphone FGS loop/notifications),
+  `assets/wake/` (bundled model/tokens/keywords), `app/libs/` (slim arm64-v8a
+  sherpa-onnx AAR), `THIRD_PARTY_NOTICES.md`. Assistant wake plumbing:
+  `core/assistant/AssistantInvocation.kt`, `MainActivity.kt`, `ui/LucentRoot.kt`,
+  `service/AssistantOverlayService.kt`, `ui/assistant/AssistantScreen.kt`,
+  `ui/components/VoiceRecognizer.kt` (`onDeviceOnly`).
 - Speech: `ui/components/VoiceInputDialog.kt` (system STT),
   `SpeechPlayback.kt` (system TTS), `SpeechText.kt` (Markdown flattening and
   chunking), `MessageActions.kt` (Copy/Edit/Speak).
@@ -66,7 +75,16 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-17:** `assembleDebug`, 148 JVM
+- **Wake-word change is compiled/JVM-tested but not device-tested (2026-12-17):**
+  `assembleDebug`, `assembleDebugAndroidTest`, 168 JVM tests and `lintDebug`
+  (0 errors, 6 warnings) pass. The device was unreachable (`Connection refused`),
+  so the 19th instrumented assertion and all wake hardware behavior (screen-off
+  detection, background launch, locked flow, on-device STT, call/mic pause,
+  false-accept rate) are unverified. `WakeWordService` depends on the bundled
+  arm64-v8a-only AAR/model; do not claim other ABIs work. The wake settings flag
+  is off until the user passes the disclosure; revoking microphone or wiping
+  data turns it off.
+- **Previous device pass verified on 2026-12-17:** `assembleDebug`, 148 JVM
   tests, 18 instrumented tests (`am instrument`) and `lintDebug` (0 errors,
   6 warnings) passed with the checked-in wrapper on the physical Android 16
   device. The cumulative device pass covers onboarding, local chat/summary/quiz,

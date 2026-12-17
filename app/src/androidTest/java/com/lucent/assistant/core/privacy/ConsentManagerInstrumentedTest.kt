@@ -138,4 +138,22 @@ class ConsentManagerInstrumentedTest {
 
         assertFalse(second.canUse(Capability.MICROPHONE))
     }
+
+    @Test
+    fun revokingMicrophoneTurnsWakeWordOff() = runBlocking {
+        val manager = ConsentManager(
+            context = context,
+            settings = settings,
+            permissionOverride = { true }
+        )
+        manager.initialize()
+        settings.update { it.copy(wakeWordEnabled = true) }
+        manager.grant(Capability.MICROPHONE, GrantScope.ALWAYS)
+        assertTrue(settings.settings.value.wakeWordEnabled)
+
+        manager.revoke(Capability.MICROPHONE)
+
+        assertFalse(settings.settings.value.wakeWordEnabled)
+        assertFalse(manager.ledger.isGranted(Capability.MICROPHONE))
+    }
 }

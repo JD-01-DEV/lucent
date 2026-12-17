@@ -175,7 +175,9 @@ class DataLifecycleManager(
     private val resetConsent: () -> Unit,
     /** Cancels scheduled reminder work before its encrypted store is removed. */
     private val cancelReminders: () -> Unit,
-    private val clearReminders: suspend () -> Unit
+    private val clearReminders: suspend () -> Unit,
+    /** Stops the opt-in wake listener before settings and consent are wiped. */
+    private val cancelWakeWord: () -> Unit = {}
 ) {
     suspend fun applyRetentionPolicy(): Int {
         val current = settings.awaitLoaded()
@@ -187,6 +189,7 @@ class DataLifecycleManager(
         // not just conversation content. Wiping settings returns the app to
         // first-run onboarding on the next frame.
         cancelReminders()
+        cancelWakeWord()
         chats.deleteAll()
         activity.clear()
         attachments.deleteAll()

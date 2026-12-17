@@ -23,6 +23,9 @@ import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -73,13 +76,15 @@ class AssistantOverlayService :
 
         const val EXTRA_URI = "com.lucent.assistant.extra.URI"
         const val EXTRA_GRANTED = "com.lucent.assistant.extra.GRANTED"
+        const val EXTRA_WAKE_LISTEN = "com.lucent.assistant.extra.WAKE_LISTEN"
 
         private const val CHANNEL_ID = "lucent.assistant.overlay"
         private const val NOTIFICATION_ID = 7301
 
-        fun show(context: Context) {
+        fun show(context: Context, wakeListen: Boolean = false) {
             val intent = Intent(context, AssistantOverlayService::class.java)
                 .setAction(ACTION_SHOW)
+                .putExtra(EXTRA_WAKE_LISTEN, wakeListen)
             ContextCompat.startForegroundService(context, intent)
         }
 
@@ -131,6 +136,7 @@ class AssistantOverlayService :
     }
 
     private var overlayView: ComposeView? = null
+    private var overlayWakeRequest by mutableLongStateOf(0L)
     private var windowManager: WindowManager? = null
     private var pendingImage: ((Uri?) -> Unit)? = null
     private var pendingMic: ((Boolean) -> Unit)? = null
@@ -202,7 +208,12 @@ class AssistantOverlayService :
                 pendingNotification = null
             }
 
-            else -> showOverlay()
+            else -> {
+                if (intent?.getBooleanExtra(EXTRA_WAKE_LISTEN, false) == true) {
+                    overlayWakeRequest += 1
+                }
+                showOverlay()
+            }
         }
         return START_NOT_STICKY
     }
@@ -334,7 +345,8 @@ class AssistantOverlayService :
                     container = container,
                     onClose = { dismissOverlay() },
                     overApps = true,
-                    overlayHost = host
+                    overlayHost = host,
+                    wakeRequest = overlayWakeRequest
                 )
             }
         }

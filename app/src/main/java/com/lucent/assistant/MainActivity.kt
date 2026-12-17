@@ -13,7 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.lucent.assistant.core.assistant.AssistantEntryPoints
+import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.service.AssistantOverlayService
+import com.lucent.assistant.service.WakeWordService
 import com.lucent.assistant.ui.LucentRoot
 import com.lucent.assistant.ui.theme.LucentTheme
 import kotlinx.coroutines.launch
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val container = (application as LucentApp).container
         val assist = intent.opensAssistant()
+        val wakeListen = intent.wakeListen()
         assistantLaunch = assist
 
         if (assist) {
@@ -44,9 +47,14 @@ class MainActivity : ComponentActivity() {
                 if (shouldOverlay(settings.assistantOverOtherApps)) {
                     // The overlay window is the visible UI. Finishing this task
                     // returns the caller's app to the foreground underneath it.
-                    AssistantOverlayService.show(this@MainActivity)
+                    AssistantOverlayService.show(this@MainActivity, wakeListen = wakeListen)
                     finish()
                 } else {
+                    // A rotation re-delivers the launch intent; only the fresh
+                    // launch should start a new wake-initiated listening turn.
+                    if (wakeListen && savedInstanceState == null) {
+                        container.assistantInvocation.requestWake()
+                    }
                     showRoot(container)
                 }
             }
@@ -72,6 +80,26 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumed = true
+        val container = (application as LucentApp).container
+        lifecycleScope.launch {
+            val settings = container.settingsRepository.awaitLoaded()
+            container.consentManager.initialize()
+            if (settings.wakeWordEnabled) {
+                val micReady = container.consentManager.canUse(Capability.MICROPHONE)
+                val notificationsReady = container.consentManager.hasSystemPermission(Capability.NOTIFICATIONS)
+                if (micReady && notificationsReady) {
+                    WakeWordService.start(this@MainActivity)
+                } else {
+                    // Consent or a required Android permission (mic or the visible
+                    // notification) was lost while the feature was on: fail closed
+                    // instead of leaving it armed.
+                    container.settingsRepository.update { it.copy(wakeWordEnabled = false) }
+                    WakeWordService.stop(this@MainActivity)
+                    container.wakeRuntime.setListening(false, false, com.lucent.assistant.core.wake.WakePauseReason.DISABLED)
+                    container.wakeRuntime.setLockedPrompt(false)
+                }
+            }
+        }
     }
 
     override fun onPause() {
@@ -88,17 +116,20 @@ class MainActivity : ComponentActivity() {
         if (!intent.opensAssistant()) return
 
         val container = (application as LucentApp).container
+        val wakeListen = intent.wakeListen()
         assistantLaunch = true
         if (!external) {
-            container.assistantInvocation.request()
+            if (wakeListen) container.assistantInvocation.requestWake() else container.assistantInvocation.request()
             return
         }
 
         lifecycleScope.launch {
             val settings = container.settingsRepository.awaitLoaded()
             if (shouldOverlay(settings.assistantOverOtherApps)) {
-                AssistantOverlayService.show(this@MainActivity)
+                AssistantOverlayService.show(this@MainActivity, wakeListen = wakeListen)
                 finish()
+            } else if (wakeListen) {
+                container.assistantInvocation.requestWake()
             } else {
                 container.assistantInvocation.request()
             }
@@ -126,4 +157,7 @@ class MainActivity : ComponentActivity() {
         action == Intent.ACTION_ASSIST ||
             action == Intent.ACTION_VOICE_COMMAND ||
             action == AssistantEntryPoints.ACTION_OPEN_ASSISTANT
+
+    private fun Intent.wakeListen(): Boolean =
+        getBooleanExtra(AssistantEntryPoints.EXTRA_WAKE_LISTEN, false)
 }

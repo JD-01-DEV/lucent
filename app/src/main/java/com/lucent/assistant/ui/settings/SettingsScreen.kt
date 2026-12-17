@@ -1,8 +1,11 @@
 package com.lucent.assistant.ui.settings
 
+import android.Manifest
 import android.app.role.RoleManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -61,8 +64,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.BuildConfig
+import com.lucent.assistant.core.privacy.Capability
+import com.lucent.assistant.core.privacy.GrantScope
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
+import com.lucent.assistant.core.wake.WakePauseReason
+import com.lucent.assistant.core.wake.WakeWordSpec
+import com.lucent.assistant.service.WakeWordService
 import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ClickableInfoRow
 import com.lucent.assistant.ui.components.PrivacyPill
@@ -79,6 +87,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val settings by container.settingsRepository.settings.collectAsStateWithLifecycle()
+    val wakeStatus by container.wakeRuntime.status.collectAsStateWithLifecycle()
     val voiceState by VoiceSessionBus.state.collectAsStateWithLifecycle()
     // The recognizer only runs during LISTENING; speaking and thinking phases
     // are still an active voice session, but the microphone itself is off.
@@ -88,6 +97,7 @@ fun SettingsScreen(
     var notice by remember { mutableStateOf<String?>(null) }
     var showPrivacySummary by remember { mutableStateOf(false) }
     var showOnboardingAgain by remember { mutableStateOf(false) }
+    var showWakeDisclosure by remember { mutableStateOf(false) }
     var overlayRefresh by remember { mutableIntStateOf(0) }
     var pendingOverlayEnable by remember { mutableStateOf(false) }
     val canDrawOverlays = remember(overlayRefresh) { Settings.canDrawOverlays(context) }
@@ -95,6 +105,44 @@ fun SettingsScreen(
         ActivityResultContracts.StartActivityForResult()
     ) {
         overlayRefresh++
+    }
+
+    val wakePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val micGranted = container.consentManager.hasSystemPermission(Capability.MICROPHONE)
+        val notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (micGranted && notificationsGranted) {
+            scope.launch {
+                container.consentManager.grant(Capability.MICROPHONE, GrantScope.ALWAYS)
+                container.settingsRepository.update { it.copy(wakeWordEnabled = true) }
+                WakeWordService.start(context)
+                notice = "Wake word is on. “${WakeWordSpec.PHRASE}” works with the screen on or off " +
+                    "while the ongoing notification stays visible."
+            }
+        } else {
+            scope.launch {
+                container.settingsRepository.update { it.copy(wakeWordEnabled = false) }
+            }
+            WakeWordService.stop(context)
+            notice = when {
+                !micGranted && !notificationsGranted ->
+                    "Wake word needs microphone and notification permission. Nothing is listening."
+                !micGranted ->
+                    "Microphone permission was not granted. Wake word stays off and nothing is listening."
+                else ->
+                    "Notification permission is needed for the persistent listening indicator. Wake word stays off."
+            }
+        }
+    }
+
+    fun requestWakePermissions() {
+        val permissions = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.toTypedArray()
+        wakePermissionLauncher.launch(permissions)
     }
 
     val roleManager = remember { context.getSystemService(RoleManager::class.java) }
@@ -376,6 +424,55 @@ fun SettingsScreen(
             Spacer(Modifier.height(12.dp))
 
             SectionCard(
+                title = "Wake word",
+                subtitle = "Opt-in, fully on-device listening for “${WakeWordSpec.PHRASE}” with the screen on or off."
+            ) {
+                VoiceSettingRow(
+                    title = "Listen for “${WakeWordSpec.PHRASE}”",
+                    description = when {
+                        !settings.wakeWordEnabled ->
+                            "Off. Requires always-on microphone consent, notification permission and a persistent notification."
+                        wakeStatus.listening ->
+                            "Listening on-device for “${WakeWordSpec.PHRASE}”. Audio is processed in memory only and never stored."
+                        wakeStatus.enabled && wakeStatus.pauseReason != null &&
+                            wakeStatus.pauseReason != WakePauseReason.DISABLED ->
+                            "On, but paused: ${wakeStatus.pauseReason!!.label.lowercase()}."
+                        else ->
+                            "On. Starting the on-device listener…"
+                    },
+                    icon = Icons.Outlined.Mic
+                ) {
+                    Switch(
+                        checked = settings.wakeWordEnabled,
+                        onCheckedChange = { enabled ->
+                            if (!enabled) {
+                                scope.launch {
+                                    container.settingsRepository.update { it.copy(wakeWordEnabled = false) }
+                                    WakeWordService.stop(context)
+                                    container.wakeRuntime.setListening(false, false, WakePauseReason.DISABLED)
+                                    notice = "Wake word is off. The microphone is no longer used in the background."
+                                }
+                            } else {
+                                showWakeDisclosure = true
+                            }
+                        }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Any voice can trigger it. The bundled open-source detector runs on this device; no account, " +
+                        "API key or network call is used. Listening pauses during calls, while another app uses the " +
+                        "microphone, and while the assistant is open. If the device is locked, Lucent shows " +
+                        "“Unlock to continue” and captures no command audio. After wake, speech recognition runs " +
+                        "on-device only and fails closed if unavailable.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            SectionCard(
                 title = "Assistant presentation",
                 subtitle = "How the assistant appears when another app asks for it."
             ) {
@@ -581,6 +678,54 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showWakeDisclosure) {
+        AlertDialog(
+            onDismissRequest = { showWakeDisclosure = false },
+            title = { Text("Turn on wake word?") },
+            text = {
+                Column {
+                    PrivacySummaryLine(
+                        "Always listening",
+                        "Lucent will listen for “${WakeWordSpec.PHRASE}” in a foreground service while the screen is on or off. " +
+                            "Android keeps a persistent notification visible the whole time."
+                    )
+                    PrivacySummaryLine(
+                        "On-device only",
+                        "The wake detector is bundled in the app and processed in memory. No recording is stored, " +
+                            "logged or sent. Any voice can trigger it."
+                    )
+                    PrivacySummaryLine(
+                        "Pauses",
+                        "Listening stops during calls, while another app uses the microphone, and while Lucent's assistant is open."
+                    )
+                    PrivacySummaryLine(
+                        "After wake",
+                        "Lucent opens the assistant and listens for one turn using Android's on-device speech recognizer only. " +
+                            "If on-device recognition is unavailable it fails closed instead of using the network."
+                    )
+                    PrivacySummaryLine(
+                        "Locked",
+                        "If the device is locked, Lucent shows “Unlock to continue” and captures no command audio."
+                    )
+                    PrivacySummaryLine(
+                        "Permissions",
+                        "You will be asked for microphone and notification permission. Microphone consent is kept as " +
+                            "Allow always until you revoke it in Privacy Hub or turn wake word off."
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWakeDisclosure = false
+                    requestWakePermissions()
+                }) { Text("Turn on") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWakeDisclosure = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showPrivacySummary) {
