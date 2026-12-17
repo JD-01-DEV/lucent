@@ -94,7 +94,7 @@ object WebSearch {
             .addQueryParameter("ceid", "US:en")
             .build()
         val body = get(url.toString())
-        return parseGoogleNewsRss(body).take(limit)
+        return filterRelevantNews(query, parseGoogleNewsRss(body)).take(limit)
     }
 
     private fun get(url: String): String {
@@ -131,6 +131,37 @@ internal fun mergeSearchResults(
     return merged.values
         .filter { it.title.isNotBlank() && it.url.startsWith("https://") }
         .take(limit)
+}
+
+private val QUERY_STOP_WORDS = setOf(
+    "the", "and", "for", "with", "about", "from", "that", "this", "what", "when",
+    "where", "which", "who", "how", "why", "latest", "news", "today", "current",
+    "recent", "update", "updates", "tell", "give", "show", "search", "find",
+    "please", "does", "did", "was", "were", "are", "is", "has", "have", "had"
+)
+
+/** Meaningful lowercase tokens used to check whether a result matches a query. */
+internal fun searchTokens(text: String): Set<String> =
+    Regex("[a-z0-9]+").findAll(text.lowercase())
+        .map { it.value }
+        .filter { it.length >= 3 && it !in QUERY_STOP_WORDS }
+        .toSet()
+
+/**
+ * Drops news items whose title or snippet shares no meaningful token with the
+ * query. Falls back to the unfiltered list when fewer than two items match, so
+ * a phrasing mismatch cannot empty the news side of a search.
+ */
+internal fun filterRelevantNews(
+    query: String,
+    results: List<WebSearchResult>
+): List<WebSearchResult> {
+    val wanted = searchTokens(query)
+    if (wanted.isEmpty()) return results
+    val matched = results.filter { result ->
+        searchTokens("${result.title} ${result.snippet}").any { it in wanted }
+    }
+    return if (matched.size >= 2) matched else results
 }
 
 internal fun parseWikipediaSearch(body: String): List<WebSearchResult> {

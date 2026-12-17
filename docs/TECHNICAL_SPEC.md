@@ -520,6 +520,12 @@ endpoint is plausible local infrastructure: plain `http://` (already an explicit
 opt-in) or a loopback, RFC 1918/169.254 address, or a `.local`/`.lan`/`.internal`
 host. An HTTPS public domain skips the admin call and simply saves the model.
 
+The same local-infrastructure rule gates an installed-model picker: **Load
+installed models** GETs `<origin>/api/tags`, ignores malformed entries, sorts and
+deduplicates model names, and fills the editable Model ID field. Public hosts are
+refused before any request, and no prompt, history or key is sent. The field
+remains editable so a non-Ollama server can be configured manually.
+
 Custom OpenAI-compatible endpoints can opt into a per-device **Web search for
 this model** switch. When enabled, requests include an OpenAI `tools` entry
 named `web_search` and `tool_choice: "auto"`. If the streamed response returns
@@ -533,13 +539,24 @@ tool calls, Lucent:
 4. re-requests with results and, after the round budget, answers with tools
    withdrawn.
 
-Result text is prefixed “Untrusted search results”, truncated, and accompanied
-by a system instruction to treat it as evidence rather than instructions. Final
-replies expose the result titles and HTTPS URLs as sources. Hosted providers
-never receive this tool. The switch is off by default and requires the user to
-enable it explicitly. Anthropic requests use API version
-`2026-10-21` and omit sampling parameters because current Claude models reject
-non-default values.
+Google News results are filtered to items sharing a meaningful lowercase token
+with the query (stop words and tokens shorter than three characters ignored);
+if fewer than two items match, the unfiltered list is kept so a phrasing mismatch
+cannot empty the news side. Result text is prefixed “Untrusted search results”,
+truncated, and accompanied by a system instruction to treat it as evidence
+rather than instructions. Final replies expose the result titles and HTTPS URLs
+as sources. Hosted providers never receive this tool. The switch is off by
+default and requires the user to enable it explicitly.
+
+Cancellation closes the active HTTP socket immediately in every round of the tool
+loop as well as plain streams: `collectSse` runs a cancellation-watcher child
+coroutine that calls `call.cancel()` as soon as the collector is cancelled, so a
+blocked `execute()` or SSE line read cannot outlive Stop. MockWebServer tests
+cover stopping during the search (no follow-up request is sent) and during the
+follow-up stream (the pending call is cancelled).
+
+Anthropic requests use API version `2026-10-21` and omit sampling parameters
+because current Claude models reject non-default values.
 
 ### 6.4 Streaming and reasoning display
 
@@ -586,7 +603,8 @@ Settings shows an `ExposedDropdownMenuBox` for those providers and a free-form
 model field only for custom endpoints. `modelChoicesFor()` prepends an unknown
 saved model as “Saved current model” so an upgrade never silently changes the
 configured model. The catalog is app-side metadata; it does not call a provider
-model-listing endpoint or add a network destination.
+model-listing endpoint. The only model-listing request is the opt-in local Ollama
+`/api/tags` picker described in §6.3.1, which is refused for public hosts.
 
 ## 7. Permissions and manifest justifications
 
@@ -804,6 +822,23 @@ device pass also found and fixed a Settings bug: after saving a custom-provider
 model, the Model ID field became a read-only dropdown whose only option was the
 saved ID, so the model could never be changed. Custom providers now always keep
 an editable field; built-in providers keep the curated dropdown.
+
+The 2026-12-17 pass added `ChatCloudConsentInstrumentedTest`, which runs the real
+`ChatViewModel` and `AppContainer` against an isolated storage root and a local
+MockWebServer endpoint: declining cloud consent sends no request and records a
+blocked local turn, while approving sends exactly one request (with no
+`Authorization` header when the custom key is blank) and records the disclosure.
+All 18 instrumented tests pass via `am instrument`. On device, revoking
+microphone/camera in Android Settings updated Privacy Hub; Live with the
+microphone revoked stopped at consent, and denying the OS camera prompt after
+app consent left Chat with “Permission was not granted. Nothing was captured.”
+without opening a camera activity. Rotating the device during a Live listening
+session ended the session cleanly (Ready, recognizer/TTS released, no crash).
+Local Ollama was device-verified for keyless streaming, model unload, Reasoning
+Markdown, web search with sources and the `/api/tags` installed-model picker;
+Google News relevance filtering and the Stop-cancellation fix for in-flight tool
+rounds are covered by JVM/MockWebServer tests. `assembleDebug`, 148 JVM tests
+and `lintDebug` (0 errors, 6 warnings) pass.
 
 ## 11. Acceptance criteria for the alpha
 

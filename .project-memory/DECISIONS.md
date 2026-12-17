@@ -656,3 +656,53 @@ date, status, context, decision and consequences.
 - Consequence: enabling the switch discloses that search queries leave the
   device directly (not through the model endpoint), and results may be stale or
   wrong. Search is skipped when the model chooses not to call the tool.
+
+## D-041 — Show Ollama's installed models only for local endpoints
+
+- Date: 2026-12-17
+- Status: accepted
+- Context: typing an exact Ollama model ID is error-prone, but Lucent
+  deliberately keeps the provider catalog app-side and does not call hosted
+  model-listing endpoints.
+- Decision: for custom OpenAI-compatible endpoints whose normalized base URL is
+  local/private (same `isLocalOrigin` rule as D-039), Settings offers a **Load
+  installed models** button that GETs `<origin>/api/tags`, parses sorted unique
+  model names and fills the editable Model ID field. Public hosts are refused
+  before any request; no prompt, history or key is sent.
+- Why: this removes typing mistakes for local models without adding a network
+  destination for hosted providers or changing the curated built-in dropdowns.
+- Consequence: the picker is advisory; the Model ID field stays editable so a
+  server that does not implement `/api/tags` can still be configured manually.
+
+## D-042 — Filter news results by query tokens, with a fallback
+
+- Date: 2026-12-17
+- Status: accepted
+- Context: Google News RSS can return loosely related headlines (for example
+  unrelated rumour pieces) alongside matches, which pollutes the local model's
+  untrusted tool results and displayed sources.
+- Decision: drop news items whose title/snippet shares no meaningful lowercase
+  token with the query (stop words and tokens under three characters ignored),
+  but keep the unfiltered list when fewer than two items match.
+- Why: token overlap is cheap, transparent and dependency-free; the fallback
+  avoids discarding all news when the query and headlines use different wording.
+- Consequence: Wikipedia results are unchanged; relevance is approximate and
+  still labelled untrusted and dated.
+
+## D-043 — Cancel in-flight HTTP via a cancellation watcher
+
+- Date: 2026-12-17
+- Status: accepted
+- Context: an in-flight SSE `execute()` or `readUtf8Line()` blocks the
+  coroutine; `Job.invokeOnCompletion` handlers only run once the coroutine body
+  has finished, so Stop could not close the socket until data arrived or the
+  120 s read timeout expired.
+- Decision: start a small child coroutine in `collectSse` that awaits
+  cancellation and calls `call.cancel()` in its `finally`, cancelling that child
+  when the response ends normally.
+- Why: it uses public coroutine APIs and guarantees socket closure as soon as the
+  collector is cancelled, including the second and later rounds of the
+  `web_search` tool loop.
+- Consequence: Stop/mid-stream cancellation is prompt for direct and relay
+  streams; two MockWebServer tests lock in search-loop and follow-up-stream
+  cancellation.

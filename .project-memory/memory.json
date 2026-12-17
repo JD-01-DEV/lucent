@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-14",
+  "updatedAt": "2026-12-17",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Privacy invariants are now instrumented and fail-closed on device. Next: real-key OpenRouter/OpenAI/Anthropic checks, overlay/keyguard edge cases, screen redaction on a real third-party app, and cloud-consent UI automation.",
+  "currentFocus": "Local models are first-class (Ollama installed-model picker, auto-unload, local web search) and the trust surface is verified: automated cloud-consent decline/approve tests, fail-closed microphone/camera revocation and denial, and prompt Stop cancellation. Next: real OpenAI/Anthropic keys (blocked), overlay/password redaction on a third-party screen and keyguard edge cases, camera capture/return, voice regression tests, relay hardening.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-14",
-    "unitTestCount": 111,
+    "verifiedAt": "2026-12-17",
+    "unitTestCount": 148,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug, testDebugUnitTest (111 tests) and lintDebug (0 errors, 51 warnings) passed on 2026-12-14 with Gradle 8.10.2, JDK 17 and Android SDK 35. Sixteen instrumented privacy tests passed on the RMX5250 (Android 16) via `am instrument` with randomized cache roots and Keystore aliases: encryption round-trip/tamper/wrong key, attachments, consent scopes and denial, retention and one-tap deletion. Device fail-closed pass: denied mic prompt starts nothing, backgrounding releases mic and camera and returns to a distinct Paused state, and revoking Accessibility clears screen sharing with a notice. Fixed Paused-vs-Muted labels, stale notices, a mic re-check on resume, and screen-share hysteresis. No audio, synthesized speech, camera frames, screen content or attachment plaintext is stored. GitHub Actions runs unit tests, lint and debug assemble. Secure-keyguard tile/overlay behavior, password redaction on a real third-party screen, camera-prompt denial, camera capture/return, open-mic barge-in, direct OpenAI/Anthropic/OpenRouter keys and saved-key clearing on provider switch remain unverified."
+    "note": "assembleDebug, testDebugUnitTest (148 tests) and lintDebug (0 errors, 6 warnings) passed on 2026-12-17 with Gradle 8.10.2, JDK 17 and Android SDK 35. All 18 instrumented tests passed on the RMX5250 (Android 16) via `am instrument`, including ChatCloudConsentInstrumentedTest: declining cloud consent sends zero requests and records a blocked local turn, while approving sends exactly one request (no Authorization header for a blank custom key) and records the disclosure. Device fail-closed checks: revoking microphone/camera in Android Settings updated Privacy Hub; Live with mic revoked stopped at consent; denying the OS camera prompt left Chat with no capture and no system camera; rotating during Live listening ended the session cleanly. Local models verified on device: Ollama streaming with no API key, auto-unload on model switch, Reasoning Markdown, local web search with sources, and the installed-model picker (/api/tags). OpenRouter real-key streaming verified; real OpenAI/Anthropic keys, real relay upstream, password redaction on a third-party screen, overlay over non-Settings apps/keyguard, camera capture/return and cloud vision/localization/AISeal/Nano remain unverified or not implemented."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -80,12 +80,22 @@
     "Live screen sharing via includeScreen and a local Accessibility snapshot, with a visible Sharing screen pill and no cloud path",
     "16 instrumented privacy tests with isolated storage roots and Keystore aliases",
     "fail-closed device checks for permission denial, background release and Accessibility revocation",
-    "GitHub Actions CI for JVM unit tests, lint and debug assemble"
+    "GitHub Actions CI for JVM unit tests, lint and debug assemble",
+    "OpenRouter real-key streaming verified on device (openrouter/free and a curated free model) with reasoning, model attribution and no key leakage",
+    "local Ollama support: insecure-HTTP opt-in, optional blank API key (no Authorization header), bare origin normalized to /v1, Disable model thinking (reasoning_effort=none)",
+    "best-effort Ollama model unload on model switch via native /api/generate keep_alive=0 for local/private origins",
+    "Ollama installed-model picker via /api/tags for local/private custom endpoints only",
+    "local web search tool for custom OpenAI-compatible endpoints: keyless Wikipedia + Google News RSS, relevance-filtered news with fallback, untrusted-result labelling, caps and sources",
+    "compact Markdown rendering for provider reasoning",
+    "in-flight HTTP cancellation on Stop, including web_search tool rounds, with MockWebServer tests",
+    "ChatCloudConsentInstrumentedTest (decline/approve) with AppContainer storageRoot/networkOnlineOverride seams",
+    "device-verified fail-closed microphone/camera revocation and camera runtime-prompt denial; Live rotation ends the session cleanly",
+    "148 JVM tests and 18 instrumented tests passing; lint 0 errors, 6 warnings"
   ],
   "scaffoldedOrMissing": [
     "password redaction on a real third-party screen",
     "overlay verification over a non-Settings app and above a secure keyguard",
-    "OpenAI/Anthropic reasoning display on device and real-key OpenRouter/OpenAI/Anthropic streaming tests",
+    "real-key OpenAI and Anthropic direct calls (user has no free keys)",
     "real relay streaming/upstream and mid-stream HTTP error rendering on device",
     "real Gemini Nano inference",
     "cloud vision / image understanding",
@@ -96,14 +106,11 @@
     "Quick Settings tile behavior above a secure keyguard (test device has no secure lock credential)",
     "relay authentication, rate limiting and TLS termination",
     "real model output through the relay (mock only so far)",
-    "real-key OpenRouter, OpenAI and Anthropic direct calls",
-    "clearing a saved direct key by switching providers (code path exists, device test pending)",
-    "microphone/camera denial and revoke-in-Android-Settings fail-closed tests",
-    "camera capture/return (system camera launched)",
-    "instrumented tests",
+    "camera capture/return (system camera launched; denial verified fail-closed)",
     "emulator testing (blocked: no KVM, TCG crashes)",
-    "bidirectional Gemini Live audio bridge and barge-in (voice is turn-based STT/TTS)",
-    "voice regression tests for background pause/resume, mic revocation and TTS failure"
+    "bidirectional Gemini Live audio bridge and open-mic barge-in (voice is turn-based STT/TTS)",
+    "voice regression tests for background pause/resume, mic revocation during an active conversation and TTS failure",
+    "legal review, localization and 45+ language metadata"
   ],
   "privacyInvariants": [
     "screen content and attachments never go to cloud",
@@ -122,7 +129,10 @@
     "deletion removes encrypted files and attachment ciphertext; all-data wipe also clears reminders, consent and relay settings",
     "voice audio and synthesized speech are never written to disk; transcripts are memory-only unless history + save-voice are both enabled",
     "hands-free cloud auto-approval applies only to voice turns and only when the user enables it; the global cloud opt-in still applies",
-    "over-app presentation is opt-in: the Display over other apps grant and an off-by-default setting are both required; the overlay is FLAG_SECURE, shows a generic ongoing notification, and reads the caller only on an explicit screen chip"
+    "over-app presentation is opt-in: the Display over other apps grant and an off-by-default setting are both required; the overlay is FLAG_SECURE, shows a generic ongoing notification, and reads the caller only on an explicit screen chip",
+    "local web search is off by default and sends only the search query to keyless Wikipedia/Google News endpoints; results are labelled untrusted",
+    "insecure HTTP is an off-by-default per-device opt-in for local endpoints; turning it off clears saved HTTP endpoints; hosted providers keep HTTPS bases",
+    "Ollama admin calls (unload and /api/tags listing) are refused for public hosts and carry no prompt, history or key"
   ],
   "defaults": {
     "cloudAssistantEnabled": false,
@@ -134,7 +144,10 @@
     "saveVoiceConversations": false,
     "voiceCloudAutoApprove": true,
     "autoSpeakReplies": false,
-    "assistantOverOtherApps": false
+    "assistantOverOtherApps": false,
+    "allowInsecureHttp": false,
+    "localWebSearch": false,
+    "disableModelThinking": false
   },
   "keyFiles": [
     "app/src/main/java/com/lucent/assistant/LucentApp.kt",
@@ -178,19 +191,15 @@
     "app/src/main/java/com/lucent/assistant/ui/assistant/AssistantOverlayHost.kt"
   ],
   "nextTasks": [
-    "add a small uiautomator overlay smoke script (the overlay is FLAG_SECURE)",
     "verify the overlay over a non-Settings app, password redaction on a real third-party screen, and keyguard behavior if a temporary credential is permitted",
-    "add voice regression coverage for background pause/resume, microphone revocation and TTS failure",
-    "decide whether every general (non-sensitive) cloud turn should require per-request consent",
-    "exercise OpenRouter/OpenAI/Anthropic direct modes with real keys, including model dropdowns, streaming and reasoning payloads",
-    "test clearing a saved key by switching providers and key rotation",
+    "add voice regression coverage for background pause/resume, microphone revocation during an active conversation and TTS failure",
+    "complete camera capture/return verification",
+    "exercise OpenAI and Anthropic direct modes with real keys when available (OpenAI/Anthropic keys are blocked; Gemini and OpenRouter are verified)",
     "re-check relay streaming on device after a provider switch and verify a mid-stream HTTP error",
-    "test microphone/camera denial and revoke-in-Settings fail-closed",
-    "add instrumented consent/encryption/retention/deletion tests",
-    "verify the Quick Settings tile above a secure keyguard if the user permits a temporary credential",
     "exercise a real relay upstream only after the server key and privacy review",
     "harden relay with auth, rate limiting and TLS deployment docs",
-    "decide whether to remove the unused relay /v1/live endpoint or keep it as a future bidirectional-audio seam"
+    "decide whether every general (non-sensitive) cloud turn should require per-request consent",
+    "legal review of privacy policy; cloud-vision decision; localization; AISeal/Nano SDK work"
   ],
   "environment": {
     "preinstalledBuildTools": false,
@@ -198,7 +207,7 @@
     "gradleWrapper": true,
     "gitAvailable": true,
     "deviceAvailable": true,
-    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; frosted sheet/overlay verified 2026-12-11",
+    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; latest pass 2026-12-17 (cloud-consent instrumentation, fail-closed mic/camera, Live rotation, local-model picker)",
     "emulator": "installed but blocked: no /dev/kvm or VMX/SVM; TCG ANRs and segfaults",
     "relayRuntime": "Node 26.14.0 / npm 11.21.3; relay mock runtime verified 2026-12-05"
   },

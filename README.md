@@ -8,19 +8,19 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 122 JVM tests and 16 instrumented
-> privacy tests pass, and a broad feature
-> pass has run on a physical Android 16 device as of 2026-12-14, including real
-> Gemini output through an optional direct API key, streaming replies,
-> Markdown-rendered replies, the curated model picker, the frosted-glass
+> **Alpha status:** the debug APK builds, 148 JVM tests and 18 instrumented
+> tests pass, and a broad feature pass has run on a physical Android 16 device as
+> of 2026-12-17, including real Gemini and OpenRouter output through optional
+> direct API keys, local Ollama models with an installed-model picker, unload on
+> switch, Reasoning Markdown and an opt-in local web-search tool, streaming
+> replies, Markdown-rendered replies, the curated model picker, the frosted-glass
 > assistant sheet, optional “over other apps” presentation, the floating Live
-> voice surface, and the on-device
-> Digital Assistant (app launch, reminders, alarms, timers and the Android
-> assistant role). Feature parity with Gemini is not claimed. The reference relay
-> is still mock-only until a server key is set; a real Gemini Live audio bridge,
-> Gemini Nano, cloud vision, AISeal and app integrations are scaffolded or
-> documented only. See `.project-memory/PROJECT_STATE.md` before relying on
-> anything.
+> voice surface, and the on-device Digital Assistant (app launch, reminders,
+> alarms, timers and the Android assistant role). Feature parity with Gemini is
+> not claimed. The reference relay is still mock-only until a server key is set;
+> a real Gemini Live audio bridge, Gemini Nano, cloud vision, AISeal and app
+> integrations are scaffolded or documented only. See
+> `.project-memory/PROJECT_STATE.md` before relying on anything.
 
 ## What works
 
@@ -161,7 +161,7 @@ sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings�
 app/                 Android application
   src/main/java/     Kotlin source
   src/test/java/     JVM unit tests for routing, providers, retention, Markdown and assistant commands
-  src/androidTest/   Instrumented privacy tests (isolated cache roots, unique Keystore aliases)
+  src/androidTest/   Instrumented privacy and cloud-consent tests (isolated roots, unique Keystore aliases)
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation
@@ -259,18 +259,25 @@ local model stays in memory. The unload is best effort and is skipped for public
 HTTPS hosts: if the server is not Ollama or the model is already gone, saving
 still succeeds.
 
+For local/private custom OpenAI-compatible endpoints, **Load installed models**
+reads the Ollama server’s `/api/tags` list (no prompt or key, refused for public
+hosts) and lets you pick a model instead of typing its exact ID; the Model ID
+field stays editable.
+
 Local models can opt into a **Web search for this model** switch (off by
 default). When it is on, Lucent offers a `web_search` tool to the model; if the
 model asks for it, the query goes directly from the device to keyless public
 endpoints (Wikipedia search and Google News RSS). Search results are labelled
-untrusted, capped, and shown as sources under the reply. Prompts and history are
-still sent only to the configured local endpoint; this path is not available to
-hosted providers.
+untrusted, capped, news results with no query overlap are filtered out (with a
+fallback so the news side cannot empty), and titles/links are shown as sources
+under the reply. Prompts and history are still sent only to the configured local
+endpoint; this path is not available to hosted providers.
 
 Built-in providers show a curated dropdown of current models with a short note;
 an unknown model saved by an earlier build stays selectable as “Saved current
 model”, so upgrades never silently change it. Custom endpoints keep manual model
-entry because their catalog is provider-defined.
+entry because their catalog is provider-defined (with the local Ollama picker
+above as an optional shortcut).
 
 The key is encrypted in `privacy-settings.enc` with AES-256-GCM and an Android
 Keystore key. It is never logged, never placed in a URL, and is cleared when the

@@ -1,11 +1,19 @@
 package com.lucent.assistant.core.inference
 
 import com.lucent.assistant.core.model.CloudProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -359,5 +367,47 @@ class DirectGatewayStreamTest {
         assertEquals(1, events.size)
         assertTrue(events.single() is CloudStreamEvent.Failure)
         assertFalse((events.single() as CloudStreamEvent.Failure).userMessage.isBlank())
+    }
+
+    @Test
+    fun `stopping during a web search cancels the tool loop before another request`() = runBlocking {
+        server.enqueue(toolCallStream("tokyo time"))
+        val searchStarted = CompletableDeferred<Unit>()
+
+        val job = launch(Dispatchers.Default) {
+            DirectApiCloudGateway(OkHttpClient()).streamWithSearch(
+                localRequest(),
+                listOf(CloudMessage("user", "What is current in Tokyo?"))
+            ) {
+                searchStarted.complete(Unit)
+                awaitCancellation()
+            }.toList()
+        }
+
+        withTimeout(5_000) { searchStarted.await() }
+        withTimeout(2_000) { job.cancelAndJoin() }
+
+        assertTrue(job.isCancelled)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `stopping during the follow-up stream cancels the pending HTTP call`() = runBlocking {
+        server.enqueue(toolCallStream("tokyo time"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        val job = launch(Dispatchers.Default) {
+            DirectApiCloudGateway(OkHttpClient()).streamWithSearch(
+                localRequest(),
+                listOf(CloudMessage("user", "What is current in Tokyo?"))
+            ) { Result.success(emptyList()) }.toList()
+        }
+
+        // The follow-up request reaches the server and never gets response headers.
+        val first = withTimeout(5_000) { server.takeRequest(5, TimeUnit.SECONDS) }
+        val second = withTimeout(5_000) { server.takeRequest(5, TimeUnit.SECONDS) }
+        assertTrue(first != null && second != null)
+        withTimeout(2_000) { job.cancelAndJoin() }
+        assertTrue(job.isCancelled)
     }
 }

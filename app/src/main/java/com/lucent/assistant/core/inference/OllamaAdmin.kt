@@ -2,7 +2,13 @@ package com.lucent.assistant.core.inference
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -13,8 +19,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Small admin surface for Ollama's native API. It is used only for a
- * user-configured local endpoint: asking Ollama to release a model that is no
- * longer selected. No prompt content or API key is sent here.
+ * user-configured local endpoint: listing installed models for the model picker
+ * and asking Ollama to release a model that is no longer selected. No prompt
+ * content or API key is sent here.
  */
 object OllamaAdmin {
 
@@ -92,6 +99,56 @@ object OllamaAdmin {
             }.getOrDefault(false)
         }
 
+    /**
+     * Lists the models installed on a local/LAN Ollama server so the user can
+     * pick one instead of typing its exact ID. Never talks to public hosts.
+     */
+    suspend fun listModels(baseUrl: String): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            if (!isLocalOrigin(baseUrl)) {
+                return@withContext Result.failure(
+                    IllegalArgumentException(
+                        "Model listing is only available for local or private-network endpoints."
+                    )
+                )
+            }
+            val native = nativeBase(baseUrl)
+                ?: return@withContext Result.failure(
+                    IllegalArgumentException("The endpoint URL is not valid.")
+                )
+            runCatching {
+                val request = Request.Builder()
+                    .url("$native/api/tags")
+                    .header("Accept", "application/json")
+                    .header("User-Agent", USER_AGENT)
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("Ollama returned HTTP ${response.code}.")
+                    }
+                    parseOllamaTags(response.body?.string().orEmpty())
+                }
+            }
+        }
+
     private const val USER_AGENT = "Lucent-Android/OllamaAdmin"
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+}
+
+/** Parses Ollama's `/api/tags` response into sorted, unique model names. */
+internal fun parseOllamaTags(body: String): List<String> {
+    val root = runCatching {
+        Json.parseToJsonElement(body).jsonObject
+    }.getOrNull() ?: return emptyList()
+    return root["models"]
+        ?.jsonArray
+        ?.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val name = item["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            name.takeIf { it.isNotBlank() }
+        }
+        .orEmpty()
+        .distinct()
+        .sorted()
 }

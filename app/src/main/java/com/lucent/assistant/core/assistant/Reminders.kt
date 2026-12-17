@@ -71,11 +71,12 @@ internal fun snoozedReminder(
  * kept in the same AES-GCM envelope as chats. Only an opaque id is handed to
  * WorkManager; the worker reads the text from this encrypted store.
  */
-class ReminderRepository(context: Context) {
+class ReminderRepository(context: Context, root: java.io.File = context.filesDir) {
     private val store = EncryptedJsonStore(
         context = context,
         fileName = "reminders.enc",
-        serializer = ReminderArchive.serializer()
+        serializer = ReminderArchive.serializer(),
+        root = root
     )
     private val mutex = Mutex()
     private val _reminders = MutableStateFlow<List<Reminder>>(emptyList())

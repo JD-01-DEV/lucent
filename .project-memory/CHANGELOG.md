@@ -480,3 +480,43 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   empty-content assistant tool-call messages through request sanitisation.
 - 141 JVM tests, lint (0 errors) and `assembleDebug` pass; device-verified
   Ollama streaming, auto-unload, Reasoning Markdown and local web search.
+
+## 2026-12-17 — Cloud-consent automation, fail-closed checks and local polish
+
+- Added `ChatCloudConsentInstrumentedTest` (2 tests) using the real
+  `ChatViewModel` and `AppContainer` with an isolated storage root, an injected
+  online override and a local MockWebServer as the custom endpoint. Declining the
+  cloud consent sends zero requests and records a blocked local turn; approving
+  sends exactly one request (with no `Authorization` header when the custom key
+  is blank) and records the disclosure. Added `AppContainer(context, storageRoot,
+  networkOnlineOverride)` and `ReminderRepository(context, root)` seams plus an
+  `androidTest` MockWebServer dependency; production defaults are unchanged.
+- Device-verified fail-closed permission and voice checks: revoking microphone
+  and camera in Android Settings updated Privacy Hub to "Revoked in Android
+  Settings" / "Not granted"; starting Live with the microphone revoked stopped at
+  the consent dialog and started nothing; choosing "Allow once" for a photo with
+  OS camera permission denied surfaced Android's runtime prompt, and denying it
+  stayed in Chat with "Permission was not granted. Nothing was captured." and
+  opened no camera activity. Rotating the device during a Live listening session
+  ended the session cleanly (Ready, recognizer/TTS released, no crash).
+- Added an installed-model picker for local/private Ollama endpoints:
+  **Load installed models** calls `<origin>/api/tags` (no prompt or key, refused
+  for public hosts), lists sorted unique names and fills the Model ID field.
+  Device-verified: the picker listed all nine installed models and selected
+  `qwen3.5:9b`; the switch released the previously loaded model and `/api/ps`
+  was empty.
+- Filtered Google News RSS results by query-token relevance (with a
+  two-result fallback so phrasing mismatches cannot empty the news side) and
+  added five JVM tests covering relevance, fallback, tokenizer, Ollama tag
+  parsing and local-only listing.
+- **Fixed Stop/cancellation during the tool loop:** `collectSse` registered
+  `invokeOnCompletion`, which only fires after the coroutine body returns, so an
+  in-flight `execute()` or `readUtf8Line()` could stay blocked after Stop until
+  the server sent data or timed out. A child cancellation watcher now calls
+  `call.cancel()` as soon as cancellation starts. Added two MockWebServer tests:
+  stopping during the search stops the loop before another request, and stopping
+  during the follow-up stream cancels the pending HTTP call.
+- `assembleDebug`, `lintDebug` (0 errors, 6 warnings) and 148 JVM tests pass; all
+  18 instrumented tests pass on the RMX5250 (Android 16) via `am instrument`.
+  Camera and microphone permissions were restored and Accessibility re-enabled
+  after the device pass.

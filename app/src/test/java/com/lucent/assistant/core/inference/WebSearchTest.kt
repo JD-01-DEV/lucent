@@ -1,5 +1,6 @@
 package com.lucent.assistant.core.inference
 
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -124,4 +125,69 @@ class WebSearchTest {
         assertTrue(!OllamaAdmin.isLocalOrigin("https://api.example.com/v1"))
         assertTrue(!OllamaAdmin.isLocalOrigin("https://8.8.8.8/v1"))
     }
+
+    @Test
+    fun `google news results without query overlap are dropped when enough match`() {
+        val news = listOf(
+            newsResult("Android 17: Official features and everything we know", "1"),
+            newsResult("Android 18: Surprise early release", "2"),
+            newsResult("Will 2027's anniversary iPhone be worth the wait?", "3"),
+            newsResult("DJI Osmo Action 7 rumors and release date", "4")
+        )
+
+        val filtered = filterRelevantNews("Latest news about Android 17", news)
+
+        assertEquals(
+            listOf(
+                "Android 17: Official features and everything we know",
+                "Android 18: Surprise early release"
+            ),
+            filtered.map { it.title }
+        )
+    }
+
+    @Test
+    fun `news filter falls back when fewer than two results match`() {
+        val news = listOf(
+            newsResult("Argentina wins the final", "1"),
+            newsResult("Match report", "2")
+        )
+
+        assertEquals(news, filterRelevantNews("World Cup 2026 champion", news))
+    }
+
+    @Test
+    fun `query tokens ignore filler words and short numbers`() {
+        assertEquals(
+            setOf("tokyo", "population"),
+            searchTokens("What is the latest news about Tokyo population in 17?")
+        )
+        assertEquals(emptySet<String>(), searchTokens("latest news about the"))
+    }
+
+    @Test
+    fun `ollama tags json becomes sorted unique model names`() {
+        val names = parseOllamaTags(
+            """{"models":[{"name":"qwen3.5:4b"},{"name":"gemma4:e4b"},{"name":"qwen3.5:4b"},{"name":""}]}"""
+        )
+
+        assertEquals(listOf("gemma4:e4b", "qwen3.5:4b"), names)
+        assertTrue(parseOllamaTags("not json").isEmpty())
+        assertTrue(parseOllamaTags("""{"models":[]}""").isEmpty())
+    }
+
+    @Test
+    fun `model listing is refused for public hosts`() = runBlocking {
+        val result = OllamaAdmin.listModels("https://api.example.com/v1")
+
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("local or private"))
+    }
+
+    private fun newsResult(title: String, id: String) = WebSearchResult(
+        title = title,
+        url = "https://news.example.com/$id",
+        snippet = "Example Publisher · Dec 16",
+        source = "Google News"
+    )
 }

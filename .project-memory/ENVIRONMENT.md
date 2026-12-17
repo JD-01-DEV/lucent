@@ -150,7 +150,13 @@ Device-testing notes:
   uninstalls the app and wipes local data.
 - `adb shell pm grant|revoke` runtime permissions and `appops set` are blocked for
   the shell user on this ROM (`SecurityException`). Revoke permissions through
-  Settings → App info → Permissions, or the Privacy Hub "Manage" links.
+  Settings → App info → Permissions, or the Privacy Hub "Manage" links. Use
+  `adb shell dumpsys package com.lucent.assistant.debug | grep "permission.*: granted"`
+  to confirm the resulting state before and after a test.
+- `adb install -r` (and reinstall) disables the Accessibility service on this
+  ROM. Re-enable it after installing:
+  `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
+  plus `accessibility_enabled 1`.
 - `am force-stop` also disables the package's Accessibility service on this ROM.
   Re-enable it *after* launching the app:
   `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
@@ -170,21 +176,23 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-14 (Gradle 8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed**, 111 tests: 8 router, 19 cloud-provider,
-  9 streaming, 6 local-engine/classifier, 5 relay-URL-policy, 3 retention-cutoff,
-  2 retention-load-order, 7 Markdown parser, 4 Markdown inline, 5 speech
-  text/chunking, 17 Digital Assistant parser/action, 7 app matcher, 4 reminder
-  retention/snooze, 8 Live visual-state, 7 consent-ledger.
-- `lintDebug`: **passed** on 2026-12-14 with 0 errors and 51 warnings (dependency
-  updates including CameraX version availability, Compose style, and
-  frequently-changing-state performance warnings). Re-run after UI changes.
+- `assembleDebug`: **passed** on 2026-12-17 (Gradle 8.10.2, JDK 17, SDK 35).
+- `testDebugUnitTest`: **passed** on 2026-12-17, 148 tests across router/consent
+  disclosure, cloud providers and URL policy, MockWebServer direct SSE and tool
+  loop (including cancellation), streaming parsing/requests, local engine and
+  classifier, relay URL policy, retention, Markdown, speech text/chunking,
+  Digital Assistant/app matcher/reminders, Live visual state, web-search parsing
+  and relevance filtering, and Ollama `/api/tags` parsing.
+- `lintDebug`: **passed** on 2026-12-17 with 0 errors and 6 warnings
+  (dependency-version suggestions; see the HTML/XML report). Re-run after UI
+  changes.
 - `connectedDebugAndroidTest` was **not used** after the first attempt: it
-  uninstalls the app and wipes local data. Instead, 16 instrumented tests passed
+  uninstalls the app and wipes local data. Instead, 18 instrumented tests passed
   on the RMX5250 via `am instrument` (encryption round-trip/tamper/wrong key,
-  attachments, consent scopes and denial, retention and deletion), with isolated
-  cache roots and Keystore aliases. Verify app storage after the run with
-  `run-as`; only encrypted app files and normal WorkManager databases remain.
+  attachments, consent scopes and denial, retention and deletion, and
+  `ChatCloudConsentInstrumentedTest` decline/approve), with isolated cache roots
+  and Keystore aliases. Verify app storage after the run with `run-as`; only
+  encrypted app files and normal WorkManager databases remain.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,
@@ -227,6 +235,18 @@ for normal development.
   `openrouter/free` and a dropdown-selected free model streamed real replies with
   reasoning and model attribution. No `sk-or-v1-` string appeared in app files or
   logcat. OpenAI/Anthropic remain untested because no free key is available.)*
+  *(2026-12-16/17: Ollama at `http://10.70.123.145:11434/v1` was verified keyless
+  with streaming replies, auto-unload on model switch, Reasoning Markdown, local
+  web search with six sources, and the `/api/tags` installed-model picker (nine
+  models listed; selecting `qwen3.5:9b` saved and left `/api/ps` empty).
+  Fail-closed checks: revoking mic/camera in Android Settings updated Privacy
+  Hub; Live with the mic revoked stopped at consent; with the OS camera denied,
+  app consent → Android runtime prompt → “Don't allow” showed “Permission was not
+  granted. Nothing was captured.” and opened no camera activity; rotating during
+  Live listening ended the session at Ready without a crash. Permissions were
+  restored and Accessibility re-enabled after the install. Camera capture/return,
+  password redaction on a third-party screen, overlay beyond Settings/keyguard,
+  and real OpenAI/Anthropic keys remain pending.)*
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

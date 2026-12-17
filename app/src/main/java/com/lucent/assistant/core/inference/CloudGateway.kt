@@ -9,13 +9,16 @@ import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.PrivacySettings
 import com.lucent.assistant.core.model.Source
 import com.lucent.assistant.core.privacy.RelayUrlPolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -1304,8 +1307,17 @@ private suspend fun collectSse(
     emitDelta: suspend (CloudStreamDelta) -> Unit
 ): StreamOutcome {
     val call = client.newCall(request)
-    val cancellation = currentCoroutineContext()[Job]?.invokeOnCompletion {
-        runCatching { call.cancel() }
+    // A child watcher runs as soon as cancellation starts, so an in-flight
+    // execute() or readUtf8Line() is unblocked immediately by closing the
+    // socket. invokeOnCompletion would only fire after this body returns.
+    val cancelWatcher = CoroutineScope(currentCoroutineContext()).launch(
+        start = CoroutineStart.UNDISPATCHED
+    ) {
+        try {
+            awaitCancellation()
+        } finally {
+            runCatching { call.cancel() }
+        }
     }
     val text = StringBuilder()
     val reasoning = StringBuilder()
@@ -1373,7 +1385,7 @@ private suspend fun collectSse(
             failure = "Could not reach $providerLabel. Check your connection and try again. Nothing was retried."
         )
     } finally {
-        cancellation?.dispose()
+        cancelWatcher.cancel()
     }
 }
 

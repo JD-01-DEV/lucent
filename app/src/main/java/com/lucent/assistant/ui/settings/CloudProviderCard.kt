@@ -15,6 +15,7 @@ import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Warning
@@ -86,6 +87,12 @@ fun CloudProviderCard(
     }
     var modelMenuOpen by remember { mutableStateOf(false) }
     var modelError by remember { mutableStateOf<String?>(null) }
+    var installedModels by remember(settings.cloudProvider, settings.apiBaseUrl) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    var installedMenuOpen by remember { mutableStateOf(false) }
+    var modelsBusy by remember { mutableStateOf(false) }
+    var modelsError by remember { mutableStateOf<String?>(null) }
     val modelChoices = remember(settings.cloudProvider, settings.apiModel) {
         CloudProviders.modelChoicesFor(settings.cloudProvider, settings.apiModel)
     }
@@ -103,6 +110,17 @@ fun CloudProviderCard(
         )
     }
     var fieldError by remember { mutableStateOf<String?>(null) }
+    val normalizedBaseInput = remember(baseUrlInput, settings.allowInsecureHttp) {
+        if (baseUrlInput.isBlank()) {
+            null
+        } else {
+            ApiUrlPolicy.normalizeBase(baseUrlInput, settings.allowInsecureHttp).getOrNull()
+        }
+    }
+    val canListInstalledModels = spec.custom &&
+        spec.protocol == CloudProtocol.OPENAI &&
+        normalizedBaseInput != null &&
+        OllamaAdmin.isLocalOrigin(normalizedBaseInput)
 
     fun selectProvider(provider: CloudProvider) {
         menuOpen = false
@@ -485,6 +503,94 @@ fun CloudProviderCard(
                             }
                         )
                     }
+                )
+            }
+            if (canListInstalledModels) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val base = normalizedBaseInput ?: return@OutlinedButton
+                            scope.launch {
+                                modelsBusy = true
+                                modelsError = null
+                                OllamaAdmin.listModels(base).fold(
+                                    onSuccess = { models ->
+                                        installedModels = models
+                                        installedMenuOpen = models.isNotEmpty()
+                                        onNotice(
+                                            if (models.isEmpty()) {
+                                                "The Ollama server reported no installed models."
+                                            } else {
+                                                "Found ${models.size} installed model(s) on the local server."
+                                            }
+                                        )
+                                    },
+                                    onFailure = { error ->
+                                        installedModels = emptyList()
+                                        modelsError = error.message ?: "Could not list installed models."
+                                    }
+                                )
+                                modelsBusy = false
+                            }
+                        },
+                        enabled = !modelsBusy
+                    ) {
+                        Icon(
+                            Icons.Outlined.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (modelsBusy) "Loading models…" else "Load installed models")
+                    }
+                    if (installedModels.isNotEmpty()) {
+                        Box {
+                            OutlinedButton(
+                                onClick = { installedMenuOpen = true },
+                                enabled = !modelsBusy
+                            ) {
+                                Text("Pick model (${installedModels.size})")
+                                Icon(
+                                    Icons.Outlined.ArrowDropDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = installedMenuOpen,
+                                onDismissRequest = { installedMenuOpen = false }
+                            ) {
+                                installedModels.forEach { name ->
+                                    DropdownMenuItem(
+                                        text = { Text(name, style = MaterialTheme.typography.bodyMedium) },
+                                        onClick = {
+                                            modelInput = name
+                                            modelError = null
+                                            installedMenuOpen = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                modelsError?.let { message ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        message,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Reads installed model names from the local Ollama server (/api/tags). No prompt or key is sent.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             if (spec.custom && spec.protocol == CloudProtocol.OPENAI) {

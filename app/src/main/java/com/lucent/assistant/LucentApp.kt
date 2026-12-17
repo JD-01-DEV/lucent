@@ -59,7 +59,19 @@ class LucentApp : Application() {
  * small, and keeping it explicit makes privacy-critical construction order easy
  * to audit.
  */
-class AppContainer(context: Context) {
+class AppContainer(
+    context: Context,
+    /**
+     * Storage root for every encrypted repository. Instrumented tests pass an
+     * isolated cache directory so they can never touch real Lucent data.
+     */
+    storageRoot: java.io.File = context.filesDir,
+    /**
+     * Test-only seam for deterministic routing. Production leaves this null and
+     * consults the real connectivity state.
+     */
+    networkOnlineOverride: (() -> Boolean)? = null
+) {
     val appContext = context.applicationContext
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val assistantInvocation = AssistantInvocationBus()
@@ -71,13 +83,13 @@ class AppContainer(context: Context) {
         _dataDeletionEvents.tryEmit(Unit)
     }
 
-    val settingsRepository = PrivacySettingsRepository(appContext)
-    val chatRepository = ChatRepository(appContext)
-    val activityRepository = ActivityRepository(appContext)
-    val reminderRepository = ReminderRepository(appContext)
+    val settingsRepository = PrivacySettingsRepository(appContext, storageRoot)
+    val chatRepository = ChatRepository(appContext, storageRoot)
+    val activityRepository = ActivityRepository(appContext, storageRoot)
+    val reminderRepository = ReminderRepository(appContext, storageRoot)
     val reminderScheduler = ReminderScheduler(appContext)
 
-    private val attachmentStore = EncryptedAttachmentStore(appContext)
+    private val attachmentStore = EncryptedAttachmentStore(appContext, root = storageRoot)
     val attachmentManager = AttachmentManager(appContext, attachmentStore)
 
     val consentManager = ConsentManager(appContext, settingsRepository)
@@ -89,7 +101,7 @@ class AppContainer(context: Context) {
     private val router = InferenceRouter(
         settingsProvider = { settingsRepository.settings.value },
         onDeviceGenerativeAvailable = { nano.isAvailable() },
-        networkOnline = { networkMonitor.isOnline() }
+        networkOnline = { networkOnlineOverride?.invoke() ?: networkMonitor.isOnline() }
     )
     val orchestrator = AssistantOrchestrator(
         settings = settingsRepository,

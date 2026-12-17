@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-15
+Last updated: 2026-12-17
 
 ## One-line status
 
@@ -14,13 +14,18 @@ dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
 Auto-speak toggle, and hands-free STT/TTS voice conversation on Live and in the
 assistant; Live now presents as a dark floating voice surface with a state-aware
 waveform, local-only camera preview and screen-context sharing.
-The debug app builds, 125 JVM tests and 16 instrumented privacy tests pass, lint
-has 0 errors, and a broad feature pass has
-run on a physical Android 16 device, including real Gemini output through an
-encrypted direct API key, incremental streaming, the collapsible Reasoning
-section, Stop mid-stream, Markdown rendering, the Gemini model dropdown, consent
-scopes, encrypted persistence, deletion, hands-free voice conversation, and assistant app
-launch/reminders/alarms/timers plus the Android assistant role. The 2026-12-08
+The debug app builds, 148 JVM tests and 18 instrumented tests pass, lint has
+0 errors (6 warnings), and a broad feature pass has run on a physical Android 16
+device, including real Gemini and OpenRouter output through encrypted direct API
+keys, local Ollama models (no key, installed-model picker, unload on switch,
+Reasoning Markdown, local web search with sources), incremental streaming, the
+collapsible Reasoning section, Stop mid-stream, Markdown rendering, the curated
+model dropdown, consent scopes, encrypted persistence, deletion, hands-free voice
+conversation, and assistant app launch/reminders/alarms/timers plus the Android
+assistant role. The 2026-12-17 pass added an instrumented cloud-consent
+decline/approve test, fail-closed mic/camera revocation and camera-prompt denial
+checks, a clean Live session end on rotation, and a Stop-cancellation fix for
+in-flight HTTP/tool rounds. The 2026-12-08
 polish pass added ambiguous-app selection, private reminder notifications with
 Done/Snooze, notification-denial handling, a verified Doze-delayed delivery, and
 an “Ask Lucent” Quick Settings tile. The 2026-12-10 voice pass replaced the
@@ -40,17 +45,16 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
 
 - `./gradlew assembleDebug` — **passed**; debug APK ~64 MB at
   `app/build/outputs/apk/debug/app-debug.apk`.
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-15, 125 tests:
-  9 router (including HTTP-transport disclosure), 24 cloud-provider (including
-  provider-switch key clearing and HTTP opt-in), 7 direct-gateway SSE
-  (MockWebServer), 9 streaming parser/request,
-  6 local-engine/classifier, 6 relay-URL-policy, 3 retention-cutoff,
-  2 retention-load-order, 7 Markdown parser, 4 Markdown inline,
-  5 speech text/chunking, 17 Digital Assistant parser/action, 7 app matcher,
-  4 reminder retention/snooze, 8 Live visual-state.
-- `./gradlew lintDebug` — **passed** on 2026-12-15 with 0 errors and 56 warnings
-  (dependency-version suggestions; see `ENVIRONMENT.md`).
-  Re-run after UI changes.
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-17, 148 tests, including
+  router/consent disclosure, cloud-provider/URL policy, MockWebServer direct SSE
+  and tool-loop cancellation, streaming parser/request, local engine/classifier,
+  Markdown, speech, Digital Assistant/app matcher/reminders, Live visual-state,
+  web-search parsing/relevance filtering and Ollama tag listing.
+- `./gradlew lintDebug` — **passed** on 2026-12-17 with 0 errors and 6 warnings
+  (dependency-version suggestions; see `ENVIRONMENT.md`). Re-run after UI changes.
+- **Instrumented suite — passed** on 2026-12-17: 18 tests via `am instrument`
+  (crypto, data lifecycle, consent manager and cloud-consent decline/approve),
+  using isolated cache roots and Keystore aliases.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
   2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
@@ -98,13 +102,14 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   granted), the “Sharing screen” pill and a local screen reply for an
   `includeScreen` turn, and the ended state. Accessibility was re-enabled after
   reinstall. Frames, audio and screen text were not stored.
-- **Not verified:** direct OpenRouter/OpenAI/Anthropic requests with real keys,
-  real relay upstream, an open-microphone barge-in/Gemini Live audio bridge,
-  power-button assistant invocation (OEM-reserved on the test device), Quick
-  Settings tile behavior above a secure keyguard (the test device has no secure
-  lock credential), camera capture/return, password-redaction on a real
-  third-party screen, overlay behavior above a secure keyguard, relay
-  auth/TLS/rate limiting, real Nano/vision/OAuth/AISeal, and release signing.
+- **Not verified:** direct OpenAI/Anthropic requests with real keys (Gemini and
+  OpenRouter are device-verified), real relay upstream, an open-microphone
+  barge-in/Gemini Live audio bridge, power-button assistant invocation
+  (OEM-reserved on the test device), Quick Settings tile behavior above a secure
+  keyguard (the test device has no secure lock credential), camera capture/return,
+  password-redaction on a real third-party screen, overlay over a non-Settings
+  app or above a secure keyguard, relay auth/TLS/rate limiting, real
+  Nano/vision/OAuth/AISeal, localization, and release signing.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -606,6 +611,45 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   web-search switch is on and model thinking is disabled again, matching the
   intentional device state.
 
+## Trust verification and local-model polish (2026-12-17)
+
+- **Cloud-consent instrumentation:** added `ChatCloudConsentInstrumentedTest`
+  (2 tests) driving the real `ChatViewModel` and `AppContainer` with an isolated
+  storage root, an injected online override and a loopback MockWebServer as a
+  custom OpenAI-compatible endpoint. Declining cloud consent sent zero requests
+  and recorded a blocked local turn; approving sent exactly one request (with no
+  `Authorization` header because the custom key was blank) and recorded the
+  disclosure. Production wiring is unchanged (`storageRoot` defaults to
+  `filesDir`, `networkOnlineOverride` defaults to the platform check).
+- **Fail-closed device checks:** revoking microphone and camera in Android
+  Settings updated Privacy Hub to “Revoked in Android Settings” / “Not granted”.
+  Starting Live with the microphone revoked stopped at the consent dialog and
+  started nothing. With OS camera permission denied, “Take photo” → app consent
+  “Allow once” → Android runtime prompt → “Don't allow” stayed in Chat with
+  “Permission was not granted. Nothing was captured.” and opened no camera
+  activity. Permissions were restored to “Allow only while using the app”.
+- **Voice config change:** rotating the device during a Live listening session
+  ended the session cleanly with the waveform back at Ready, no active
+  recognizer/TTS, and no crash. Session resume after rotation is not implemented.
+- **Ollama installed-model picker:** local/private custom OpenAI-compatible
+  endpoints show **Load installed models**, which GETs `<origin>/api/tags`,
+  refuses public hosts, and offers sorted unique names in a dropdown that fills
+  the editable Model ID field. Device check listed all nine installed models;
+  selecting `qwen3.5:9b` saved it and released the previously loaded model
+  (`/api/ps` empty).
+- **News relevance filter:** Google News RSS items are filtered by meaningful
+  query-token overlap (stop words/short tokens ignored), falling back to the
+  unfiltered list when fewer than two items match. Five new JVM tests cover
+  relevance, fallback, tokenization, Ollama tag parsing and local-only listing.
+- **Stop cancellation fix:** `collectSse` now uses a cancellation-watcher child
+  coroutine that calls `call.cancel()` immediately on cancellation; the previous
+  `invokeOnCompletion` handler only ran after the blocking call finished, so Stop
+  could leave an HTTP read/execute pending until the server spoke or timed out.
+  Two MockWebServer tests verify that stopping during a web search prevents the
+  next request and stopping during the follow-up stream cancels the pending call.
+- **Totals:** 148 JVM tests, 18 instrumented tests, lint 0 errors (6 warnings),
+  `assembleDebug` passes and installs. Accessibility was re-enabled after install.
+
 ## Partial / scaffolded
 
 - **Voice conversation:** turn-based STT/TTS verified on the physical device,
@@ -624,12 +668,15 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   there is no background capture, accessibility shortcut or automation.
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
   consent, encrypted key storage, the model dropdown, streaming replies and
-  provider reasoning. The relay path is mock-verified only, including its SSE
-  stream framing. The OpenAI-compatible SSE path is now device-verified against a
-  local mock (streaming text, Reasoning section, mid-stream error, HTTP 500,
-  redacted key, no key in the URL); Anthropic thinking deltas are covered by JVM
-  network tests. Direct OpenRouter/OpenAI/Anthropic real-key calls, their live
-  model catalogs, OAuth, user auth and production relay hardening are not done.
+  provider reasoning. OpenRouter is device-verified with a real key
+  (`openrouter/free` and a curated free model). Local Ollama is device-verified
+  keyless over the insecure-HTTP opt-in, with auto-unload, Reasoning Markdown,
+  local web search and an installed-model picker; the mock-based OpenAI-compatible
+  SSE path, key redaction and mid-stream errors are also verified. The relay path
+  is mock-verified only, including its SSE stream framing. Anthropic thinking
+  deltas and OpenAI tool/stream paths are covered by JVM/MockWebServer tests.
+  Direct OpenAI/Anthropic real-key calls, OAuth, user auth, cloud vision and
+  production relay hardening are not done.
 - **Third-party integrations:** no OAuth. The Digital Assistant executes standard
   Android intents and local reminders, but it cannot read or modify another app's
   content or automate its UI.
@@ -664,28 +711,23 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 1. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
-2. Run the remaining provider trust pass with real keys: OpenRouter, OpenAI and
-   Anthropic direct modes, their model dropdowns, GPT reasoning payloads and
-   Claude sampling/thinking compatibility. The mock/SSE path, mid-stream errors,
-   key redaction and clearing a saved key by provider switch are now verified.
-3. Decide whether general (non-sensitive) cloud turns should also require
-   per-request consent. The 2026-12-09 audit found no bypass: general prompts use
-   the one-time cloud disclosure, and “remember to …”/“don’t forget to …” now stay
-   local, but the user-facing distinction is subtle. Keep the sensitive-only model
-   unless this policy is deliberately changed.
-4. Complete camera capture/return; the legacy `/v1/live` PCM endpoint is unused
-   and should either be removed from the relay or kept documented as a future
-   bidirectional-audio seam.
-5. Exercise a real relay upstream only after the missing server key and privacy
+2. Complete camera capture/return and add voice regression tests for background
+   pause/resume, microphone revocation during an active conversation, and TTS
+   failure.
+3. Exercise OpenAI and Anthropic direct modes with real keys when available
+   (Gemini and OpenRouter are verified; mock/SSE paths cover OpenAI/Anthropic).
+4. Exercise a real relay upstream only after the missing server key and privacy
    review; keep mock-mode claims explicit.
-6. Harden the relay with authentication, rate limiting and a TLS deployment
+5. Harden the relay with authentication, rate limiting and a TLS deployment
    example.
-7. Pin a Gemini Nano preview SDK only when terms and device support are verified.
+6. Decide whether general (non-sensitive) cloud turns should also require
+   per-request consent; keep the sensitive-only model unless deliberately changed.
+7. Deferred: cloud-vision design, localization/45+ languages, AISeal/Nano SDKs,
+   legal policy review, and removing or documenting the legacy `/v1/live` relay
+   endpoint.
 8. If the user permits a temporary secure lock credential, verify the Quick
    Settings tile’s `unlockAndRun` behavior above a secure keyguard and the overlay
    not appearing above the keyguard; otherwise keep the limitation documented.
-9. Add a small manual overlay regression script (invoke over Settings, type, chip,
-   photo, back) because the window is FLAG_SECURE and cannot be screenshotted.
 
 ## Defaults
 
@@ -697,7 +739,8 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
   provider switch. Cloud endpoints require HTTPS by default; HTTP is accepted
   only for debug loopback or when the user explicitly enables insecure HTTP for
-  a trusted local endpoint.
+  a trusted local endpoint. Local web search and “Disable model thinking” are
+  off by default.
 - Assistant commands parse on-device; side-effecting actions require confirmation.
   Ambiguous app names require an explicit choice. Reminder text is encrypted and
   delivered through WorkManager (possibly delayed under Doze).

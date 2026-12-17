@@ -45,6 +45,11 @@
 - Provider specs/URL policy: `core/inference/CloudProviders.kt`.
 - Cloud transport: `core/inference/CloudGateway.kt` (relay + direct providers).
 - Provider/key UI: `ui/settings/CloudProviderCard.kt`.
+- Local models: `core/inference/OllamaAdmin.kt` (unload + `/api/tags` listing)
+  and `core/inference/WebSearch.kt` (keyless Wikipedia/Google News search and
+  relevance filter).
+- Mock provider: `tools/mock_provider.py` (OpenAI/Anthropic SSE scenarios; use
+  with `adb reverse tcp:8099 tcp:8099`).
 - Engine coordination: `core/inference/AssistantOrchestrator.kt`.
 - Local engine: `core/inference/OnDeviceEngine.kt`.
 - Nano seam: `GeminiNanoEngine` in the same file.
@@ -61,24 +66,23 @@
 
 ## Current risks / must-know
 
-- **Build and device pass verified on 2026-12-12:** `assembleDebug`, 104 unit
-  tests and `lintDebug` (0 errors, 42 warnings) passed with the checked-in wrapper. A physical
-  Android 16 device exercised onboarding, local chat/summary/quiz, relay mock +
-  consent, consent scopes, history persistence, activity/deletion, hands-free
-  voice conversation, screen own-package exclusion, a real direct Gemini request
-  with an encrypted key,
-  streaming replies with provider reasoning, Stop mid-stream, the Gemini model
-  dropdown, Markdown-rendered replies, Android default STT/TTS, per-message
-  Copy/Edit/Speak, and the Digital Assistant
-  (role/in-app/notification/tile invocation, streamed assistant turns, app
-  ambiguity, reminders, alarm, timer, private notification actions, permission
-  denial and a Doze-delayed reminder). The 2026-12-11 pass added the frosted
-  PEEK/HALF/FULL sheet, over-app overlay over Settings (typing + Gemini reply,
-  chips, mic scope, Live, photo picker, screen context), the Settings toggle and
-  the in-app fallback. The 2026-12-12 pass added the floating Live surface,
-  waveform states, mute and text mode, tap barge-in, CameraX preview/flip, local
-  screen sharing and the ended state. Re-run after changes; do not generalize
-  this into OpenRouter/OpenAI/Anthropic or other OEMs.
+- **Build and device pass verified on 2026-12-17:** `assembleDebug`, 148 JVM
+  tests, 18 instrumented tests (`am instrument`) and `lintDebug` (0 errors,
+  6 warnings) passed with the checked-in wrapper on the physical Android 16
+  device. The cumulative device pass covers onboarding, local chat/summary/quiz,
+  relay mock + consent, consent scopes, history persistence, activity/deletion,
+  hands-free voice conversation, screen own-package exclusion, real Gemini and
+  OpenRouter direct requests with encrypted keys, streaming replies with
+  provider reasoning, Stop mid-stream, Markdown-rendered replies, the model
+  dropdown, Android default STT/TTS, per-message Copy/Edit/Speak, the Digital
+  Assistant, the frosted PEEK/HALF/FULL sheet, the over-app overlay over Settings,
+  the floating Live surface with CameraX preview and local screen sharing, and
+  local Ollama models (no key, auto-unload, Reasoning Markdown, local web search
+  with sources, installed-model picker). The 2026-12-17 pass added automated
+  cloud-consent decline/approve coverage, fail-closed mic/camera revocation and
+  camera-prompt denial checks, a clean Live session end on rotation, and prompt
+  Stop cancellation for in-flight HTTP/tool rounds. Re-run after changes; do not
+  generalize this to other OEMs or claim OpenAI/Anthropic real-key behavior.
 - **Retention safety:** both the UTC calendar-month cutoff
   (`retentionCutoffMillis`) and archive hydration before purge are required.
   Without the latter, startup retention rewrites an empty chat archive and loses
@@ -117,14 +121,19 @@
   (no capture pipeline) and screen sharing is a local Accessibility snapshot;
   neither has a cloud path.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
-  Gemini (`gemini-3.5-flash-lite`) is device-verified with a real key, including
-  SSE streaming and thought display; OpenRouter, OpenAI and Anthropic are covered
-  by request/stream/parse tests, not real accounts. Built-in providers use a
-  curated dropdown; custom endpoints keep manual model entry. OpenAI
-  GPT-5/6/o-series use reasoning fields, Anthropic omits sampling parameters.
-  Direct keys are encrypted on-device and cleared on provider switch. Reasoning is
-  display-only and must never be added to future cloud context. Never log or
-  URL-encode a key.
+  Gemini (`gemini-3.5-flash-lite`) and OpenRouter (`openrouter/free`, plus a
+  curated free model) are device-verified with real keys, including SSE
+  streaming, provider reasoning and model attribution; OpenAI and Anthropic are
+  covered by request/stream/parse/MockWebServer tests, not real accounts (no free
+  keys). Built-in providers use a curated dropdown; custom endpoints keep manual
+  model entry plus an Ollama installed-model picker for local/private origins.
+  Ollama works keyless over the explicit insecure-HTTP opt-in, with best-effort
+  unload on model switch and an off-by-default local web-search tool (keyless
+  Wikipedia/Google News queries leave the device directly; results are labelled
+  untrusted and news is relevance-filtered). OpenAI GPT-5/6/o-series use
+  reasoning fields, Anthropic omits sampling parameters. Direct keys are
+  encrypted on-device and cleared on provider switch. Reasoning is display-only
+  and must never be added to future cloud context. Never log or URL-encode a key.
 - **Markdown is local-only:** `MarkdownText` renders a bounded subset and never
   loads remote images; only HTTPS links are clickable. Do not replace it with a
   WebView or an image-loading library without a privacy review.
@@ -133,11 +142,12 @@
 - **Image data has no cloud path:** photo-picker persistence is verified; do not
   add vision upload without a privacy review, disclosure, and tests. Camera capture
   return is still unverified.
-- **Consent:** once/session/always scopes and notification denial were exercised;
-  microphone/camera denial and revoke-in-Android-Settings fail-closed still need a
-  test. A malformed reminder-like command was once observed reaching cloud without
-  a visible consent dialog; reproduce and audit the fallback path before treating
-  assistant fallthrough as consent-safe.
+- **Consent:** once/session/always scopes, notification denial, revoke-in-Android-
+  Settings for microphone/camera and camera-prompt denial were verified on device.
+  Cloud-consent decline/approve is automated in `ChatCloudConsentInstrumentedTest`.
+  “remember to …”/“don’t forget to …” reminder phrasing stays local after the
+  2026-12-09 audit; general non-sensitive prompts still use cloud after the
+  one-time disclosure (sensitive-only per-request consent is the intended policy).
 - **Third-party integrations are not connected:** the assistant executes a reviewed
   local command set, but Gmail/Calendar/Photos actions have no connector.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.
@@ -150,16 +160,18 @@
    the overlay over a non-Settings app, and test keyguard behavior if a temporary
    secure credential is permitted. Add a small `uiautomator` overlay smoke script
    because the window cannot be screenshotted.
-2. Add instrumented tests for consent/encryption/retention/deletion and verify
-   microphone/camera denial plus Settings revocation fail-closed.
-3. Run the trust/coverage sprint: real-key OpenRouter/OpenAI/Anthropic tests,
-   model dropdowns, GPT reasoning and Claude sampling compatibility, saved-key
-   clearing on provider switch, then the assistant fallback-consent audit.
-4. Complete camera capture/return and add voice regression tests for background
-   pause/resume, microphone revocation, and TTS failure.
-5. Add relay auth and a deployment example; only then test a real relay upstream.
-6. Verify the Quick Settings tile above a secure keyguard if the user permits a
+2. Complete camera capture/return and add voice regression tests for background
+   pause/resume, microphone revocation during an active conversation and TTS
+   failure.
+3. Exercise OpenAI and Anthropic direct modes with real keys when available
+   (Gemini and OpenRouter are verified; mock/SSE paths cover the rest).
+4. Add relay auth, rate limiting and a TLS deployment example; only then test a
+   real relay upstream.
+5. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.
+6. Deferred product/policy work: cloud vision design, localization, AISeal/Nano
+   SDKs, legal policy review, and whether every general cloud turn needs
+   per-request consent.
 7. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette

@@ -156,12 +156,17 @@ provider-specific auth header, parses the response, and redacts provider errors.
 OpenAI GPT-5/6 and o-series use `max_completion_tokens` plus `reasoning_effort`
 without `temperature`; OpenRouter/custom endpoints keep the classic fields;
 Anthropic omits sampling parameters. `ApiUrlPolicy` requires HTTPS (debug
-loopback only) and rejects credentials in base URLs. The key is a `Secret` inside
+loopback or the explicit off-by-default insecure-HTTP opt-in for local endpoints
+only) and rejects credentials in base URLs. The key is a `Secret` inside
 `PrivacySettings`, so the existing AES-GCM settings envelope protects it at rest.
 Selecting another provider clears the key. Settings renders the catalog as a
 dropdown for built-in providers and keeps manual entry for custom endpoints; an
-unknown saved model is preserved as “Saved current model”. The relay remains the
-default destination; direct mode is opt-in.
+unknown saved model is preserved as “Saved current model”. Custom OpenAI-compatible
+endpoints may omit the key (Ollama), may opt into `disableModelThinking`, and for
+local/private origins get best-effort Ollama admin (`/api/generate` unload on
+model switch, `/api/tags` model listing) plus an off-by-default `web_search` tool
+loop implemented in `WebSearch.kt` and `CloudGateway.streamWithSearch`. The relay
+remains the default destination; direct mode is opt-in.
 
 ### Streaming replies
 

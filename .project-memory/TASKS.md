@@ -66,8 +66,14 @@ future. Keep this list ordered. Mark done with a date.
 - [x] (2026-12-05) Verify consent once/session/always scopes on the physical
       device: once was consumed, session ended on a new chat, always persisted
       across restarts. Revoke-in-Android-Settings fail-closed still needs a test.
-- [ ] Verify revoke-in-Android-Settings and Android-permission denial fail-closed
-      behavior for microphone and camera (notification denial is verified).
+- [x] (2026-12-17) Verify revoke-in-Android-Settings and Android-permission denial
+      fail-closed behavior for microphone and camera (notification denial was
+      verified earlier). Revoking mic/camera in Android Settings updated Privacy
+      Hub to “Revoked in Android Settings” / “Not granted”. Starting Live with the
+      mic revoked stopped at the consent dialog and started nothing. With the OS
+      camera permission denied, photo consent -> Android runtime prompt ->
+      “Don't allow” stayed in Chat with “Permission was not granted. Nothing was
+      captured.” and opened no camera activity. Permissions were restored.
 - [x] (2026-12-05) Verify deletion removes chat files, activity and attachment
       ciphertext, and that the UI clears immediately. “All local data” now also
       removes consent and relay settings and returns to onboarding.
@@ -153,23 +159,39 @@ future. Keep this list ordered. Mark done with a date.
       limiting, HSTS/TLS deployment example, and health/readiness monitoring.
 - [ ] Add an explicit cloud disclosure screen before the first optional request,
       with relay host and retention statement.
+- [x] (2026-12-17) Add an instrumented cloud-consent test using the real
+      `ChatViewModel` and `AppContainer` with an isolated storage root, injected
+      online override and local MockWebServer endpoint: declining sends zero
+      requests and records a blocked local turn; approving sends exactly one
+      request (no `Authorization` header when the custom key is blank) and records
+      the disclosure. All 18 instrumented tests pass via `am instrument`.
+- [x] (2026-12-17) Local-model polish: Ollama installed-model picker via `/api/tags`
+      for local/private endpoints (device-verified listing and selection),
+      relevance filtering for Google News results with a fallback, and fixed
+      cancellation so Stop closes an in-flight search or follow-up HTTP call
+      (two MockWebServer tests). 148 JVM tests pass.
 - [ ] Add per-message "delete this message"/"delete this conversation" actions.
 - [ ] Verify accessibility service is not used for automation and document the
       review.
 - [ ] Replace the privacy-policy outline placeholders and obtain legal review.
 - [x] (2026-12-05) Verify secure-window behavior: `screencap` showed a black
       frame except the status bar because of `FLAG_SECURE`.
-- [ ] Handle configuration changes for the Live/assistant voice loop (rotation,
-      process death) without leaving the recognizer or TTS active.
+- [x] (2026-12-17) Handle configuration changes for the Live/assistant voice loop
+      (rotation, process death) without leaving the recognizer or TTS active.
+      Rotating the device during a Live listening session ended it cleanly
+      (Ready, recognizer/TTS released, no crash); process death kills the process,
+      so no recognizer survives. Session resume after rotation is not implemented.
 - [x] (2026-12-04) Add notification permission handling to the Live start flow
       (request at first use, continue with OS-only FGS indicator if denied).
 - [x] (2026-12-05) Exercise app-to-relay cloud requests from the device in mock
       mode, including the general path and sensitive approve/decline consent.
 - [x] (2026-12-06) Exercise a direct Gemini request on device with a real key,
       including the sensitive one-time consent and an attachment staying local.
-- [ ] Exercise OpenRouter, OpenAI and Anthropic direct modes with real keys,
-      including their model dropdowns and payload compatibility; only Gemini and
-      the shared request/parse paths are device-verified so far.
+- [ ] Exercise OpenAI and Anthropic direct modes with real keys, including their
+      model dropdowns and payload compatibility. Gemini and OpenRouter are
+      device-verified with real keys (`openrouter/free` and a curated free model
+      streamed with reasoning, model attribution and no key leakage); OpenAI and
+      Anthropic keys were unavailable. The mock/SSE paths are covered for all.
 - [ ] Exercise a real relay upstream only after a server key and privacy review;
       keep mock-mode claims explicit.
 - [ ] Complete camera capture/return verification (system camera launched; shutter

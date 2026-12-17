@@ -11,8 +11,10 @@
    The only exception is an explicit **Hands-free cloud sends** opt-in for voice
    turns, which must be visible in Settings next to the global cloud control.
 4. **Cloud is off by default.** Two independent controls: cloud enabled + a valid
-   HTTPS relay or configured direct provider. Debug loopback HTTP is the only
-   exception.
+   HTTPS relay or configured direct provider. HTTP is accepted only for debug
+   loopback or when the user explicitly turns on the off-by-default **Allow
+   insecure HTTP** switch for a trusted local endpoint; turning it off clears
+   saved HTTP endpoints.
 5. **Only cloud-safe history is sent.** Local-only replies, screen answers,
    attachment answers, stopped/error messages are excluded.
 6. **No prompt, screen text, caption, model output or attachment is logged.**
@@ -104,7 +106,16 @@ fails closed.
 - The legacy `WSS /v1/live` relay endpoint is unused by the app; voice uses
   Android's system speech services, which may have their own network behavior.
 - Direct mode (opt-in): `POST https://<provider>/...` to the selected
-  OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules.
+  OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules
+  (or a user-enabled HTTP local endpoint).
+- Local Ollama admin (only for local/private custom endpoints; no prompt, history
+  or key): `GET <origin>/api/tags` when the user taps **Load installed models**,
+  and a best-effort `POST <origin>/api/generate` with `keep_alive: 0` when the
+  model ID changes. Public hosts are refused.
+- Local web search (off by default, custom OpenAI-compatible endpoints only, and
+  only when the model requests the `web_search` tool): query-only requests to
+  Wikipedia's search API and Google News RSS leave the device directly; results
+  are labelled untrusted and capped. No prompt, key or device identifier is sent.
 - No other network destinations. No analytics, ads, crash reporting, fonts or
   remote config. Screen content, images and attachments never use any of these.
 - Assistant actions leave Lucent through standard Android intents (for example a
