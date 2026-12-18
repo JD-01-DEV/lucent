@@ -75,15 +75,27 @@
 
 ## Current risks / must-know
 
-- **Wake-word change is compiled/JVM-tested but not device-tested (2026-12-17):**
+- **Wake-word device pass verified on 2026-12-18 (RMX5250, Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 168 JVM tests and `lintDebug`
-  (0 errors, 6 warnings) pass. The device was unreachable (`Connection refused`),
-  so the 19th instrumented assertion and all wake hardware behavior (screen-off
-  detection, background launch, locked flow, on-device STT, call/mic pause,
-  false-accept rate) are unverified. `WakeWordService` depends on the bundled
-  arm64-v8a-only AAR/model; do not claim other ABIs work. The wake settings flag
-  is off until the user passes the disclosure; revoking microphone or wiping
-  data turns it off.
+  (0 errors, 6 warnings) pass, and all 19 instrumented tests pass via
+  `am instrument` with wake word off. The physical pass verified Settings
+  disclosure/permissions/toggle, the persistent notification, screen-on/off
+  “Hey Lucent” detection, locked “Unlock to continue” with no activity,
+  recognizer or command capture (cleared on unlock), unlocked overlay
+  wake-listen with fail-closed on-device STT notice, pause/resume for another
+  app's microphone and open assistant, Privacy Hub microphone revoke turning
+  wake word off and stopping the service, and no audio/transcript files. A
+  teardown race that made a stopping Lucent `AudioRecord` look like another
+  app's recording was fixed by evaluating the gate while the record is still
+  active. `WakeWordService` still depends on the bundled arm64-v8a-only
+  AAR/model; do not claim other ABIs work. Residual unverified items:
+  live-call pause on device (covered by pure policy tests only), successful
+  on-device recognition (the test device's recognizer service fails to bind),
+  and false-accept rate in real noise. The wake settings flag remains off by
+  default after verification; revoking microphone or wiping data turns it off.
+- **Previous wake-word pass (2026-12-17) was compiled/JVM-tested only** because
+  the device was unreachable (`Connection refused`); superseded by the
+  2026-12-18 device pass above.
 - **Previous device pass verified on 2026-12-17:** `assembleDebug`, 148 JVM
   tests, 18 instrumented tests (`am instrument`) and `lintDebug` (0 errors,
   6 warnings) passed with the checked-in wrapper on the physical Android 16
@@ -177,7 +189,9 @@
 1. Verify password redaction and bounds on a real third-party screen, exercise
    the overlay over a non-Settings app, and test keyguard behavior if a temporary
    secure credential is permitted. Add a small `uiautomator` overlay smoke script
-   because the window cannot be screenshotted.
+   because the window cannot be screenshotted. Residual wake-word checks:
+   false-accept rate in real noise, live-call pausing on device, and successful
+   on-device STT on a device whose recognizer binds.
 2. Complete camera capture/return and add voice regression tests for background
    pause/resume, microphone revocation during an active conversation and TTS
    failure.

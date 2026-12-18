@@ -5,14 +5,23 @@ future. Keep this list ordered. Mark done with a date.
 
 ## P0 — correctness and verification
 
-- [ ] Verify the opt-in “Hey Lucent” wake word on the physical device (blocked
-      2026-12-17: device unreachable): Settings disclosure/permission/toggle,
-      detection with screen on and off, locked “Unlock to continue” with no
-      command capture, unlocked assistant/overlay wake with on-device-only STT
-      (and fail-closed notice when unavailable), pause during calls/other-app
-      recording, microphone revoke and all-data wipe stopping the service, no
-      audio/transcript files, then run the 19 instrumented tests via
-      `am instrument` with wake word disabled first.
+- [x] (2026-12-18) Verify the opt-in “Hey Lucent” wake word on the physical
+      device (RMX5250, Android 16): Settings disclosure/permission/toggle,
+      screen-on/off detection, locked “Unlock to continue” with no command
+      capture/activity/recognizer, unlocked overlay wake-listen with the
+      on-device-only STT fail-closed notice, pause for another app recording and
+      for the open assistant (live-call pause covered by policy tests only),
+      Privacy Hub microphone revoke turning wake word off and stopping the
+      service, no audio/transcript files, and all 19 instrumented tests via
+      `am instrument` with wake word disabled first. Fixed the wake-gate
+      teardown race found in the pass (`WakeWordService` evaluates the trigger
+      while its detecting `AudioRecord` is still active). Live all-data wipe
+      was not executed to preserve the saved cloud key; the instrumented seam
+      test covers `cancelWakeWord`.
+- [ ] Residual wake-word checks: measure false-accept rate in real noise,
+      verify live-call pausing on device if a safe test call is permitted, and
+      exercise successful on-device recognition on a device whose on-device
+      recognizer service binds (the RMX5250's service errors and fails closed).
 - [x] (2026-12-17) Add the opt-in “Hey Lucent” wake word: bundled arm64-v8a
       sherpa-onnx v2.0.4 AAR + zh-en KWS model assets, pure `WakeWordPolicy`,
       in-memory `WakeWordRuntime`, `SherpaWakeWordDetector`, `WakeWordService`
@@ -23,7 +32,7 @@ future. Keep this list ordered. Mark done with a date.
       on-device-only post-wake `SpeechRecognizer`. Added 20 JVM tests (168 total)
       and two instrumented assertions (19 compiled); `assembleDebug`,
       `assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass.
-      Device verification pending (device unreachable).
+      Device-verified on 2026-12-18 (see the task above).
 - [x] (2026-12-04) Complete first `assembleDebug`; manifest merge and Kotlin
       compile errors fixed. APK builds.
 - [x] (2026-12-04) Run `testDebugUnitTest`; 17 tests pass. Fixed relay policy to

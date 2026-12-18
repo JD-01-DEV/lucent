@@ -543,3 +543,31 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   compiled). `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug`
   (0 errors, 6 warnings) pass. The test device was unreachable, so the wake
   hardware pass and the new instrumented assertions remain pending.
+
+
+## 2026-12-18 — “Hey Lucent” physical-device pass and wake gate teardown race fix
+
+- Fixed `WakeWordService` evaluating the wake gate only after the detecting
+  `AudioRecord` had cleared `ownSessionId`, which made the stopping record look
+  like another app recording and silently downgraded real detections to IGNORE.
+  The gate/trigger is now computed in the capture loop while the record is
+  still active, then dispatched to the main thread.
+- Device-verified on the RMX5250 (Android 16) over ADB: Settings disclosure +
+  microphone/notification permissions and persistent “Listening for ‘Hey
+  Lucent’” notification; external “Hey Lucent” playback detection with the
+  screen on and off; locked wake posted public notification 7303 “Unlock to
+  continue” with no activity/recognizer/command capture, then cleared on
+  unlock; unlocked wake opened the over-app assistant and started the
+  on-device-only wake-listen turn, which failed closed with “On-device speech
+  recognition stopped. No network fallback was used; typing still works.”;
+  listening paused/resumed for another app's microphone recording and while
+  the assistant was open; Privacy Hub microphone revoke turned wake word off,
+  stopped the service, removed notifications and released the partial wake
+  lock; no audio/transcript files appeared in app storage.
+- Re-ran `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`
+  (168 tests), `lintDebug` (0 errors, 6 warnings) and all 19 instrumented tests
+  via `am instrument` with wake word off. First-time successful on-device
+  recognition, live-call pause on device (policy-tested only), false-accept
+  rate in real noise and an all-data wipe on the live device (instrumented seam
+  covers `cancelWakeWord`; skipped to preserve the saved cloud key) remain
+  unverified.

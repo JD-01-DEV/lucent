@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ## One-line status
 
@@ -15,10 +15,10 @@ Auto-speak toggle, hands-free STT/TTS voice conversation on Live and in the
 assistant, and an opt-in on-device “Hey Lucent” wake word; Live now presents as
 a dark floating voice surface with a state-aware waveform, local-only camera
 preview and screen-context sharing.
-The debug app builds, 168 JVM tests pass, 19 instrumented tests are compiled
-(18 verified on device before the wake-word change), lint has 0 errors
-(6 warnings), and a broad feature pass has run on a physical Android 16 device, including real Gemini and OpenRouter output through encrypted direct API
-keys, local Ollama models (no key, installed-model picker, unload on switch,
+The debug app builds, 168 JVM tests pass, 19 instrumented tests pass on device,
+lint has 0 errors (6 warnings), and a broad feature pass has run on a physical
+Android 16 device, including real Gemini and OpenRouter output through
+encrypted direct API keys, local Ollama models (no key, installed-model picker, unload on switch,
 Reasoning Markdown, local web search with sources), incremental streaming, the
 collapsible Reasoning section, Stop mid-stream, Markdown rendering, the curated
 model dropdown, consent scopes, encrypted persistence, deletion, hands-free voice
@@ -39,21 +39,22 @@ mock-only until a server key is configured. A real Gemini Live audio bridge,
 Gemini Nano, cloud vision, AISeal, third-party OAuth integrations and screen
 automation are not implemented.
 
-The 2026-12-17 wake-word change is compiled and JVM-tested only: the test device
-was unreachable (ADB `Connection refused`), so no wake-word behavior on hardware
-is claimed yet.
+The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
+the RMX5250 (Android 16) and fixed a gate/teardown race found during that pass:
+168 JVM tests, 19 instrumented tests via `am instrument`, `assembleDebug`,
+`assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass.
 
 ## Build and test verification
 
 Verified on 2026-12-12 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed** on 2026-12-17 after the wake-word
-  change; debug APK ~104 MB at `app/build/outputs/apk/debug/app-debug.apk`
+- `./gradlew assembleDebug` — **passed** on 2026-12-18 after the wake-word
+  race fix; debug APK ~104 MB at `app/build/outputs/apk/debug/app-debug.apk`
   (grew because it bundles the arm64-v8a sherpa-onnx runtime and zh-en KWS
   model: ~14 MB AAR, ~5.3 MB assets).
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-17 after the wake-word
-  change, 168 tests, including router/consent disclosure, cloud-provider/URL
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-18 after the wake-word
+  race fix, 168 tests, including router/consent disclosure, cloud-provider/URL
   policy, MockWebServer direct SSE and tool-loop cancellation, streaming
   parser/request, local engine/classifier, Markdown, speech, Digital
   Assistant/app matcher/reminders, Live visual-state, web-search
@@ -61,16 +62,13 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   precedence, pause reasons, locked/unlocked wake triggers, fail-closed
   wake-turn decisions, runtime visibility reference counting and start-ack
   waiting, default-off setting, and bundled keyword/token asset consistency).
-- `./gradlew lintDebug` — **passed** on 2026-12-17 with 0 errors and 6 warnings
+- `./gradlew lintDebug` — **passed** on 2026-12-18 with 0 errors and 6 warnings
   (dependency-version suggestions; see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Instrumented suite — 18 passed** on 2026-12-17 via `am instrument` (crypto,
-  data lifecycle, consent manager and cloud-consent decline/approve), using
-  isolated cache roots and Keystore aliases. The wake-word change added one
-  instrumented test each to the consent (revoking microphone clears
-  `wakeWordEnabled`) and data-lifecycle (all-data wipe invokes `cancelWakeWord`)
-  suites, for **19 compiled**; `assembleDebugAndroidTest` passes, but the new
-  tests were not run because the device became unreachable (`Connection
-  refused`).
+- **Instrumented suite — 19 passed** on 2026-12-18 via `am instrument` with wake
+  word off (crypto, data lifecycle, consent manager and cloud-consent
+  decline/approve), using isolated cache roots and Keystore aliases. Includes
+  the two wake assertions: revoking microphone clears `wakeWordEnabled`, and
+  all-data wipe invokes `cancelWakeWord`.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
   2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
@@ -118,6 +116,24 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   granted), the “Sharing screen” pill and a local screen reply for an
   `includeScreen` turn, and the ended state. Accessibility was re-enabled after
   reinstall. Frames, audio and screen text were not stored.
+- **2026-12-18 wake-word pass — verified** on the physical RMX5250 (Android 16)
+  over ADB: Settings disclosure + microphone (Allow always) + notification
+  permission, toggle on, and persistent public “Listening for ‘Hey Lucent’”
+  notification; external “Hey Lucent” TTS-loop playback detected with the
+  screen on and (asleep) off; locked wake posted public notification 7303
+  “Unlock to continue” with no Lucent activity start, no recognizer and no
+  command capture, cleared on unlock; unlocked wake opened the over-app
+  assistant with a wake-listen turn that started the on-device-only
+  `SpeechRecognizer` path and failed closed with “On-device speech recognition
+  stopped. No network fallback was used; typing still works.” (the device's
+  system recognition service fails to bind); pausing showed “Another app is
+  using the microphone” while an STT activity recorded and “Lucent is open”
+  while the assistant was up, resuming after each; Privacy Hub microphone
+  revoke turned wake word off, stopped `WakeWordService`, removed its
+  notifications and released the partial wake lock; no audio/transcript files
+  appeared under `files/` or `cache/`. The pass found and fixed a teardown
+  race: `WakeWordService` now evaluates the gate/trigger in the capture loop
+  while the detecting `AudioRecord` (and its session id) is still active.
 - **Not verified:** direct OpenAI/Anthropic requests with real keys (Gemini and
   OpenRouter are device-verified), real relay upstream, an open-microphone
   barge-in/Gemini Live audio bridge, power-button assistant invocation
@@ -125,7 +141,11 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   keyguard (the test device has no secure lock credential), camera capture/return,
   password-redaction on a real third-party screen, overlay over a non-Settings
   app or above a secure keyguard, relay auth/TLS/rate limiting, real
-  Nano/vision/OAuth/AISeal, localization, and release signing.
+  Nano/vision/OAuth/AISeal, localization, release signing, wake-word
+  live-call pausing (policy-tested only), successful on-device wake STT (the
+  test device fails to bind) and false-accept rate in noise. All-data wipe on
+  the live device was skipped to preserve the saved cloud key; the instrumented
+  data-lifecycle seam test covers its `cancelWakeWord` call.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -680,7 +700,7 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Totals:** 148 JVM tests, 18 instrumented tests, lint 0 errors (6 warnings),
   `assembleDebug` passes and installs. Accessibility was re-enabled after install.
 
-## Wake-word pass (2026-12-17 — compiled and JVM-tested, device pass pending)
+## Wake-word pass (2026-12-17 built/JVM-tested; 2026-12-18 device-verified)
 
 - **Bundled engine and model:** slimmed `sherpa-onnx` v2.0.4 Android AAR
   (arm64-v8a only, ~14 MB) in `app/libs/` and the int8 chunk-8
@@ -695,10 +715,18 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   missing consent/permission, locked wake shows a public “Unlock to continue”
   notification without starting a recognizer, and post-wake STT uses
   `createOnDeviceSpeechRecognizer` only.
-- **Tests:** 20 wake JVM tests added (168 total passing). One instrumented test
-  each added to consent-revoke and data-lifecycle wipe (19 compiled, not run).
-  `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug` (0 errors,
-  6 warnings) pass. The test device was unreachable (`Connection refused`).
+- **Race fix and tests:** On 2026-12-18 the physical pass found real detections
+  being ignored because the gate ran after the capture loop cleared
+  `ownSessionId` while `record.stop()` was still tearing down, so Lucent's own
+  record looked like another app's recording. `WakeWordService` now computes
+  the `WakeTrigger` in the capture loop while the detecting `AudioRecord` is
+  still active and dispatches `handleWakeDetected(trigger)` to the main scope.
+  Verified on device (locked prompt and unlocked overlay wake-listen both
+  fired). 20 wake JVM tests (168 total passing), 19 instrumented tests passing
+  on device, `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug`
+  (0 errors, 6 warnings) pass. Live-call pausing remains policy-tested only;
+  successful on-device recognition and false-accept rate in noise remain
+  unverified.
 
 ## Partial / scaffolded
 
@@ -758,14 +786,12 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 ## Next move
 
-1. When the physical device is reachable, verify the wake-word pass: install the
-   debug APK, re-enable Accessibility, confirm Settings disclosure/permission
-   flow and toggle, “Hey Lucent” detection with the screen on and off, locked
-   “Unlock to continue” with no command capture, unlocked assistant/overlay wake
-   plus on-device STT (and the fail-closed notice when unavailable), pause during
-   calls/another app recording, microphone revoke and all-data wipe stopping the
-   service, no audio/transcript files, then run the 19 instrumented tests via
-   `am instrument` (with wake word disabled first).
+1. Residual wake-word checks: measure false-accept rate in real noise, verify
+   live-call pausing on a device if a safe test call is permitted (policy-tested
+   only so far), and exercise successful on-device wake STT on a device whose
+   recognizer service binds (the RMX5250 fails closed). The 2026-12-18 device
+   pass verified the locked/unlocked, pause, mic-revoke and no-storage behavior,
+   and all 19 instrumented tests pass.
 2. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
@@ -811,4 +837,6 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   never replays existing history when enabled or when a conversation is opened.
 - Wake word (`wakeWordEnabled`) is off by default. Turning it on requires the
   disclosure, microphone consent as Allow always, Android `RECORD_AUDIO` and
-  (API 33+) `POST_NOTIFICATIONS`. Wake-initiated STT is on-device only.
+  (API 33+) `POST_NOTIFICATIONS`. Wake-initiated STT is on-device only. The
+  wake-word flow is device-verified (2026-12-18); leaves the feature off by
+  default after verification.

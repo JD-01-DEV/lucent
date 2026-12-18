@@ -735,3 +735,27 @@ date, status, context, decision and consequences.
   training-data provenance is not separately documented upstream (recorded in
   `THIRD_PARTY_NOTICES.md`). Physical-device wake/STT/lock behavior and false
   accept rate still need verification.
+
+
+## D-045 — Evaluate the wake gate before releasing the detecting AudioRecord
+
+- Date: 2026-12-18
+- Status: accepted (device-verified on RMX5250, Android 16)
+- Context: on 2026-12-18 the physical wake pass found real “Hey Lucent”
+  detections restarting `AudioRecord` without showing the unlock prompt or
+  opening the assistant. `handleWakeDetected` ran after the capture loop's
+  `finally` cleared `ownSessionId` while `record.stop()` was still tearing
+  down; the service's own stopping recording then appeared in
+  `audioManager.activeRecordingConfigurations`, so `isOtherAppRecording()`
+  returned true and `WakeWordPolicy.onWake` returned IGNORE.
+- Decision: compute the `WakeTrigger` in the capture loop while the detecting
+  `AudioRecord` (and its `ownSessionId`) is still active, then dispatch
+  `handleWakeDetected(trigger)` to the main service scope; it re-checks
+  suppression before stopping capture or showing notifications/opening the
+  assistant.
+- Why: the detection itself proves Lucent owned the microphone at that moment;
+  evaluating the gate before teardown avoids misclassifying our own record
+  without weakening the other-app-recording pause check in the periodic gate.
+- Consequence: real detections trigger the locked/unlocked paths reliably; the
+  periodic 250 ms gate still pauses and releases capture whenever another app
+  records. Verified on device for locked and unlocked wakes.

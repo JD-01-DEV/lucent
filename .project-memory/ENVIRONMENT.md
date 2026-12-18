@@ -165,10 +165,20 @@ Device-testing notes:
   expect `adb install -r` to leave the FGS stopped until the app is launched;
   check `adb shell dumpsys activity services com.lucent.assistant.debug | grep WakeWord`
   and `adb shell dumpsys notification --noredact` for the persistent listening
-  notification. The test device has no secure lock credential, so the locked
-  “Unlock to continue” path can only be partially exercised via keyguard state
-  without changing the user's lock settings; do not change lock settings without
-  asking. The test device was unreachable on 2026-12-17.
+  notification. The test device has no secure lock credential, so locking is
+  exercised with the real keyguard via `input keyevent KEYCODE_POWER` (screen
+  off → `deviceLocked=1`) and `wm dismiss-keyguard`; do not change lock settings
+  without asking. The ColorOS shell user lacks
+  `REVOKE_RUNTIME_PERMISSIONS`/`MANAGE_APP_OPS_MODES`, so revoke microphone
+  through Lucent's Privacy Hub (or system Settings UI), not `pm revoke`/
+  `appops set`. Wake audio can be injected on-device by serving a looped “Hey
+  Lucent” TTS MP3 from the host over `adb reverse tcp:8765 tcp:8765`, playing
+  it in VLC (`am start -a android.intent.action.VIEW -d
+  http://127.0.0.1:8765/... -t audio/mpeg -p org.videolan.vlc`), and reading
+  `dumpsys notification`, logcat `AudioRecord` stop/start cycles and
+  `uiautomator` dumps (FLAG_SECURE blocks screenshots). Clean up `adb reverse`
+  and the pushed clip afterwards. The device was reachable and verified on
+  2026-12-18.
 - `am force-stop` also disables the package's Accessibility service on this ROM.
   Re-enable it *after* launching the app:
   `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
@@ -204,15 +214,14 @@ for normal development.
   report). `ChromeOsAbiSupport` is intentionally disabled in `lint` because the
   bundled wake runtime is arm64-v8a only.
 - `connectedDebugAndroidTest` was **not used** after the first attempt: it
-  uninstalls the app and wipes local data. Instead, 18 instrumented tests passed
-  on the RMX5250 via `am instrument` (encryption round-trip/tamper/wrong key,
-  attachments, consent scopes and denial, retention and deletion, and
-  `ChatCloudConsentInstrumentedTest` decline/approve), with isolated cache roots
-  and Keystore aliases. Verify app storage after the run with `run-as`; only
-  encrypted app files and normal WorkManager databases remain. The wake-word
-  change added two assertions (19 compiled; `assembleDebugAndroidTest` passes)
-  but the device became unreachable (`adb connect 10.70.123.101:5555` →
-  `Connection refused`) so they were not run on hardware.
+  uninstalls the app and wipes local data. Instead, all 19 instrumented tests
+  passed on the RMX5250 via `am instrument` on 2026-12-18 (encryption
+  round-trip/tamper/wrong key, attachments, consent scopes and denial, retention
+  and deletion, `ChatCloudConsentInstrumentedTest` decline/approve, microphone
+  revoke clearing `wakeWordEnabled`, and wipe invoking `cancelWakeWord`), with
+  isolated cache roots and Keystore aliases. Verify app storage after the run
+  with `run-as`; only encrypted app files and normal WorkManager databases
+  remain.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,
@@ -267,6 +276,14 @@ for normal development.
   restored and Accessibility re-enabled after the install. Camera capture/return,
   password redaction on a third-party screen, overlay beyond Settings/keyguard,
   and real OpenAI/Anthropic keys remain pending.)*
+  *(2026-12-18: the wake-word pass verified Settings disclosure/mic+notification
+  permission/toggle, persistent notification, screen-on/off “Hey Lucent”
+  detection, locked “Unlock to continue” (no activity/recognizer/capture),
+  unlocked overlay wake-listen with on-device-STT fail-closed notice, other-app
+  mic/assistant pause, Privacy Hub mic revoke stopping the service, no
+  audio/transcript files, and all 19 instrumented tests via `am instrument`.
+  Live-call pause on device, successful on-device recognition and false-accept
+  rate in noise remain pending; the wake feature was left off.)*
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

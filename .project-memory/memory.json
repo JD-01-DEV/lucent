@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-17",
+  "updatedAt": "2026-12-18",
   "project": {
     "name": "Lucent",
     "package": "com.lucent.assistant",
@@ -13,17 +13,17 @@
     "minSdk": 29,
     "targetSdk": 35
   },
-  "currentFocus": "Opt-in “Hey Lucent” wake word implemented and JVM-tested: bundled sherpa-onnx arm64-v8a runtime + zh-en KWS model, microphone FGS with persistent notification, pure pause gate, locked “Unlock to continue” with no command capture, and on-device-only STT after wake with fail-closed notice. Next: physical-device wake verification (device unreachable on 2026-12-17), then wake hardware/false-accept checks and real OpenAI/Anthropic keys (blocked), overlay/password redaction/keyguard, camera capture/return, voice regression tests, relay hardening.",
+  "currentFocus": "Opt-in “Hey Lucent” wake word is device-verified on the RMX5250 (Android 16): bundled sherpa-onnx arm64-v8a runtime + zh-en KWS model, microphone FGS with persistent notification, pure pause gate, locked “Unlock to continue” with no command capture, overlay wake-listen with on-device-only STT failing closed, other-app-mic/open-assistant pause, and Privacy Hub mic revoke stopping the service. The 2026-12-18 pass fixed a wake-gate/AudioRecord teardown race. Next: residual wake checks (false-accept rate in noise, live-call pause, successful on-device STT on a device whose recognizer binds), real OpenAI/Anthropic keys (blocked), overlay/password redaction/keyguard, camera capture/return, voice regression tests, relay hardening.",
   "verification": {
     "buildVerified": true,
     "unitTestsRun": true,
     "lintRun": true,
     "deviceTested": true,
-    "verifiedAt": "2026-12-17",
+    "verifiedAt": "2026-12-18",
     "unitTestCount": 168,
     "lintErrors": 0,
     "apkPath": "app/build/outputs/apk/debug/app-debug.apk",
-    "note": "assembleDebug (debug APK ~104 MB with bundled sherpa-onnx arm64-v8a runtime and zh-en wake model), assembleDebugAndroidTest, testDebugUnitTest (168 tests, including 20 wake tests) and lintDebug (0 errors, 6 warnings) passed on 2026-12-17 with Gradle 8.10.2, JDK 17 and Android SDK 35. 18 instrumented tests previously passed on the RMX5250 (Android 16) via am instrument; the wake-word change added two assertions (19 compiled) that were not run because the device became unreachable (Connection refused). Wake hardware behavior (screen-on/off detection, background launch, locked flow, on-device STT, call/other-mic pause, false-accept rate) is unverified. Earlier device passes covered cloud-consent decline/approve, fail-closed mic/camera revocation, Live rotation, local Ollama models (streaming, auto-unload, Reasoning Markdown, web search, installed-model picker) and real-key OpenRouter/Gemini streaming. Real OpenAI/Anthropic keys, real relay upstream, password redaction on a third-party screen, overlay over non-Settings apps/keyguard, camera capture/return and cloud vision/localization/AISeal/Nano remain unverified or not implemented."
+    "note": "assembleDebug (debug APK ~104 MB with bundled sherpa-onnx arm64-v8a runtime and zh-en wake model), assembleDebugAndroidTest, testDebugUnitTest (168 tests, including 20 wake tests) and lintDebug (0 errors, 6 warnings) passed on 2026-12-18 with Gradle 8.10.2, JDK 17 and Android SDK 35. All 19 instrumented tests passed on the RMX5250 (Android 16) via am instrument with wake word off, including the two wake assertions. The 2026-12-18 physical wake pass verified Settings disclosure/permissions/toggle, persistent notification, screen-on/off detection, locked “Unlock to continue” with no activity/recognizer/capture, unlocked overlay wake-listen with the on-device-STT fail-closed notice, other-app-mic and open-assistant pause, Privacy Hub mic revoke turning wake word off and stopping the service, and no audio/transcript files. Fixed a race where the gate ran after the detecting AudioRecord cleared its session id. Residual: live-call pause on device (policy-tested only), successful on-device recognition (test device recognizer fails to bind), false-accept rate in noise, live all-data wipe (instrumented seam covers cancelWakeWord; skipped to preserve the saved cloud key). Earlier device passes covered cloud-consent decline/approve, fail-closed mic/camera revocation, Live rotation, local Ollama models and real-key OpenRouter/Gemini streaming. Real OpenAI/Anthropic keys, real relay upstream, password redaction on a third-party screen, overlay over non-Settings apps/keyguard, camera capture/return and cloud vision/localization/AISeal/Nano remain unverified or not implemented."
   },
   "implemented": [
     "encrypted chat history and attachments",
@@ -96,7 +96,8 @@
     "wake trigger opens assistant/overlay wake-listen turn with locked “Unlock to continue” notification and no command capture; silent fallback “Lucent is ready” notification if no assistant ack",
     "post-wake on-device-only SpeechRecognizer (createOnDeviceSpeechRecognizer / EXTRA_PREFER_OFFLINE) with fail-closed notice and no network fallback",
     "Privacy Hub wake status indicator; microphone revoke and all-data wipe clear wakeWordEnabled and stop the service",
-    "20 wake JVM tests (168 total passing) and 2 instrumented assertions (19 compiled; not yet run on device)"
+    "20 wake JVM tests (168 total passing), 19 instrumented tests passing on device, and a 2026-12-18 physical-device wake pass (screen-on/off detection, locked “Unlock to continue” with no capture, overlay wake-listen, on-device-STT fail-closed notice, other-app-mic/open-assistant pause, Privacy Hub mic revoke stop, no audio/transcript files)",
+    "wake-gate teardown race fix: WakeWordService computes the WakeTrigger in the capture loop while the detecting AudioRecord is still active"
   ],
   "scaffoldedOrMissing": [
     "password redaction on a real third-party screen",
@@ -117,7 +118,7 @@
     "bidirectional Gemini Live audio bridge and open-mic barge-in (voice is turn-based STT/TTS)",
     "voice regression tests for background pause/resume, mic revocation during an active conversation and TTS failure",
     "legal review, localization and 45+ language metadata",
-    "physical-device wake-word verification: screen-on/off “Hey Lucent” detection, false-accept rate in noise, Android 16 background launch, locked unlock flow, on-device STT availability, call/other-app-mic pause (device unreachable 2026-12-17)",
+    "residual wake-word checks: false-accept rate in real noise, live-call pausing on device (policy-tested only), and successful on-device STT recognition on a device whose recognizer binds (the RMX5250 fails closed)",
     "non-arm64-v8a ABIs (bundled wake runtime ships arm64-v8a only)"
   ],
   "privacyInvariants": [
@@ -207,12 +208,11 @@
     "THIRD_PARTY_NOTICES.md"
   ],
   "nextTasks": [
-    "verify the opt-in “Hey Lucent” wake word on the physical device: Settings disclosure/permission/toggle, screen-on/off detection, locked “Unlock to continue” with no command capture, unlocked assistant/overlay wake + on-device-only STT, call/other-app-mic pause, mic revoke/wipe stopping service, no audio files, then run 19 instrumented tests via am instrument with wake off",
-    "add voice regression coverage for background pause/resume, microphone revocation during an active conversation and TTS failure",
+    "measure wake-word false-accept rate in real noise, verify live-call pausing on device if a safe test call is permitted, and exercise successful on-device wake STT on a device whose recognizer service binds",
     "verify the overlay over a non-Settings app, password redaction on a real third-party screen, and keyguard behavior if a temporary credential is permitted",
     "add voice regression coverage for background pause/resume, microphone revocation during an active conversation and TTS failure",
     "complete camera capture/return verification",
-    "exercise OpenAI and Anthropic direct modes with real keys when available (OpenAI/Anthropic keys are blocked; Gemini and OpenRouter are verified)",
+    "exercise OpenAI and Anthropic direct modes with real keys when available (Gemini and OpenRouter are verified; mock/SSE paths cover the rest)",
     "re-check relay streaming on device after a provider switch and verify a mid-stream HTTP error",
     "exercise a real relay upstream only after the server key and privacy review",
     "harden relay with auth, rate limiting and TLS deployment docs",
@@ -225,7 +225,7 @@
     "gradleWrapper": true,
     "gitAvailable": true,
     "deviceAvailable": true,
-    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; last successful pass 2026-12-17 (cloud-consent instrumentation, fail-closed mic/camera, Live rotation, local-model picker); unreachable (Connection refused) for the wake-word pass",
+    "deviceTested": "physical Android 16 (SDK 36), arm64-v8a, ADB over Wi-Fi; 2026-12-18 wake-word pass verified (screen-on/off detection, locked prompt, overlay wake-listen, on-device STT fail-closed, other-app-mic pause, Privacy Hub mic revoke) and all 19 instrumented tests passed via am instrument; earlier passes covered cloud-consent instrumentation, fail-closed mic/camera revocation, Live rotation and local-model picker",
     "emulator": "installed but blocked: no /dev/kvm or VMX/SVM; TCG ANRs and segfaults",
     "relayRuntime": "Node 26.14.0 / npm 11.21.3; relay mock runtime verified 2026-12-05"
   },

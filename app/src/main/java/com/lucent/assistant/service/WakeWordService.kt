@@ -288,7 +288,11 @@ class WakeWordService : Service() {
                     if (read > 0) {
                         val samples = FloatArray(read) { buffer[it] / 32768.0f }
                         if (detector.feed(samples)) {
-                            serviceScope.launch { handleWakeDetected() }
+                            // Evaluate the gate while this AudioRecord is still
+                            // active so our own session is never mistaken for
+                            // another app recording while it is being torn down.
+                            val trigger = computeWakeTrigger()
+                            serviceScope.launch { handleWakeDetected(trigger) }
                             break
                         }
                     } else if (read < 0) {
@@ -358,13 +362,14 @@ class WakeWordService : Service() {
         captureJob?.cancel()
     }
 
-    private suspend fun handleWakeDetected() {
+    private fun computeWakeTrigger(): WakeTrigger {
         val settings = settingsRepository.settings.value
         val input = buildGateInput(settings, detector.isReady)
-        val locked = keyguardManager.isKeyguardLocked
-        val trigger = WakeWordPolicy.onWake(input, locked)
-        if (trigger == WakeTrigger.IGNORE) return
+        return WakeWordPolicy.onWake(input, keyguardManager.isKeyguardLocked)
+    }
 
+    private suspend fun handleWakeDetected(trigger: WakeTrigger) {
+        if (trigger == WakeTrigger.IGNORE) return
         val now = SystemClock.elapsedRealtime()
         if (now < suppressUntil) return
         suppressUntil = now + 2_500L
@@ -372,7 +377,7 @@ class WakeWordService : Service() {
 
         when (trigger) {
             WakeTrigger.SHOW_UNLOCK -> showUnlockPrompt()
-            WakeTrigger.OPEN_AND_LISTEN -> openAssistantForWake(settings)
+            WakeTrigger.OPEN_AND_LISTEN -> openAssistantForWake(settingsRepository.settings.value)
             WakeTrigger.IGNORE -> Unit
         }
     }

@@ -37,7 +37,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
-| Wake word (“Hey Lucent”) | Implemented, JVM-tested; device pass pending | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Physical-device verification was not possible because the test device was unreachable at handoff. |
+| Wake word (“Hey Lucent”) | Implemented, device-verified | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off “Hey Lucent” detection, locked “Unlock to continue” with no capture, unlocked overlay wake-listen, on-device-STT fail-closed notice, other-app-mic and open-assistant pausing, Privacy Hub mic revoke stopping the service, and no audio/transcript files. Successful on-device recognition, live-call pausing and false-accept rate in noise remain unverified. |
 | Live camera preview | Implemented, local-only | CameraX front/rear viewfinder inside the Live sheet, gated by the existing camera consent ledger and Android runtime permission. Preview only: no capture, recording, storage or upload path. |
 | Live screen sharing | Implemented, local-only | The share switch attaches a bounded Accessibility snapshot to the next turn and shows a persistent “Sharing screen” pill. Screen content never has a cloud path. |
 | Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
@@ -416,12 +416,20 @@ captured while locked; its PendingIntent opens the assistant wake turn after
 unlock (where keyguard is checked again), and the alert clears on unlock or
 service stop.
 
-Known untested items: real wake detection while screen off/on on the physical
-device, background activity launch behavior on Android 16, locked
-unlock-to-continue flow, on-device recognizer availability/behavior on the
-device, and false-accept rate in noise. JVM tests cover gate precedence, paused
-reasons, locked triggers, wake-turn fail-closed decisions, runtime reference
-counting/acks, and asset keyword/token consistency.
+Device-verified on 2026-12-18 (RMX5250, Android 16): screen-on and screen-off
+“Hey Lucent” detection from an external speaker loop, overlay wake-listen
+launch without relying on a background-activity fallback, the locked
+“Unlock to continue” notification with no activity/recognizer and no command
+capture, the on-device-only STT fail-closed notice, pause while another app
+records and while the assistant is open, Privacy Hub microphone revoke stopping
+the service, and absence of audio/transcript files. The gate is evaluated while
+the detecting `AudioRecord` is still active, so tearing that record down cannot
+look like another app recording. JVM tests cover gate precedence, pause reasons,
+locked triggers, wake-turn fail-closed decisions, runtime reference
+counting/acks, and asset keyword/token consistency. Live-call pausing remains
+covered by those policy tests only, and false-accept rate / successful on-device
+recognition (the test device's recognizer service fails to bind) remain
+unverified.
 
 ## 5. Privacy and consent model
 
@@ -780,12 +788,13 @@ fun `screen context can never route to cloud`() {
 
 ## 9. Known limitations and risks
 
-- Wake-word hardware verification is pending (device unreachable): screen-off
-  listening, Android 16 background launch of the assistant/overlay, locked
-  unlock-to-continue flow, on-device STT availability, call/other-mic pausing,
-  and false-trigger rate in real noise remain unverified. The bundled zh-en model
-  is compiled and matched against the model's phoneme tokens in JVM tests; only
-  the Linux CLI was validated with synthetic “Hey Lucent”/negative audio.
+- Wake-word hardware pass (2026-12-18) verified screen-on/off detection, locked
+  “Unlock to continue” with no capture, unlocked overlay wake-listen, fail-closed
+  on-device STT, other-app-mic/assistant pausing, mic-revoke stop and no stored
+  audio. Live-call pausing is policy-tested only; false-trigger rate in real
+  noise, successful on-device recognition (the test device's recognizer service
+  fails to bind) and non-arm64-v8a ABIs remain unverified. The bundled zh-en
+  model is matched against its phoneme tokens in JVM tests.
 
 1. **Screen capture invocation:** the service excludes Lucent's own UI. In-app
    questions read the app under the sheet only when it is not Lucent; over-app
@@ -914,17 +923,22 @@ Google News relevance filtering and the Stop-cancellation fix for in-flight tool
 rounds are covered by JVM/MockWebServer tests. `assembleDebug`, 148 JVM tests
 and `lintDebug` (0 errors, 6 warnings) passed at that point.
 
-The 2026-12-17 wake-word change added 19 JVM tests (168 total, all passing) and
-one instrumented test (19 total compiled, including revoking microphone turning
-wake word off and all-data wipe stopping the service). `assembleDebug`,
-`assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass; the
-debug APK is ~104 MB because it bundles the arm64-v8a sherpa-onnx runtime and
-the zh-en KWS model (~14 MB AAR, ~5.3 MB assets). The test device at
-`10.70.123.101:5555` was unreachable (`Connection refused`), so the new
-instrumented tests and the physical-device wake flow (screen on/off detection,
-locked unlock prompt, background activity launch, on-device STT,
-calls/other-mic pause, microphone revoke fail-closed, no audio files) have not
-yet been run on hardware.
+The 2026-12-17 wake-word change added 20 wake JVM tests (168 total, all
+passing) and two instrumented assertions (19 total). The debug APK is ~104 MB
+because it bundles the arm64-v8a sherpa-onnx runtime and the zh-en KWS model
+(~14 MB AAR, ~5.3 MB assets). On 2026-12-18 all 19 instrumented tests passed on
+the RMX5250 via `am instrument` with wake word off, `lintDebug` passed (0
+errors, 6 warnings), and the physical wake pass covered screen-on/off
+detection, locked “Unlock to continue” with no command capture, unlocked
+overlay wake-listen, the on-device-STT fail-closed notice, other-app-mic and
+open-assistant pausing, Privacy Hub microphone revoke stopping the service, and
+no audio/transcript files in app storage. A teardown race found in that pass
+(evaluating the wake gate after the detecting `AudioRecord` had already cleared
+its session id, so the stopping record looked like another app recording and
+the trigger was ignored) was fixed by evaluating the gate while the record is
+still active. Live-call pausing (policy-tested), successful on-device
+recognition (the test device's recognizer fails to bind) and false-accept rate
+in noise remain unverified.
 
 ## 11. Acceptance criteria for the alpha
 

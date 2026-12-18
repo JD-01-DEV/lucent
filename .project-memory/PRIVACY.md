@@ -58,7 +58,10 @@
     recording, assistant visibility or missing permission. A locked wake posts
     a public “Unlock to continue” notification and captures no command audio.
     After wake, `SpeechRecognizer` is created on-device-only and fails closed if
-    unavailable; there is no network fallback.
+    unavailable; there is no network fallback. Device-verified 2026-12-18: the
+    locked prompt captured no command audio and started no recognizer/activity,
+    other-app microphone and open-assistant pauses stopped capture, and no
+    audio/transcript files were written.
 16. **Over-app presentation is opt-in and non-invasive.** The overlay requires
     Android's per-app Display over other apps permission and an off-by-default
     setting; either being absent keeps the sheet inside Lucent. The overlay window

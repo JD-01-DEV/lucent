@@ -80,9 +80,11 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   acknowledgements. **WakeWordService** is a `microphone` foreground service
   that keeps 16 kHz PCM16 in memory, feeds `SherpaWakeWordDetector`, stops
   capture on any pause reason, and opens the assistant/overlay or posts a
-  notification on trigger. It stores no audio or transcript. After wake, the
-  assistant requests `SpeechRecognizer` with `onDeviceOnly = true`; there is no
-  network fallback.
+  notification on trigger. It stores no audio or transcript. The wake gate is
+  evaluated in the capture loop while the detecting `AudioRecord` is still
+  active, so teardown cannot be mistaken for another app recording. After wake,
+  the assistant requests `SpeechRecognizer` with `onDeviceOnly = true`; there is
+  no network fallback.
 - **Repositories/stores** encrypt at rest and expose StateFlows.
 - **Services** own OS integration: Accessibility snapshots, the assistant tile,
   the optional over-app host and the opt-in wake-word listener. They publish

@@ -9,8 +9,8 @@ explicit, revocable exception.
 > security reviews and privacy decisions.
 
 > **Alpha status:** the debug APK builds, 168 JVM tests pass and 19 instrumented
-> tests are compiled (18 passed on device before the wake-word change), and a
-> broad feature pass has run on a physical Android 16 device as of 2026-12-17, including real Gemini and OpenRouter output through optional
+> tests pass on device, and a broad feature pass has run on a physical Android
+> 16 device as of 2026-12-18, including real Gemini and OpenRouter output through optional
 > direct API keys, local Ollama models with an installed-model picker, unload on
 > switch, Reasoning Markdown and an opt-in local web-search tool, streaming
 > replies, Markdown-rendered replies, the curated model picker, the frosted-glass
@@ -187,6 +187,13 @@ a wake-listening turn after unlock. Unlocking clears the alert.
 The bundled runtime and model are documented in `THIRD_PARTY_NOTICES.md`
 (sherpa-onnx Apache-2.0, model Apache-2.0 per upstream ModelScope repository,
 ONNX Runtime MIT). Only arm64-v8a native libraries are packaged.
+
+Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off
+detection, locked “Unlock to continue” with no command capture, unlocked
+overlay wake-listen, the on-device-STT fail-closed notice, other-app-mic and
+open-assistant pause, Privacy Hub microphone revoke stopping the service, and
+no audio/transcript files. Live-call pause (policy-tested only), successful
+on-device recognition and false-accept rate in noise remain unverified.
 
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,
