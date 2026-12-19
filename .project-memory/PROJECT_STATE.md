@@ -1,74 +1,89 @@
 # Project State
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 ## One-line status
 
 Lucent is a privacy-first Android assistant alpha with encrypted local chat,
-local screen context, extractive on-device summaries/quizzes, a consent-gated
-cloud path (self-hosted relay or optional direct provider), streaming
-Markdown-rendered replies with provider-supplied reasoning, a curated model
-picker, an on-device Digital Assistant presented as a dark frosted-glass bottom
-sheet with an optional permission-gated over-app overlay, Android-default voice
-dictation and spoken replies, per-message Copy/Edit/Speak tools, a persistent
-Auto-speak toggle, hands-free STT/TTS voice conversation on Live and in the
-assistant, and an opt-in on-device “Hey Lucent” wake word; Live now presents as
-a dark floating voice surface with a state-aware waveform, local-only camera
-preview and screen-context sharing.
-The debug app builds, 168 JVM tests pass, 19 instrumented tests pass on device,
+extractive on-device summaries/quizzes, a consent-gated cloud path (self-hosted
+relay or optional direct provider), streaming Markdown-rendered replies with
+provider-supplied reasoning, a curated model picker, an on-device Digital
+Assistant presented as a dark frosted-glass bottom sheet with an optional
+permission-gated over-app overlay, Android-default voice dictation and spoken
+replies, per-message Copy/Edit/Speak tools, a persistent Auto-speak toggle,
+hands-free STT/TTS voice conversation on Live and in the assistant, an opt-in
+on-device “Hey Lucent” wake word, and now real one-shot cloud vision on explicit
+per-request approval: an Accessibility screen snapshot plus optional in-memory
+screenshot, an on-demand CameraX camera frame, or an encrypted image attachment.
+Flashlight is toggled directly via Android's camera torch; Wi-Fi, mobile data,
+Bluetooth, hotspot, location and airplane mode open system panels/Settings pages
+with honest “tap the switch” guidance.
+The debug app builds, 180 JVM tests pass, 22 instrumented tests pass on device,
 lint has 0 errors (6 warnings), and a broad feature pass has run on a physical
 Android 16 device, including real Gemini and OpenRouter output through
-encrypted direct API keys, local Ollama models (no key, installed-model picker, unload on switch,
-Reasoning Markdown, local web search with sources), incremental streaming, the
-collapsible Reasoning section, Stop mid-stream, Markdown rendering, the curated
-model dropdown, consent scopes, encrypted persistence, deletion, hands-free voice
-conversation, and assistant app launch/reminders/alarms/timers plus the Android
-assistant role. The 2026-12-17 pass added an instrumented cloud-consent
-decline/approve test, fail-closed mic/camera revocation and camera-prompt denial
-checks, a clean Live session end on rotation, and a Stop-cancellation fix for
-in-flight HTTP/tool rounds. The 2026-12-08
-polish pass added ambiguous-app selection, private reminder notifications with
-Done/Snooze, notification-denial handling, a verified Doze-delayed delivery, and
-an “Ask Lucent” Quick Settings tile. The 2026-12-10 voice pass replaced the
-relay PCM mock with Android STT/TTS conversation, added global voice settings and
-a voice-first assistant, and removed the foreground Live relay service. The
-2026-12-11 assistant-sheet pass rebuilt the surface around PEEK/HALF/FULL stops,
-inline answers, screen chips and a pill composer, and added an optional
-`SYSTEM_ALERT_WINDOW` host so the sheet can sit over another app. The relay remains
-mock-only until a server key is configured. A real Gemini Live audio bridge,
-Gemini Nano, cloud vision, AISeal, third-party OAuth integrations and screen
-automation are not implemented.
+encrypted direct API keys, local Ollama models (no key, installed-model picker,
+unload on switch, Reasoning Markdown, local web search with sources),
+incremental streaming, the collapsible Reasoning section, Stop mid-stream,
+Markdown rendering, the curated model dropdown, consent scopes, encrypted
+persistence, deletion, hands-free voice conversation, and assistant app
+launch/reminders/alarms/timers plus the Android assistant role. The 2026-12-19
+vision/controls pass added real Gemini screen-screenshot understanding after an
+explicit one-time consent card, camera capture → vision consent → local discard,
+fail-closed screenshot checks, torch on/off, and guided Wi-Fi panel launch. The
+2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow. The
+relay validates and forwards images to Gemini in code/mock mode but remains
+mock-only upstream until a server key is configured. There is no on-device
+vision model, Gemini Nano, AISeal, third-party OAuth integration, screen
+touch/scroll/pinch automation, or direct Wi-Fi/Bluetooth/etc. toggle.
+
+The 2026-12-19 vision/controls device pass verified on the RMX5250 (Android 16):
+with cloud ready, a Settings screen question produced the vision-specific
+consent card; approving **Send image once** sent one in-memory screenshot to
+Gemini `gemini-3.5-flash-lite` and returned a real screen description; the
+camera preview captured on demand and showed its own vision consent card while
+**Keep local** discarded the frame with a local explanation; closing the preview
+consumed the camera ONCE grant so the next use asked again; “turn on the
+flashlight”/“turn off the flashlight” showed confirmation and toggled the torch
+both ways; “turn on wifi” showed confirmation, opened the Wi-Fi panel and kept
+`wifi_on` at 0 with explicit guidance. Accessibility was re-enabled after
+install and reported capabilities=129 (including screenshot). `assembleDebug`,
+`assembleDebugAndroidTest`, `testDebugUnitTest` (180 tests), `lintDebug`
+(0 errors, 6 warnings) and all 22 instrumented tests via `am instrument` pass.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
-the RMX5250 (Android 16) and fixed a gate/teardown race found during that pass:
-168 JVM tests, 19 instrumented tests via `am instrument`, `assembleDebug`,
-`assembleDebugAndroidTest` and `lintDebug` (0 errors, 6 warnings) pass.
+the RMX5250 and fixed a gate/teardown race found during that pass.
 
 ## Build and test verification
 
-Verified on 2026-12-12 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-19 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed** on 2026-12-18 after the wake-word
-  race fix; debug APK ~104 MB at `app/build/outputs/apk/debug/app-debug.apk`
-  (grew because it bundles the arm64-v8a sherpa-onnx runtime and zh-en KWS
-  model: ~14 MB AAR, ~5.3 MB assets).
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-18 after the wake-word
-  race fix, 168 tests, including router/consent disclosure, cloud-provider/URL
-  policy, MockWebServer direct SSE and tool-loop cancellation, streaming
-  parser/request, local engine/classifier, Markdown, speech, Digital
-  Assistant/app matcher/reminders, Live visual-state, web-search
-  parsing/relevance filtering, Ollama tag listing, and 20 wake tests (gate
-  precedence, pause reasons, locked/unlocked wake triggers, fail-closed
-  wake-turn decisions, runtime visibility reference counting and start-ack
-  waiting, default-off setting, and bundled keyword/token asset consistency).
-- `./gradlew lintDebug` — **passed** on 2026-12-18 with 0 errors and 6 warnings
-  (dependency-version suggestions; see `ENVIRONMENT.md`). Re-run after UI changes.
-- **Instrumented suite — 19 passed** on 2026-12-18 via `am instrument` with wake
-  word off (crypto, data lifecycle, consent manager and cloud-consent
-  decline/approve), using isolated cache roots and Keystore aliases. Includes
-  the two wake assertions: revoking microphone clears `wakeWordEnabled`, and
-  all-data wipe invokes `cancelWakeWord`.
+- `./gradlew assembleDebug` — **passed** on 2026-12-19 after the vision/system
+  controls changes; debug APK ~104 MiB (~109 MB) at
+  `app/build/outputs/apk/debug/app-debug.apk` (bundles the arm64-v8a
+  sherpa-onnx runtime and zh-en KWS model: ~14 MB AAR, ~5.3 MB assets).
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-19, **180 tests**,
+  including router/vision-consent disclosure, cloud-provider/URL policy/image
+  payload validation, MockWebServer direct SSE and tool-loop cancellation,
+  streaming parser/request, local engine/classifier, Markdown, speech, Digital
+  Assistant/app matcher/reminders/flashlight and system controls, Live
+  visual-state, web-search parsing/relevance filtering, Ollama tag listing, and
+  20 wake tests (gate precedence, pause reasons, locked/unlocked wake triggers,
+  fail-closed wake-turn decisions, runtime visibility reference counting and
+  start-ack waiting, default-off setting, and bundled keyword/token asset
+  consistency).
+- `./gradlew lintDebug` — **passed** on 2026-12-19 with 0 errors and 6 warnings
+  (dependency-version suggestions; see `ENVIRONMENT.md`), after adding
+  `canTakeScreenshot` with `tools:ignore="UnusedAttribute"` to the accessibility
+  config. Re-run after UI changes.
+- **Instrumented suite — 22 passed** on 2026-12-19 via `am instrument` with wake
+  word off (crypto, data lifecycle, consent manager and cloud-consent plus three
+  vision tests), using isolated cache roots and Keystore aliases. Includes the
+  two wake assertions (revoking microphone clears `wakeWordEnabled`; all-data
+  wipe invokes `cancelWakeWord`) and the vision checks: declining screen vision
+  sends nothing, approving sends exactly one image and never persists it, and a
+  failed/blocked screenshot fails closed to local text without a consent card or
+  cloud request.
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
   2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
@@ -134,18 +149,54 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   appeared under `files/` or `cache/`. The pass found and fixed a teardown
   race: `WakeWordService` now evaluates the gate/trigger in the capture loop
   while the detecting `AudioRecord` (and its session id) is still active.
+- **2026-12-19 vision/system-controls pass — verified** on the physical RMX5250
+  (Android 16):
+  - Added real one-shot cloud vision for screenshots, camera frames and image
+    attachments, each with a vision-specific one-time consent card; voice
+    auto-approve/voice “yes” never approves vision. Screen capture now uses
+    `android:canTakeScreenshot="true"` (the service had capabilities 129 after
+    reinstall), `ScreenContextService.takeScreenshot`/`takeScreenshotOfWindow`,
+    in-memory JPEG encoding (`ImageEncoder`), and fail-closed local text plus
+    `screenshotNote` on failure/protected/API 29/timeout.
+  - Device-verified: with cloud enabled and Google Gemini configured, a Settings
+    screen question showed the full vision disclosure; approving **Send image
+    once** sent one screenshot to `gemini-3.5-flash-lite` and returned a real
+    screen description; footer/route noted “one screenshot sent once” and “Cloud
+    • Google Gemini”. Local/decline paths are covered by passing instrumented
+    tests.
+  - Device-verified camera: app-level consent → preview; **Ask what camera sees**
+    captured a frame and showed the camera-frame consent card while the footer
+    read “Hands-free cloud for text · vision always asks”; **Keep local** produced
+    “Okay, I didn't send that to the cloud. Nothing left this device.”; closing
+    the preview consumed ONCE and the next preview request showed consent again.
+    No camera frame was sent to cloud during verification.
+  - Device-verified controls: “turn on the flashlight” / “turn off the
+    flashlight” presented confirmation and toggled the torch both ways; “turn on
+    wifi” presented confirmation, opened the Wi-Fi panel
+    (`com.oplus.wirelesssettings`), showed the honest tap-the-switch guidance,
+    and left `wifi_on` at 0.
+  - Relay runtime: `node --check relay/server.mjs` passed and mock-mode
+    `POST /v1/chat` accepted valid base64 image input (HTTP 200 mock) while
+    rejecting bad MIME, invalid base64, image on non-user roles and empty
+    messages with HTTP 400. Real relay upstream with images remains unverified.
 - **Not verified:** direct OpenAI/Anthropic requests with real keys (Gemini and
-  OpenRouter are device-verified), real relay upstream, an open-microphone
-  barge-in/Gemini Live audio bridge, power-button assistant invocation
-  (OEM-reserved on the test device), Quick Settings tile behavior above a secure
-  keyguard (the test device has no secure lock credential), camera capture/return,
-  password-redaction on a real third-party screen, overlay over a non-Settings
-  app or above a secure keyguard, relay auth/TLS/rate limiting, real
-  Nano/vision/OAuth/AISeal, localization, release signing, wake-word
-  live-call pausing (policy-tested only), successful on-device wake STT (the
-  test device fails to bind) and false-accept rate in noise. All-data wipe on
-  the live device was skipped to preserve the saved cloud key; the instrumented
-  data-lifecycle seam test covers its `cancelWakeWord` call.
+  OpenRouter are device-verified), real relay upstream including image
+  forwarding, an approved camera-frame or attachment upload from the device
+  (covered by JVM/MockWebServer tests, while a real approved screenshot was sent
+  to Gemini), an open-microphone barge-in/Gemini Live audio bridge, power-button
+  assistant invocation (OEM-reserved on the test device), Quick Settings tile
+  behavior above a secure keyguard (the test device has no secure lock
+  credential), system camera capture/return, password redaction on a real
+  third-party screen, overlay over a non-Settings app or above a secure keyguard,
+  relay auth/TLS/rate limiting, real Nano/on-device vision/OAuth/AISeal,
+  localization, release signing, Wi-Fi/Bluetooth/hotspot/location/mobile-data/
+  airplane-mode direct toggling (blocked by Android; app guides the user), and
+  screen touch/scroll/pinch automation (deferred). Wake-word residuals:
+  live-call pausing on device (policy-tested only), successful on-device wake
+  STT (the test device's recognizer fails to bind) and false-accept rate in
+  noise. All-data wipe on the live device was skipped to preserve the saved
+  cloud key; the instrumented data-lifecycle seam test covers its
+  `cancelWakeWord` call.
 
 Re-run all three commands after any change. Do not claim device behavior from a
 green JVM build.
@@ -200,6 +251,20 @@ green JVM build.
 - **Over-app screen read:** accessibility hid the app window under the full-screen
   overlay, so a screen chip returned “no other app window”. The capture wrapper
   hides Lucent's overlay for the explicit read, retries briefly, then restores it.
+- **Screenshot capability missing (2026-12-19):** `accessibility_service_config.xml`
+  lacked `android:canTakeScreenshot="true"`, so every screenshot attempt failed
+  and fell back locally. Added it (with `tools:ignore="UnusedAttribute"` for
+  minSdk 29, since the attribute is API 30+); device capabilities now report 129
+  and approved screen vision works.
+- **Camera ONCE consumed too early / denial flow (2026-12-19):** the Live camera
+  permission flow consumed ONCE before preview started and did not distinguish
+  system-permission denial from app consent. Now ONCE is consumed on preview
+  close/session end/ON_STOP, denial explains permission/settings, and the app
+  consent card re-prompts after consumption.
+- **Voice auto-approval could bypass vision consent (2026-12-19):** hands-free
+  auto-approve is now gated to non-vision turns (`visionKind == null`), and voice
+  “yes” cannot approve a pending vision card. Only the explicit on-screen
+  **Send image once** button approves it.
 
 ## Implemented and verified (source + build)
 
@@ -223,9 +288,35 @@ green JVM build.
   paragraphs, nested lists, fenced code, quotes, tables, rules, emphasis, inline
   code and HTTPS links. Remote images render as alt text and are never fetched.
 - Accessibility screen provider/service with password redaction and strict
-  node/byte/depth bounds; local-only snapshot handling; own-package exclusion.
-  In over-app mode the overlay is hidden only for the explicit capture, then
-  restored.
+  node/byte/depth bounds, own-package exclusion, and one optional in-memory
+  screenshot (`canTakeScreenshot`; API 30+ `takeScreenshot`, API 34+
+  `takeScreenshotOfWindow`, 2.5 s timeout, JPEG encode off main thread).
+  Fail-closed local text plus `screenshotNote` if capture is unavailable. In
+  over-app mode the overlay is hidden only for the explicit capture, then
+  restored. No background capture, area selection or automation.
+- One-shot cloud vision consent: `InferenceRouter` returns a vision-specific
+  `CloudConsentRequired` only with cloud enabled/configured/online, otherwise a
+  local explanation. Explicit on-screen **Send image once** vs **Keep local** for
+  one screenshot, on-demand camera frame or encrypted attachment; voice
+  auto-approve and voice “yes” never approve vision. `EncodedImage`/
+  `ImageEncoder` keep the single JPEG in memory (1280 px max edge, stepped JPEG
+  quality, 1.2 MB cap, redacted `toString`). `CloudGateway` validates and sends
+  provider-native image payloads (OpenAI data URL, Anthropic base64 source,
+  Gemini `inline_data`) only on that final user message; never persisted or
+  added to cloud history. Relay validates images (≤4, user role, allowed MIME,
+  valid base64, ≤2M chars each, ≤4M total, 6 MB body) and forwards Gemini
+  `inline_data`; mock-mode image acceptance and invalid-shape rejection verified.
+- On-demand Live camera capture: `LiveCameraPreview` CameraX viewfinder plus
+  **Ask what camera sees** (`ImageCapture`), off-main-thread bitmap/JPEG encode
+  and recycle; no recording, continuous analysis or storage. Camera ONCE consent
+  is consumed on preview/session end/ON_STOP without early consumption; frame →
+  vision consent card → **Keep local** discard verified.
+- System controls: confirmed torch toggle via `CameraManager.setTorchMode`
+  (device-verified on/off, camera-in-use/missing-flash/permission failures
+  reported); Wi-Fi/mobile data open `Settings.Panel` when resolvable, and
+  Bluetooth/hotspot/location/airplane mode open their Settings pages, stating
+  the user must tap the switch and nothing was changed automatically; no extra
+  radio/location/`WRITE_SETTINGS` permissions.
 - Dark frosted-glass assistant sheet: draggable PEEK/HALF/FULL stops, aura,
   header controls, screen chips, inline notices/answers and a pill composer with
   photo, dictation and Live actions. Same sheet and voice stack in both hosts.
@@ -249,8 +340,9 @@ green JVM build.
   assistant-role request/status, `ACTION_ASSIST` /
   `ACTION_VOICE_COMMAND`, Settings/Chat/notification and “Ask Lucent” Quick
   Settings invocation. App/Settings/camera/web search launch directly; ambiguous
-  app names require a label/package choice; reminders, alarms, timers, navigation
-  and the dialer are confirmed. No `QUERY_ALL_PACKAGES`; app lookup uses launcher
+  app names require a label/package choice; reminders, alarms, timers, navigation,
+  dialer, flashlight and Wi-Fi/mobile-data/Bluetooth/hotspot/location/airplane
+  controls are confirmed. No `QUERY_ALL_PACKAGES`; app lookup uses launcher
   activities.
 - Encrypted reminders (`reminders.enc`) scheduled with WorkManager using an opaque
   id; notification channel, permission-aware delivery with an explicit saved-
@@ -258,9 +350,12 @@ green JVM build.
   private on the lock screen with a generic public version, Done and Snooze
   actions, and 24-hour encrypted retention of fired reminders so actions survive
   process death; the action receiver hydrates the archive before mutating.
-- Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream,
-  `/v1/live` mock, no prompt logging, body limits. **Executed and smoke-tested**
-  on 2026-12-05 in mock mode; no auth/TLS/rate limiting yet.
+- Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream
+  (6 MB body, image schema validation, Gemini `inline_data` forwarding),
+  `/v1/live` mock, no prompt logging. **Executed and smoke-tested** in mock mode
+  including valid-image acceptance and invalid-image/MIME/base64/role rejection
+  (2026-12-19); real upstream image forwarding unverified; no auth/TLS/rate
+  limiting yet.
 - Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
 - Opt-in “Hey Lucent” wake word (off by default): encrypted `wakeWordEnabled`,
@@ -722,8 +817,9 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   the `WakeTrigger` in the capture loop while the detecting `AudioRecord` is
   still active and dispatches `handleWakeDetected(trigger)` to the main scope.
   Verified on device (locked prompt and unlocked overlay wake-listen both
-  fired). 20 wake JVM tests (168 total passing), 19 instrumented tests passing
-  on device, `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug`
+  fired). 20 wake JVM tests (180 JVM tests total as of 2026-12-19), 22
+  instrumented tests passing on device as of 2026-12-19 (19 at the time of the
+  wake pass), `assembleDebug`, `assembleDebugAndroidTest` and `lintDebug`
   (0 errors, 6 warnings) pass. Live-call pausing remains policy-tested only;
   successful on-device recognition and false-accept rate in noise remain
   unverified.
@@ -735,26 +831,42 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   tap-driven: the recognizer stays off while TTS speaks, so there is no
   open-microphone barge-in, bidirectional Gemini Live audio, or 45+ language
   translation, and the recognizer/TTS quality depends on the system service
-  selected in Android. Live also offers a preview-only CameraX viewfinder and
-  local screen sharing; neither has a vision model or a cloud path.
+  selected in Android. Live offers on-demand CameraX capture into one-time cloud
+  vision consent and screen-share consent for a text snapshot + optional
+  screenshot.
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
-- **Images:** photo-picker encryption and display verified; camera launched but
-  capture/return was not completed; no vision understanding.
-- **Screen context:** the local snapshot engine works, excludes Lucent and reads
-  the app underneath the sheet on demand, including in over-app mode by hiding
-  the overlay for that capture. It is still triggered only by the screen chips;
-  there is no background capture, accessibility shortcut or automation.
+- **Images / vision:** photo-picker attachments remain encrypted at rest;
+  approved cloud vision encodes one ephemeral JPEG and attaches it only to that
+  request. Screenshot cloud vision was device-verified with real Gemini; camera
+  capture → consent card → local discard was device-verified; approved
+  camera-frame and attachment uploads are covered by JVM/MockWebServer payload
+  tests but were not sent from the device. There is no on-device vision model,
+  continuous frame analysis, video or multi-image request from the app. System
+  camera capture/return was not completed.
+- **Screen context:** the snapshot + optional screenshot engine works, excludes
+  Lucent and reads the app underneath the sheet on demand, including in over-app
+  mode by hiding the overlay for that capture. Screenshots need Android 11+
+  (`canTakeScreenshot`); failures fail closed to local text with a note. Still
+  triggered only by explicit screen chips; no background capture, accessibility
+  shortcut, area selection or automation.
 - **Cloud:** direct Gemini is device-verified end-to-end, including sensitive
-  consent, encrypted key storage, the model dropdown, streaming replies and
-  provider reasoning. OpenRouter is device-verified with a real key
-  (`openrouter/free` and a curated free model). Local Ollama is device-verified
-  keyless over the insecure-HTTP opt-in, with auto-unload, Reasoning Markdown,
-  local web search and an installed-model picker; the mock-based OpenAI-compatible
-  SSE path, key redaction and mid-stream errors are also verified. The relay path
-  is mock-verified only, including its SSE stream framing. Anthropic thinking
-  deltas and OpenAI tool/stream paths are covered by JVM/MockWebServer tests.
-  Direct OpenAI/Anthropic real-key calls, OAuth, user auth, cloud vision and
-  production relay hardening are not done.
+  consent, encrypted key storage, the model dropdown, streaming replies, provider
+  reasoning and a real approved screenshot vision request. OpenRouter is
+  device-verified with a real key (`openrouter/free` and a curated free model).
+  Local Ollama is device-verified keyless over the insecure-HTTP opt-in, with
+  auto-unload, Reasoning Markdown, local web search and an installed-model
+  picker; the mock-based OpenAI-compatible SSE path, key redaction and mid-stream
+  errors are also verified. The relay path is mock-verified only, including its
+  SSE framing and image validation/forwarding code (a mock-mode valid image request
+  returned HTTP 200; invalid shapes returned 400). Anthropic thinking deltas,
+  OpenAI tool/stream paths and provider image payloads are covered by
+  JVM/MockWebServer tests. Direct OpenAI/Anthropic real-key calls, OAuth, user
+  auth, real relay upstream image forwarding and production relay hardening are
+  not done.
+- **System controls:** torch is toggled directly via `CameraManager` after
+  confirmation. Wi-Fi/mobile-data/Bluetooth/hotspot/location/airplane mode cannot
+  be toggled by the app; Lucent opens system panels/Settings pages and states
+  nothing was changed. No screen touch/scroll/pinch automation.
 - **Third-party integrations:** no OAuth. The Digital Assistant executes standard
   Android intents and local reminders, but it cannot read or modify another app's
   content or automate its UI.
@@ -778,37 +890,41 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 - **Emulator:** no `/dev/kvm`/VMX/SVM; TCG runs ANR and segfault. Use the
   physical device or a KVM-capable host.
-- **Real Nano / Live / cloud vision:** external SDK and upstream work, plus a
-  privacy review, are required.
+- **Real Nano / Live / on-device vision:** external SDK work and a privacy review
+  are required. Cloud vision is one-shot and consent-gated; on-device vision is
+  not implemented.
+- **Screen automation:** screen touch/scroll/pinch automation stays deferred; no
+  accessibility gesture injection.
 - **Overlay on constrained devices:** some OEMs may additionally gate
   `TYPE_APPLICATION_OVERLAY`; without the grant Lucent falls back in-app.
 - **Production relay:** auth, rate limiting and TLS termination are not built.
 
 ## Next move
 
-1. Residual wake-word checks: measure false-accept rate in real noise, verify
+1. Exercise approved camera-frame and image-attachment uploads on a device and a
+   real relay upstream with image forwarding (mock validation and mock image
+   acceptance pass; screenshot cloud vision is device-verified). Keep images out
+   of logs/history and never send them without explicit one-time approval.
+2. Residual wake-word checks: measure false-accept rate in real noise, verify
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose
-   recognizer service binds (the RMX5250 fails closed). The 2026-12-18 device
-   pass verified the locked/unlocked, pause, mic-revoke and no-storage behavior,
-   and all 19 instrumented tests pass.
-2. Verify password redaction and bounds on a real third-party screen, and
+   recognizer service binds (the RMX5250 fails closed).
+3. Verify password redaction and bounds on a real third-party screen, and
    exercise the overlay over a non-Settings app and above a secure keyguard if a
    temporary credential is permitted.
-3. Complete camera capture/return and add voice regression tests for background
-   pause/resume, microphone revocation during an active conversation, and TTS
-   failure.
-4. Exercise OpenAI and Anthropic direct modes with real keys when available
-   (Gemini and OpenRouter are verified; mock/SSE paths cover OpenAI/Anthropic).
-5. Exercise a real relay upstream only after the missing server key and privacy
-   review; keep mock-mode claims explicit.
+4. System camera capture/return, voice regression tests for background
+   pause/resume, microphone revocation during an active conversation, TTS
+   failure, and torch failure guidance on camera-in-use/blocked OEM hardware.
+5. Exercise OpenAI and Anthropic direct modes with real keys when available
+   (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
+   rest).
 6. Harden the relay with authentication, rate limiting and a TLS deployment
-   example.
+   example; only then test a real relay upstream.
 7. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent; keep the sensitive-only model unless deliberately changed.
-8. Deferred: cloud-vision design, localization/45+ languages, AISeal/Nano SDKs,
-   legal policy review, and removing or documenting the legacy `/v1/live` relay
-   endpoint.
+8. Deferred: localization/45+ languages, on-device vision, AISeal/Nano SDKs,
+   legal policy review, screen touch/scroll/pinch automation, and removing or
+   documenting the legacy `/v1/live` relay endpoint.
 9. If the user permits a temporary secure lock credential, verify the Quick
    Settings tile’s `unlockAndRun` behavior above a secure keyguard and the overlay
    not appearing above the keyguard; otherwise keep the limitation documented.
@@ -819,15 +935,22 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - Voice-first assistant on; voice transcripts temporary unless the user enables
   saving; hands-free cloud sends on, but only after the global cloud opt-in.
 - Sensitive text/typed cloud requests ask every time; a hands-free voice turn may
-  auto-send when **Hands-free cloud sends** is enabled. Screen/images never use cloud.
+  auto-send when **Hands-free cloud sends** is enabled, but screenshots, camera
+  frames and attachments always stop for their own one-time vision consent.
+  Ordinary cloud context never includes screen/image data; an approved image is
+  attached only to that final request. With cloud off/unconfigured/offline,
+  vision stays local with an honest explanation.
 - Relay keys server-side; optional direct keys encrypted on-device and cleared on
   provider switch. Cloud endpoints require HTTPS by default; HTTP is accepted
   only for debug loopback or when the user explicitly enables insecure HTTP for
   a trusted local endpoint. Local web search and “Disable model thinking” are
   off by default.
 - Assistant commands parse on-device; side-effecting actions require confirmation.
-  Ambiguous app names require an explicit choice. Reminder text is encrypted and
-  delivered through WorkManager (possibly delayed under Doze).
+  Ambiguous app names require an explicit choice. Torch is confirmed and toggled
+  via `CameraManager`; Wi-Fi/mobile-data/Bluetooth/hotspot/location/airplane mode
+  open system panels/Settings pages and state that the user must tap the switch.
+  Reminder text is encrypted and delivered through WorkManager (possibly delayed
+  under Doze).
 - Reminder notifications are private on the lock screen (“Unlock to view”);
   fired reminders stay encrypted for 24 hours so Done/Snooze survive a restart.
   The Quick Settings tile requires an unlocked device.

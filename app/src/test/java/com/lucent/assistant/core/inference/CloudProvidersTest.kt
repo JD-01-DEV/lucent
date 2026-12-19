@@ -1,5 +1,6 @@
 package com.lucent.assistant.core.inference
 
+import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.CloudProvider
 import com.lucent.assistant.core.model.PrivacySettings
 import com.lucent.assistant.core.model.Secret
@@ -256,6 +257,104 @@ class CloudProvidersTest {
         assertTrue(built.body.contains("\"thinkingLevel\":\"low\""))
         assertFalse(built.body.contains("\"temperature\""))
         assertTrue(built.body.contains("\"maxOutputTokens\":4096"))
+    }
+
+    @Test
+    fun `openai vision payload embeds the image as a data url`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.OPENAI,
+            baseUrl = "https://api.openai.com/v1",
+            model = "gpt-6-luna",
+            apiKey = "test-key"
+        )
+        val message = CloudMessage(
+            role = "user",
+            text = "What is this?",
+            images = listOf(EncodedImage("image/jpeg", "c2VjcmV0"))
+        )
+        val built = buildProviderRequest(request, listOf(message)).getOrThrow()
+        assertTrue(built.body.contains("\"type\":\"image_url\""))
+        assertTrue(built.body.contains("data:image/jpeg;base64,c2VjcmV0"))
+        assertTrue(built.body.contains("\"text\":\"What is this?\""))
+    }
+
+    @Test
+    fun `anthropic vision payload uses base64 source blocks`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.ANTHROPIC,
+            baseUrl = "https://api.anthropic.com/v1",
+            model = "claude-haiku-5-5",
+            apiKey = "test-key"
+        )
+        val message = CloudMessage(
+            role = "user",
+            text = "What is this?",
+            images = listOf(EncodedImage("image/webp", "c2VjcmV0"))
+        )
+        val built = buildProviderRequest(request, listOf(message)).getOrThrow()
+        assertTrue(built.body.contains("\"type\":\"image\""))
+        assertTrue(built.body.contains("\"type\":\"base64\""))
+        assertTrue(built.body.contains("\"media_type\":\"image/webp\""))
+        assertTrue(built.body.contains("\"data\":\"c2VjcmV0\""))
+    }
+
+    @Test
+    fun `gemini vision payload uses inline data parts before text`() {
+        val request = DirectApiRequest(
+            provider = CloudProvider.GOOGLE_GEMINI,
+            baseUrl = "https://generativelanguage.googleapis.com/v1beta",
+            model = "gemini-2.5-flash",
+            apiKey = "test-key"
+        )
+        val message = CloudMessage(
+            role = "user",
+            text = "What is this?",
+            images = listOf(EncodedImage("image/png", "c2VjcmV0"))
+        )
+        val built = buildProviderRequest(request, listOf(message)).getOrThrow()
+        assertTrue(built.body.contains("\"inline_data\""))
+        assertTrue(built.body.contains("\"mime_type\":\"image/png\""))
+        assertTrue(built.body.contains("\"data\":\"c2VjcmV0\""))
+        assertTrue(built.body.indexOf("inline_data") < built.body.indexOf("What is this?"))
+    }
+
+    @Test
+    fun `cloud image validation rejects bad mime type blank and oversized payloads`() {
+        val good = EncodedImage("image/jpeg", "c2VjcmV0")
+        assertNull(cloudImageError(listOf(CloudMessage("user", "hi", images = listOf(good)))))
+        assertTrue(
+            cloudImageError(
+                listOf(CloudMessage("user", "hi", images = listOf(EncodedImage("image/svg+xml", "PHN2Zz4="))))
+            )!!.contains("not supported")
+        )
+        assertTrue(
+            cloudImageError(
+                listOf(CloudMessage("user", "hi", images = listOf(EncodedImage("image/jpeg", ""))))
+            )!!.contains("empty")
+        )
+        assertTrue(
+            cloudImageError(
+                listOf(
+                    CloudMessage(
+                        "user",
+                        "hi",
+                        images = listOf(EncodedImage("image/jpeg", "A".repeat(2_000_001)))
+                    )
+                )
+            )!!.contains("too large")
+        )
+        val tooMany = List(5) { EncodedImage("image/jpeg", "c2VjcmV0") }
+        assertTrue(
+            cloudImageError(listOf(CloudMessage("user", "hi", images = tooMany)))!!.contains("Too many")
+        )
+    }
+
+    @Test
+    fun `encoded image string form never reveals base64 bytes`() {
+        val image = EncodedImage("image/jpeg", "c2VjcmV0LWJ5dGVz")
+        assertFalse(image.toString().contains("c2VjcmV0"))
+        assertTrue(image.mimeType == "image/jpeg")
+        assertEquals(16, image.base64.length)
     }
 
     @Test

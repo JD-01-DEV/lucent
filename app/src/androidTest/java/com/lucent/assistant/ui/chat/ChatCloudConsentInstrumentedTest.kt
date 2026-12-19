@@ -6,9 +6,15 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.TestStorage
 import com.lucent.assistant.core.data.ChatRepository
+import com.lucent.assistant.core.inference.VisionPayloadKind
+import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.CloudProvider
 import com.lucent.assistant.core.model.ProcessingKind
+import com.lucent.assistant.core.model.RichItem
 import com.lucent.assistant.core.model.Secret
+import com.lucent.assistant.core.screen.ScreenCaptureResult
+import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.core.screen.ScreenSnapshot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -69,6 +75,7 @@ class ChatCloudConsentInstrumentedTest {
 
     @After
     fun tearDown() {
+        ScreenContextProvider.detach()
         server.shutdown()
         storage.cleanup()
     }
@@ -184,7 +191,128 @@ class ChatCloudConsentInstrumentedTest {
         assertTrue(cloudEntry.categories.isNotEmpty())
     }
 
+    @Test
+    fun decliningScreenVisionSendsNothing() = runBlocking {
+        attachScreen(screenshot = EncodedImage("image/jpeg", SCREEN_IMAGE_BASE64), note = null)
+        viewModel.onComposerChange("What does this button do?")
+        viewModel.sendScreenContextQuestion()
+
+        val pendingState = awaitState { it.pendingCloudConsent != null }
+        val pending = pendingState.pendingCloudConsent!!
+        assertEquals(VisionPayloadKind.SCREENSHOT, pending.visionKind)
+        assertNotNull(pending.image)
+        assertTrue(pending.disclosure.contains("screenshot"))
+        assertTrue(pending.disclosure.contains("not added to future cloud context"))
+        assertEquals(0, server.requestCount)
+
+        viewModel.declineCloudConsent()
+        awaitState { state ->
+            state.pendingCloudConsent == null &&
+                !state.isGenerating &&
+                state.activeThread?.messages?.lastOrNull()?.route?.kind == ProcessingKind.BLOCKED
+        }
+        assertNull(server.takeRequest(250, TimeUnit.MILLISECONDS))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun approvingScreenVisionSendsOneImageAndNeverPersistsIt() = runBlocking {
+        attachScreen(screenshot = EncodedImage("image/jpeg", SCREEN_IMAGE_BASE64), note = null)
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "text/event-stream")
+                .setHeader("Cache-Control", "no-cache")
+                .setBody(
+                    """
+                    data: {"model":"test-model","choices":[{"delta":{"content":"Vision reply."}}]}
+
+                    data: [DONE]
+
+                    """.trimIndent()
+                )
+        )
+        viewModel.onComposerChange("What does this button do?")
+        viewModel.sendScreenContextQuestion()
+
+        val pending = awaitState { it.pendingCloudConsent != null }.pendingCloudConsent!!
+        assertEquals(0, server.requestCount)
+        assertFalse(container.settingsRepository.settings.value.cloudDisclosureAcknowledged)
+
+        viewModel.approveCloudConsent()
+        awaitState { state ->
+            !state.isGenerating &&
+                state.pendingCloudConsent == null &&
+                state.activeThread?.messages?.lastOrNull()?.text == "Vision reply."
+        }
+
+        val recorded = server.takeRequest(1, TimeUnit.SECONDS)
+        assertNotNull(recorded)
+        val body = recorded!!.body.readUtf8()
+        assertTrue(body.contains("data:image/jpeg;base64,$SCREEN_IMAGE_BASE64"))
+        assertTrue(body.contains("What does this button do?"))
+        assertTrue(body.contains("Visible screen text snapshot"))
+        assertEquals(1, server.requestCount)
+
+        // The one-shot frame stays out of persisted chat history and state.
+        assertNull(viewModel.state.value.pendingCloudConsent)
+        withTimeout(5_000) {
+            container.chatRepository.archive.first { archive ->
+                archive.threads.any { thread ->
+                    thread.messages.any { it.text == "Vision reply." }
+                }
+            }
+        }
+        val archivedMessages = container.chatRepository.archive.value.threads
+            .flatMap { it.messages }
+        val saved = archivedMessages.single { it.text == "What does this button do?" }
+        assertNull(saved.attachment)
+        assertTrue(archivedMessages.none { it.text.contains(SCREEN_IMAGE_BASE64) })
+        val reply = viewModel.state.value.activeThread!!.messages.last()
+        assertEquals(ProcessingKind.CLOUD, reply.route!!.kind)
+        assertTrue(reply.route!!.detail?.contains("one screenshot sent once") == true)
+    }
+
+    @Test
+    fun blockedScreenshotFailsClosedToLocalTextWithoutCloudConsent() = runBlocking {
+        attachScreen(
+            screenshot = null,
+            note = "This screen is protected, so Android blocked the screenshot. Lucent read the visible text locally instead."
+        )
+        viewModel.onComposerChange("What is on this screen?")
+        viewModel.sendScreenContextQuestion()
+
+        val terminal = awaitState { state ->
+            !state.isGenerating &&
+                state.activeThread?.messages?.lastOrNull()?.role ==
+                com.lucent.assistant.core.model.MessageRole.ASSISTANT
+        }
+        assertNull(terminal.pendingCloudConsent)
+        assertEquals(0, server.requestCount)
+        val reply = terminal.activeThread!!.messages.last()
+        assertEquals(ProcessingKind.LOCAL_ONLY, reply.route!!.kind)
+        assertTrue(reply.text.contains("No screenshot was understood or sent to a cloud model."))
+        assertTrue(reply.text.contains("protected"))
+    }
+
+    private fun attachScreen(screenshot: EncodedImage?, note: String?) {
+        ScreenContextProvider.attach {
+            ScreenCaptureResult.Success(
+                ScreenSnapshot(
+                    packageName = "com.example.app",
+                    capturedAt = 1L,
+                    elementCount = 1,
+                    truncated = false,
+                    json = """{"elements":[]}""",
+                    preview = listOf(RichItem("Login button", "Button")),
+                    screenshot = screenshot,
+                    screenshotNote = note
+                )
+            )
+        }
+    }
+
     private companion object {
         const val SENSITIVE_PROMPT = "What dosage of metformin is typical?"
+        const val SCREEN_IMAGE_BASE64 = "c2NyZWVuLWltYWdl"
     }
 }

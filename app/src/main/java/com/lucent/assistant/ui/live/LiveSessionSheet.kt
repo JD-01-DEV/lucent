@@ -118,6 +118,7 @@ internal data class LiveSheetCallbacks(
     val onOpenSettings: () -> Unit,
     val onToggleCamera: () -> Unit,
     val onFlipCamera: () -> Unit,
+    val onAskCamera: (com.lucent.assistant.core.media.EncodedImage) -> Unit,
     val onToggleScreenShare: () -> Unit,
     val onOpenScreenSettings: () -> Unit,
     val onDismissScreenInfo: () -> Unit,
@@ -260,7 +261,7 @@ internal fun LiveSharingPill(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            "Sharing screen · local only",
+            "Sharing screen when asked",
             color = LivePalette.Text,
             style = MaterialTheme.typography.labelMedium
         )
@@ -530,6 +531,7 @@ private fun ActiveLiveContent(
                 lensFacing = lensFacing,
                 onFlip = callbacks.onFlipCamera,
                 onClose = callbacks.onToggleCamera,
+                onAskCamera = callbacks.onAskCamera,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(188.dp)
@@ -773,6 +775,7 @@ private fun LiveTranscript(
                 CloudConsentCard(
                     disclosure = pending.disclosure,
                     categories = pending.categories.map { it.label },
+                    isVision = pending.visionKind != null,
                     onApprove = callbacks.onApproveConsent,
                     onDecline = callbacks.onDeclineConsent
                 )
@@ -883,6 +886,7 @@ private fun LiveTurnRow(
 private fun CloudConsentCard(
     disclosure: String,
     categories: List<String>,
+    isVision: Boolean,
     onApprove: () -> Unit,
     onDecline: () -> Unit
 ) {
@@ -893,7 +897,7 @@ private fun CloudConsentCard(
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(
-                "Approve this cloud turn",
+                if (isVision) "Approve this cloud vision turn" else "Approve this cloud turn",
                 color = LivePalette.Text,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
@@ -919,7 +923,7 @@ private fun CloudConsentCard(
                         containerColor = LivePalette.Blue,
                         contentColor = Color(0xFF07121A)
                     )
-                ) { Text("Approve once") }
+                ) { Text(if (isVision) "Send image once" else "Approve once") }
                 TextButton(onClick = onDecline) {
                     Text("Keep local", color = LivePalette.Muted)
                 }

@@ -11,6 +11,7 @@ import com.lucent.assistant.core.assistant.AssistantActionResult
 import com.lucent.assistant.core.assistant.LaunchableApp
 import com.lucent.assistant.core.assistant.Reminder
 import com.lucent.assistant.core.assistant.formatTrigger
+import com.lucent.assistant.core.assistant.systemControlGuidance
 import com.lucent.assistant.core.assistant.parseAssistantCommand
 import com.lucent.assistant.core.assistant.parseDurationSeconds
 import com.lucent.assistant.core.assistant.parseTimeExpression
@@ -207,7 +208,9 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             is AssistantAction.SetReminder,
             is AssistantAction.SetAlarm,
             is AssistantAction.SetTimer,
-            is AssistantAction.Navigate -> {
+            is AssistantAction.Navigate,
+            is AssistantAction.SetFlashlight,
+            is AssistantAction.SetSystemControl -> {
                 _state.update { it.copy(pendingAction = action) }
                 addLucent("Ready when you are.", describeAction(action))
             }
@@ -647,6 +650,14 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             "Open the dialer with ${action.query}. Lucent will not place the call."
         is AssistantAction.Navigate ->
             "Open maps with directions to \"${action.query}\". Lucent will not request your location."
+        is AssistantAction.SetFlashlight ->
+            if (action.on) {
+                "Turn the camera torch on directly through Android. No preview, photo or extra permission prompt."
+            } else {
+                "Turn the camera torch off directly through Android."
+            }
+        is AssistantAction.SetSystemControl ->
+            "${action.control.label}: ${systemControlGuidance(action.control, action.on)}"
         else -> "This action runs locally on your device."
     }
 
@@ -677,6 +688,8 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             is AssistantAction.WebSearch -> "Web search"
             is AssistantAction.Navigate -> "Navigate"
             is AssistantAction.Dial -> "Open dialer"
+            is AssistantAction.SetFlashlight -> "Flashlight"
+            is AssistantAction.SetSystemControl -> "System control"
             AssistantAction.TellTime -> "Tell time"
             AssistantAction.TellDate -> "Tell date"
             AssistantAction.BatteryStatus -> "Battery status"

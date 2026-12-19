@@ -16,7 +16,11 @@ encrypted on-device key; that path bypasses this relay.
   With `"stream": true` the same endpoint returns `text/event-stream` frames with
   `text`/`reasoning` deltas followed by a `done` frame. Mock mode streams its
   placeholder text so the Android client's incremental rendering can be tested
-  without a key.
+  without a key. Optionally, a user message may include `images` (at most 4;
+  JPEG/PNG/WebP/GIF; each base64 payload up to 2,000,000 characters) that the
+  app sends only after an explicit one-time cloud-vision consent. The relay
+  validates them and forwards them to Gemini as `inline_data`; they are never
+  logged or stored by this reference server.
 - `WS /v1/live` — accepts the app handshake and streams status only. The Live
   upstream bridge is deliberately **not** enabled: the preview protocol and
   retention posture must be reviewed before audio is forwarded.
@@ -77,7 +81,8 @@ at an HTTPS origin for device or production testing.
 
 - Use Node 20+ and run behind TLS.
 - Expose only `/health` and the API paths; restrict the admin surface.
-- Set a body-size limit in the proxy as well as in the app (512 KB here).
+- Set a body-size limit in the proxy as well as the app (the relay accepts 6 MB
+  to allow up to four bounded images, and enforces 4 MB of base64 total).
 - Restart on failure and monitor only aggregate status codes and latency.
 - Relay operators are independent data controllers for any upstream processing;
   publish a retention policy that matches actual infrastructure logs.

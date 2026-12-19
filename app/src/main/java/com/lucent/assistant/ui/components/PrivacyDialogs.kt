@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.AlertDialog
@@ -101,14 +104,21 @@ fun ExplicitCloudDialog(
     disclosure: String,
     categoryLabels: List<String>,
     onDecline: () -> Unit,
-    onApprove: () -> Unit
+    onApprove: () -> Unit,
+    isVision: Boolean = false
 ) {
     AlertDialog(
         onDismissRequest = onDecline,
-        title = { Text("Send this request to cloud?") },
+        title = { Text(if (isVision) "Send this image to cloud?" else "Send this request to cloud?") },
         text = {
             Column {
-                Text(disclosure, style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    disclosure,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState())
+                )
                 if (categoryLabels.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -119,14 +129,19 @@ fun ExplicitCloudDialog(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "This is a one-time approval. Declining keeps the request on-device and sends nothing.",
+                    if (isVision) {
+                        "This one-time approval covers only the image or screen shown in this request. " +
+                            "It is not saved to chat history or reused for later context. Declining sends nothing."
+                    } else {
+                        "This is a one-time approval. Declining keeps the request on-device and sends nothing."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = onApprove) { Text("Send once") }
+            TextButton(onClick = onApprove) { Text(if (isVision) "Send image once" else "Send once") }
         },
         dismissButton = {
             TextButton(onClick = onDecline) { Text("Keep local") }
@@ -144,9 +159,11 @@ fun ScreenConsentInfoDialog(
         title = { Text("Screen context is off") },
         text = {
             Text(
-                "Lucent can read the visible screen only when you ask a question. Screen content is processed " +
-                    "in memory on this device and never sent to the cloud. Password fields are redacted and " +
-                    "Lucent's own UI is excluded.\n\nEnable \"Lucent screen context\" in Android Accessibility settings.",
+                "Lucent can read the visible screen only when you ask a question. Password fields are redacted " +
+                    "and Lucent's own UI is excluded.\n\nFor a screen question, Lucent may capture one in-memory " +
+                    "screenshot. It is sent to your configured cloud model only after a separate one-time approval " +
+                    "card for that request; otherwise screen content stays on this device.\n\n" +
+                    "Enable \"Lucent screen context\" in Android Accessibility settings.",
                 style = MaterialTheme.typography.bodyMedium
             )
         },

@@ -37,7 +37,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Alarm
@@ -96,6 +98,7 @@ import com.lucent.assistant.core.assistant.AssistantAction
 import com.lucent.assistant.core.assistant.LaunchableApp
 import com.lucent.assistant.core.assistant.Reminder
 import com.lucent.assistant.core.assistant.formatTrigger
+import com.lucent.assistant.core.assistant.systemControlGuidance
 import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.RichBlock
 import com.lucent.assistant.core.privacy.Capability
@@ -241,12 +244,16 @@ fun AssistantScreen(
             }
             val pending = state.pendingCloudConsent
             if (pending != null) {
-                if (settings.voiceCloudAutoApprove) {
+                if (settings.voiceCloudAutoApprove && pending.visionKind == null) {
                     voicePaused = true
                     viewModel.approveCloudConsent()
                 } else {
                     voicePaused = true
-                    inlineNotice = "Review the cloud disclosure on screen."
+                    inlineNotice = if (pending.visionKind != null) {
+                        "This image or screen request needs an explicit tap on its disclosure card. Voice cannot approve vision."
+                    } else {
+                        "Review the cloud disclosure on screen."
+                    }
                 }
                 return
             }
@@ -396,7 +403,9 @@ fun AssistantScreen(
     // Hands-free cloud: sensitive voice turns are approved automatically when
     // the global voice setting allows it. The base cloud opt-in still applies.
     LaunchedEffect(state.pendingCloudConsent, voiceActive, settings.voiceCloudAutoApprove) {
-        if (voiceActive && settings.voiceCloudAutoApprove && state.pendingCloudConsent != null) {
+        if (voiceActive && settings.voiceCloudAutoApprove &&
+            state.pendingCloudConsent?.visionKind == null && state.pendingCloudConsent != null
+        ) {
             voicePaused = true
             viewModel.approveCloudConsent()
         }
@@ -915,7 +924,8 @@ fun AssistantScreen(
                             disclosure = pending.disclosure,
                             categoryLabels = pending.categories.map { it.label },
                             onApprove = viewModel::approveCloudConsent,
-                            onDecline = viewModel::declineCloudConsent
+                            onDecline = viewModel::declineCloudConsent,
+                            isVision = pending.visionKind != null
                         )
                     }
                     if (showMicConsent) {
@@ -1006,7 +1016,8 @@ fun AssistantScreen(
                         },
                         onSelectArea = {
                             inlineNotice = "Area selection isn't available yet. " +
-                                "\"Ask about this screen\" reads the visible UI locally, with no cloud call."
+                                "\"Ask about this screen\" reads the visible UI and may capture one screenshot; " +
+                                "a screenshot is sent to cloud only after a separate on-screen approval."
                         }
                     )
                 }
@@ -1082,7 +1093,8 @@ fun AssistantScreen(
                     disclosure = pending.disclosure,
                     categoryLabels = pending.categories.map { it.label },
                     onDecline = viewModel::declineCloudConsent,
-                    onApprove = viewModel::approveCloudConsent
+                    onApprove = viewModel::approveCloudConsent,
+                    isVision = pending.visionKind != null
                 )
             }
         }
@@ -1095,7 +1107,8 @@ private fun OverlayCloudConsentCard(
     disclosure: String,
     categoryLabels: List<String>,
     onApprove: () -> Unit,
-    onDecline: () -> Unit
+    onDecline: () -> Unit,
+    isVision: Boolean = false
 ) {
     Surface(
         modifier = Modifier
@@ -1105,9 +1118,18 @@ private fun OverlayCloudConsentCard(
         color = MaterialTheme.colorScheme.surfaceVariant
     ) {
         Column(Modifier.padding(14.dp)) {
-            Text("Send this request to cloud?", style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (isVision) "Send this image to cloud?" else "Send this request to cloud?",
+                style = MaterialTheme.typography.titleSmall
+            )
             Spacer(Modifier.height(5.dp))
-            Text(disclosure, style = MaterialTheme.typography.bodySmall)
+            Text(
+                disclosure,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .heightIn(max = 180.dp)
+                    .verticalScroll(rememberScrollState())
+            )
             if (categoryLabels.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -1118,7 +1140,11 @@ private fun OverlayCloudConsentCard(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "One-time approval. Declining keeps the request on this device.",
+                if (isVision) {
+                    "One-time image approval. It is not added to future context. Declining sends nothing."
+                } else {
+                    "One-time approval. Declining keeps the request on this device."
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1127,7 +1153,7 @@ private fun OverlayCloudConsentCard(
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = onDecline) { Text("Keep local") }
-                TextButton(onClick = onApprove) { Text("Send once") }
+                TextButton(onClick = onApprove) { Text(if (isVision) "Send image once" else "Send once") }
             }
         }
     }
@@ -1206,8 +1232,9 @@ private fun OverlayScreenInfoCard(
             Text("Screen context is off", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(5.dp))
             Text(
-                "Lucent can read the visible screen only when you ask. It is processed in memory on this " +
-                    "device, never sent to the cloud, and password fields are redacted.",
+                "Lucent can read the visible screen only when you ask. Text is processed in memory on this " +
+                    "device and password fields are redacted. A one-shot screenshot can be sent to cloud " +
+                    "only after a separate on-screen approval for that question.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1733,6 +1760,14 @@ private fun actionSummary(action: AssistantAction): String = when (action) {
         "Open the dialer with ${action.query}. Lucent will not place the call."
     is AssistantAction.Navigate ->
         "Open maps with directions to \"${action.query}\". Lucent will not request your location."
+    is AssistantAction.SetFlashlight ->
+        if (action.on) {
+            "Turn the camera torch on directly through Android. No preview, photo or extra permission prompt."
+        } else {
+            "Turn the camera torch off directly through Android."
+        }
+    is AssistantAction.SetSystemControl ->
+        "${action.control.label}: ${systemControlGuidance(action.control, action.on)}"
     else -> "Run this action locally on your device."
 }
 

@@ -345,14 +345,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * Screen-question flow. The baseline send() deliberately doesn't support
      * screen context to keep routing explicit; this is the only caller that
-     * sets includeScreen, and the orchestrator never routes that to cloud.
+     * sets includeScreen. The orchestrator reads the screen locally and only
+     * offers cloud vision after an explicit per-request approval.
      */
     private fun send(includeScreen: Boolean) {
         if (!includeScreen) {
             send()
             return
         }
-        if (_state.value.isGenerating) return
+        if (_state.value.isGenerating || _state.value.pendingCloudConsent != null) return
         val state = _state.value
         val prompt = state.composer.trim().ifBlank { "What is on my screen?" }
         val categories = SensitivityClassifier.classify(prompt) + DataCategory.SCREEN_CONTENT
@@ -403,6 +404,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         categories = categories,
                         disclosure = null
                     )
+                } else if (result is OrchestrationResult.NeedsCloudConsent) {
+                    streamingMessageId = null
+                    _state.update {
+                        it.copy(
+                            isGenerating = false,
+                            pendingCloudConsent = result.pending
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

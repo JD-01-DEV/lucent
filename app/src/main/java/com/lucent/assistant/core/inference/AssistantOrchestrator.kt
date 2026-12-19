@@ -1,6 +1,7 @@
 package com.lucent.assistant.core.inference
 
 import com.lucent.assistant.core.data.PrivacySettingsRepository
+import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.ActionKind
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.Attachment
@@ -22,14 +23,27 @@ data class AssistantRequest(
     val prompt: String,
     val history: List<ChatMessage> = emptyList(),
     val includeScreen: Boolean = false,
-    val attachment: Attachment? = null
+    val attachment: Attachment? = null,
+    /**
+     * One ephemeral camera frame captured on demand for a vision request.
+     * Kept only in memory while this request (or its consent card) is live.
+     */
+    val cameraFrame: EncodedImage? = null
 )
 
 data class PendingCloudConsent(
     val request: AssistantRequest,
     val categories: Set<DataCategory>,
-    val disclosure: String
-)
+    val disclosure: String,
+    /** Non-null when the request carries an ephemeral visual payload. */
+    val visionKind: VisionPayloadKind? = null,
+    val image: EncodedImage? = null,
+    /** Optional bounded on-screen text snapshot paired with a screenshot. */
+    val visionContext: String? = null
+) {
+    override fun toString(): String =
+        "PendingCloudConsent(categories=$categories, visionKind=$visionKind, hasImage=${image != null})"
+}
 
 data class AssistantReply(
     val text: String,
@@ -59,7 +73,9 @@ class AssistantOrchestrator(
     private val nano: OnDeviceEngine,
     private val local: OnDeviceEngine,
     private val cloud: CloudGateway,
-    private val screen: ScreenContextSource
+    private val screen: ScreenContextSource,
+    /** Decrypts and bounds an attached image only for an approved vision request. */
+    private val attachmentLoader: (suspend (String) -> EncodedImage?)? = null
 ) {
 
     suspend fun begin(
@@ -68,31 +84,20 @@ class AssistantOrchestrator(
     ): OrchestrationResult {
         val categories = buildSet {
             addAll(SensitivityClassifier.classify(request.prompt))
-            if (request.attachment != null) add(DataCategory.IMAGE)
+            if (request.attachment != null || request.cameraFrame != null) add(DataCategory.IMAGE)
             if (request.includeScreen) add(DataCategory.SCREEN_CONTENT)
         }
         val localTask = SensitivityClassifier.localTask(request.prompt)
         val actionIntent = SensitivityClassifier.actionIntent(request.prompt)
 
         if (request.includeScreen) {
-            val screenResult = screen.capture()
-            if (screenResult is ScreenCaptureResult.Unavailable) {
-                return OrchestrationResult.Complete(
-                    blockedReply(
-                        screenResult.reason,
-                        categories,
-                        title = "Screen context not shared"
-                    )
-                )
-            }
-            val snapshot = (screenResult as ScreenCaptureResult.Success).snapshot
-            return OrchestrationResult.Complete(
-                localScreenReply(request, snapshot, categories)
-            )
+            return beginScreen(request, categories, onDelta)
         }
-
+        if (request.cameraFrame != null) {
+            return beginCamera(request, request.cameraFrame, categories, onDelta)
+        }
         if (request.attachment != null) {
-            return OrchestrationResult.Complete(localAttachmentReply(request.attachment, categories))
+            return beginAttachment(request, request.attachment, categories, onDelta)
         }
 
         if (actionIntent != null) {
@@ -128,11 +133,204 @@ class AssistantOrchestrator(
         }
     }
 
+    /**
+     * Screen questions capture a bounded Accessibility snapshot (and, on
+     * Android 11+, one in-memory screenshot) only when asked. The screenshot
+     * can leave the device only through an explicit per-request cloud vision
+     * consent; otherwise the reply is the local text snapshot with an honest
+     * reason why vision was unavailable.
+     */
+    private suspend fun beginScreen(
+        request: AssistantRequest,
+        categories: Set<DataCategory>,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)?
+    ): OrchestrationResult {
+        val screenResult = screen.capture()
+        if (screenResult is ScreenCaptureResult.Unavailable) {
+            return OrchestrationResult.Complete(
+                blockedReply(
+                    screenResult.reason,
+                    categories,
+                    title = "Screen context not shared"
+                )
+            )
+        }
+        val snapshot = (screenResult as ScreenCaptureResult.Success).snapshot
+        val screenshot = snapshot.screenshot
+            ?: return OrchestrationResult.Complete(
+                localScreenReply(
+                    request,
+                    snapshot,
+                    categories,
+                    note = snapshot.screenshotNote
+                        ?: "No screenshot was available, so Lucent read the visible text locally instead."
+                )
+            )
+
+        val decision = router.decide(
+            prompt = request.prompt,
+            categories = categories,
+            includeScreen = true,
+            hasAttachment = false,
+            localTask = null,
+            visionKind = VisionPayloadKind.SCREENSHOT
+        )
+        return when (decision) {
+            is RoutingDecision.Local -> OrchestrationResult.Complete(
+                localScreenReply(request, snapshot, categories, note = decision.reason)
+            )
+
+            is RoutingDecision.Cloud -> OrchestrationResult.Complete(
+                cloudReply(
+                    request = request,
+                    categories = categories,
+                    onDelta = onDelta,
+                    image = screenshot,
+                    contextNote = screenContextText(snapshot),
+                    visionKind = VisionPayloadKind.SCREENSHOT
+                )
+            )
+
+            is RoutingDecision.CloudConsentRequired -> OrchestrationResult.NeedsCloudConsent(
+                PendingCloudConsent(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    visionKind = VisionPayloadKind.SCREENSHOT,
+                    image = screenshot,
+                    visionContext = screenContextText(snapshot)
+                )
+            )
+
+            is RoutingDecision.Blocked -> OrchestrationResult.Complete(
+                blockedReply(decision.message, categories)
+            )
+        }
+    }
+
+    private suspend fun beginCamera(
+        request: AssistantRequest,
+        frame: EncodedImage,
+        categories: Set<DataCategory>,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)?
+    ): OrchestrationResult {
+        val decision = router.decide(
+            prompt = request.prompt,
+            categories = categories,
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null,
+            visionKind = VisionPayloadKind.CAMERA_FRAME
+        )
+        return when (decision) {
+            is RoutingDecision.Local -> OrchestrationResult.Complete(
+                localCameraReply(decision.reason, categories)
+            )
+
+            is RoutingDecision.Cloud -> OrchestrationResult.Complete(
+                cloudReply(
+                    request = request,
+                    categories = categories,
+                    onDelta = onDelta,
+                    image = frame,
+                    visionKind = VisionPayloadKind.CAMERA_FRAME
+                )
+            )
+
+            is RoutingDecision.CloudConsentRequired -> OrchestrationResult.NeedsCloudConsent(
+                PendingCloudConsent(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    visionKind = VisionPayloadKind.CAMERA_FRAME,
+                    image = frame
+                )
+            )
+
+            is RoutingDecision.Blocked -> OrchestrationResult.Complete(
+                blockedReply(decision.message, categories)
+            )
+        }
+    }
+
+    private suspend fun beginAttachment(
+        request: AssistantRequest,
+        attachment: Attachment,
+        categories: Set<DataCategory>,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)?
+    ): OrchestrationResult {
+        val decision = router.decide(
+            prompt = request.prompt,
+            categories = categories,
+            includeScreen = false,
+            hasAttachment = true,
+            localTask = null,
+            visionKind = VisionPayloadKind.IMAGE_ATTACHMENT
+        )
+        if (decision is RoutingDecision.Local || decision is RoutingDecision.Blocked) {
+            return OrchestrationResult.Complete(
+                localAttachmentReply(attachment, categories, (decision as? RoutingDecision.Local)?.reason)
+            )
+        }
+        // Only decrypt and prepare image bytes once there is a viable cloud
+        // vision target; local paths never need the pixels.
+        val image = attachmentLoader?.let { loader ->
+            runCatching { loader(attachment.id) }.getOrNull()
+        }
+        if (image == null) {
+            return OrchestrationResult.Complete(
+                blockedReply(
+                    "The attached image could not be prepared for analysis. Nothing was sent.",
+                    categories,
+                    title = "Image not analyzed"
+                )
+            )
+        }
+        return when (decision) {
+            is RoutingDecision.Cloud -> OrchestrationResult.Complete(
+                cloudReply(
+                    request = request,
+                    categories = categories,
+                    onDelta = onDelta,
+                    image = image,
+                    visionKind = VisionPayloadKind.IMAGE_ATTACHMENT
+                )
+            )
+
+            is RoutingDecision.CloudConsentRequired -> OrchestrationResult.NeedsCloudConsent(
+                PendingCloudConsent(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    visionKind = VisionPayloadKind.IMAGE_ATTACHMENT,
+                    image = image
+                )
+            )
+
+            else -> error("Unreachable decision: $decision")
+        }
+    }
+
     suspend fun approveCloud(
         pending: PendingCloudConsent,
         onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
-    ): AssistantReply =
-        cloudReply(pending.request, pending.categories, onDelta)
+    ): AssistantReply {
+        if (pending.visionKind != null && pending.image == null) {
+            return blockedReply(
+                "The visual data for this request is no longer available, so nothing was sent. Ask again.",
+                pending.categories,
+                title = "Vision not sent"
+            )
+        }
+        return cloudReply(
+            request = pending.request,
+            categories = pending.categories,
+            onDelta = onDelta,
+            image = pending.image,
+            contextNote = pending.visionContext,
+            visionKind = pending.visionKind
+        )
+    }
 
     /**
      * Called only after the UI has displayed the proposal and received an
@@ -257,7 +455,7 @@ class AssistantOrchestrator(
                 RichBlock(
                     kind = RichBlockKind.NOTE,
                     title = "What works right now",
-                    body = "Screen context (local), on-device extractive summaries, local quizzes, encrypted chat history, and the privacy controls. Cloud answers need an opt-in relay or a direct API key in Settings; Gemini Nano needs the AICore adapter to be built.",
+                    body = "Screen context (text locally, screenshot only after a one-time approval), on-device extractive summaries, local quizzes, encrypted chat history, and the privacy controls. Cloud answers need an opt-in relay or a direct API key in Settings; Gemini Nano needs the AICore adapter to be built.",
                     items = listOf(
                         RichItem("Summarize notes", "Paste the text, then ask to summarize."),
                         RichItem("Create a quiz", "Paste study material and ask for a quiz."),
@@ -273,18 +471,20 @@ class AssistantOrchestrator(
     private fun localScreenReply(
         request: AssistantRequest,
         snapshot: ScreenSnapshot,
-        categories: Set<DataCategory>
+        categories: Set<DataCategory>,
+        note: String? = null
     ): AssistantReply {
         val preview = snapshot.preview.take(10)
         val truncatedNote = if (snapshot.truncated) " The snapshot was truncated to protect memory and privacy." else ""
+        val visionNote = note?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
         val text = "I read ${snapshot.elementCount} visible interface elements from ${snapshot.packageName.ifBlank { "the current app" }} on this device. " +
-            "Screen content is local-only and is not included in future cloud context.$truncatedNote"
+            "No screenshot was understood or sent to a cloud model.$visionNote$truncatedNote"
         return AssistantReply(
             text = text,
             route = RouteInfo(
                 ProcessingKind.LOCAL_ONLY,
-                "Screen • local only",
-                "Processed in-memory by the AccessibilityService; no network path exists for this data."
+                "Screen • local text only",
+                "Processed in-memory by the AccessibilityService; no screenshot or interface text left this device."
             ),
             blocks = listOf(
                 RichBlock(
@@ -306,26 +506,63 @@ class AssistantOrchestrator(
 
     private fun localAttachmentReply(
         attachment: Attachment,
-        categories: Set<DataCategory>
+        categories: Set<DataCategory>,
+        reason: String? = null
     ): AssistantReply {
+        val reasonNote = reason?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
         return AssistantReply(
-            text = "I saved this ${attachment.kind.name.lowercase()} in encrypted app storage. Visual reasoning is not enabled in this build, so I can't describe or upload it. Nothing was sent to a cloud service.",
+            text = "I saved this ${attachment.kind.name.lowercase()} in encrypted app storage. " +
+                "I can't understand image content on this device because no on-device vision model is available, " +
+                "and no image bytes were sent to a cloud service.$reasonNote",
             route = RouteInfo(
                 ProcessingKind.LOCAL_ONLY,
                 "Attachment • local only",
-                "Stored with AES-GCM using a key held by Android Keystore."
+                "Stored with AES-GCM using a key held by Android Keystore; no image bytes left this device."
             ),
             blocks = listOf(
                 RichBlock(
                     kind = RichBlockKind.IMAGE,
                     title = attachment.displayName,
-                    body = "Visual understanding requires an on-device vision model or an explicit cloud path, neither of which is compiled into this alpha.",
+                    body = "Visual understanding currently needs an explicit one-time cloud vision approval. " +
+                        "Enable Cloud AI and use the attached image again when you want it analyzed.",
                     footer = "No image bytes were included in any network request."
                 )
             ),
             cloudSafe = false,
             categories = categories
         )
+    }
+
+    private fun localCameraReply(
+        reason: String?,
+        categories: Set<DataCategory>
+    ): AssistantReply {
+        val reasonNote = reason?.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+        return AssistantReply(
+            text = "I captured one camera frame and discarded it without sending it anywhere. " +
+                "I can't describe camera content on this device because no on-device vision model is available.$reasonNote",
+            route = RouteInfo(
+                ProcessingKind.LOCAL_ONLY,
+                "Camera frame • discarded",
+                "The frame existed briefly in memory and was not saved, recorded or sent."
+            ),
+            cloudSafe = false,
+            categories = categories
+        )
+    }
+
+    private fun screenContextText(snapshot: ScreenSnapshot): String {
+        val items = snapshot.preview.take(10).joinToString("; ") { item ->
+            val detail = item.detail?.takeIf { it.isNotBlank() }
+            if (detail != null) "${item.title} ($detail)" else item.title
+        }
+        return buildString {
+            append("Visible screen text snapshot from ")
+            append(snapshot.packageName.ifBlank { "the current app" })
+            append(": ")
+            if (items.isBlank()) append("(no readable text labels)") else append(items.take(1200))
+            if (snapshot.truncated) append(" [snapshot truncated]")
+        }
     }
 
     private fun actionProposalReply(
@@ -366,10 +603,20 @@ class AssistantOrchestrator(
     private suspend fun cloudReply(
         request: AssistantRequest,
         categories: Set<DataCategory>,
-        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
+        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null,
+        image: EncodedImage? = null,
+        contextNote: String? = null,
+        visionKind: VisionPayloadKind? = null
     ): AssistantReply {
+        if (visionKind != null && image == null) {
+            return blockedReply(
+                "The visual data for this request is no longer available, so nothing was sent. Ask again.",
+                categories,
+                title = "Vision not sent"
+            )
+        }
         val settingsValue = settings.settings.value
-        val messages = buildCloudMessages(request)
+        val messages = buildCloudMessages(request, image, contextNote)
         val result = if (onDelta == null) {
             cloud.complete(
                 settings = settingsValue,
@@ -426,6 +673,15 @@ class AssistantOrchestrator(
                             )
                         }
                         if (result.sources.isNotEmpty()) append(" • web search")
+                        if (visionKind != null) {
+                            append(
+                                when (visionKind) {
+                                    VisionPayloadKind.SCREENSHOT -> " • one screenshot sent once"
+                                    VisionPayloadKind.CAMERA_FRAME -> " • one camera frame sent once"
+                                    VisionPayloadKind.IMAGE_ATTACHMENT -> " • one attached image sent once"
+                                }
+                            )
+                        }
                     }
                 ),
                 blocks = if (result.mock) {
@@ -457,10 +713,15 @@ class AssistantOrchestrator(
 
     /**
      * Only cloud-safe history is included. The current prompt is explicitly
-     * included because the person just consented to send it. Local-only screen
-     * data and on-device sensitive summaries are structurally excluded.
+     * included because the person just consented to send it, together with at
+     * most one ephemeral image for a vision request. Local-only screen data
+     * and on-device sensitive summaries are structurally excluded.
      */
-    private fun buildCloudMessages(request: AssistantRequest): List<CloudMessage> {
+    private fun buildCloudMessages(
+        request: AssistantRequest,
+        image: EncodedImage? = null,
+        contextNote: String? = null
+    ): List<CloudMessage> {
         val safe = request.history
             .filter { it.role != MessageRole.SYSTEM && it.cloudSafe && it.text.isNotBlank() }
             .takeLast(12)
@@ -471,8 +732,20 @@ class AssistantOrchestrator(
                 )
             }
             .toMutableList()
-        if (safe.lastOrNull()?.text != request.prompt) {
-            safe += CloudMessage("user", request.prompt)
+        val promptText = buildString {
+            append(request.prompt)
+            if (!contextNote.isNullOrBlank()) {
+                append("\n\n")
+                append(contextNote)
+            }
+        }
+        val images = if (image != null) listOf(image) else emptyList()
+        val last = safe.lastOrNull()
+        if (last != null && last.role == "user" && last.images.isEmpty() && last.text == request.prompt) {
+            // Live and Chat already put the current user turn into history.
+            safe[safe.lastIndex] = last.copy(text = promptText, images = images)
+        } else {
+            safe += CloudMessage("user", promptText, images = images)
         }
         return safe.takeLast(16)
     }

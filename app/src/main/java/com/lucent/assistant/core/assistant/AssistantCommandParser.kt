@@ -28,11 +28,29 @@ sealed interface AssistantAction {
     data class WebSearch(val query: String) : AssistantAction
     data class Navigate(val query: String) : AssistantAction
     data class Dial(val query: String) : AssistantAction
+    /** Toggle the camera torch directly through Android's CameraManager. */
+    data class SetFlashlight(val on: Boolean) : AssistantAction
+    /**
+     * Wi-Fi, Bluetooth, hotspot, location, mobile data and airplane mode cannot
+     * be toggled directly by third-party apps on modern Android. Lucent asks for
+     * confirmation, opens the relevant system panel/settings and says plainly
+     * that the person must flip the switch themselves.
+     */
+    data class SetSystemControl(val control: SystemControl, val on: Boolean) : AssistantAction
     data object TellTime : AssistantAction
     data object TellDate : AssistantAction
     data object BatteryStatus : AssistantAction
     data object ShowReminders : AssistantAction
     data class AskAssistant(val query: String) : AssistantAction
+}
+
+enum class SystemControl(val label: String, val switchNoun: String) {
+    WIFI("Wi-Fi", "Wi-Fi"),
+    BLUETOOTH("Bluetooth", "Bluetooth"),
+    HOTSPOT("Hotspot", "hotspot"),
+    LOCATION("Location", "location"),
+    MOBILE_DATA("Mobile data", "mobile data"),
+    AIRPLANE_MODE("Airplane mode", "airplane mode")
 }
 
 enum class SettingsSection {
@@ -116,6 +134,22 @@ private val NAVIGATE = Regex(
     RegexOption.IGNORE_CASE
 )
 private val DIAL = Regex("""^(?:call|dial)\s+(.+)$""", RegexOption.IGNORE_CASE)
+private val POWER_DIRECTION_FIRST = Regex(
+    """^(?:turn|switch|put)\s+(on|off)\s+(?:the\s+|my\s+)?(.+)$""",
+    RegexOption.IGNORE_CASE
+)
+private val POWER_DIRECTION_LAST = Regex(
+    """^(?:turn|switch|put)\s+(?:the\s+|my\s+)?(.+?)\s+(on|off)$""",
+    RegexOption.IGNORE_CASE
+)
+private val POWER_ENABLE = Regex(
+    """^(enable|disable|activate|deactivate)\s+(?:the\s+|my\s+)?(.+)$""",
+    RegexOption.IGNORE_CASE
+)
+private val POWER_BARE = Regex(
+    """^(wi-?fi|bluetooth|hotspot|mobile hotspot|personal hotspot|location|gps|airplane mode|mobile data|flashlight|torch)(?:\s+(on|off))?$""",
+    RegexOption.IGNORE_CASE
+)
 private val REMOVE_CONNECTOR = Regex("""^(?:at|by|in|on|to|that|and)\s+""", RegexOption.IGNORE_CASE)
 private val TRAILING_CONNECTOR = Regex("""\s+(?:at|by|in|on|to)$""", RegexOption.IGNORE_CASE)
 private val WHITESPACE = Regex("""\s+""")
@@ -145,6 +179,8 @@ fun parseAssistantCommand(
     if (lower.matches(Regex("""(?:show|list|what are)?\s*my reminders|reminders"""))) {
         return AssistantAction.ShowReminders
     }
+
+    parseDevicePower(command)?.let { return it }
 
     REMINDER.matchEntire(command)?.let { match ->
         val body = match.groupValues[1].trim()
@@ -198,6 +234,85 @@ fun parseAssistantCommand(
     }
 
     return AssistantAction.AskAssistant(command)
+}
+
+private fun parseDevicePower(input: String): AssistantAction? {
+    val lower = input.lowercase(Locale.US)
+        .removePrefix("please ")
+        .removeSuffix(" please")
+        .trim()
+    val target: String
+    val on: Boolean
+    when {
+        POWER_DIRECTION_FIRST.matchEntire(lower) != null -> {
+            val match = POWER_DIRECTION_FIRST.matchEntire(lower)!!
+            on = match.groupValues[1].equals("on", ignoreCase = true)
+            target = match.groupValues[2]
+        }
+
+        POWER_DIRECTION_LAST.matchEntire(lower) != null -> {
+            val match = POWER_DIRECTION_LAST.matchEntire(lower)!!
+            target = match.groupValues[1]
+            on = match.groupValues[2].equals("on", ignoreCase = true)
+        }
+
+        POWER_ENABLE.matchEntire(lower) != null -> {
+            val match = POWER_ENABLE.matchEntire(lower)!!
+            on = match.groupValues[1].lowercase(Locale.US) in setOf("enable", "activate")
+            target = match.groupValues[2]
+        }
+
+        POWER_BARE.matchEntire(lower) != null -> {
+            val match = POWER_BARE.matchEntire(lower)!!
+            target = match.groupValues[1]
+            val direction = match.groupValues[2]
+            on = when {
+                direction.equals("on", ignoreCase = true) -> true
+                direction.equals("off", ignoreCase = true) -> false
+                else -> true
+            }
+        }
+
+        else -> return null
+    }
+
+    return when (val noun = target.trim().lowercase(Locale.US)) {
+        "flashlight", "torch" -> AssistantAction.SetFlashlight(on)
+        "wifi", "wi-fi", "wi fi", "wireless" -> AssistantAction.SetSystemControl(SystemControl.WIFI, on)
+        "bluetooth" -> AssistantAction.SetSystemControl(SystemControl.BLUETOOTH, on)
+        "hotspot", "mobile hotspot", "personal hotspot", "tethering" ->
+            AssistantAction.SetSystemControl(SystemControl.HOTSPOT, on)
+        "location", "gps", "location services" ->
+            AssistantAction.SetSystemControl(SystemControl.LOCATION, on)
+        "mobile data", "cellular data", "data" ->
+            AssistantAction.SetSystemControl(SystemControl.MOBILE_DATA, on)
+        "airplane mode", "aeroplane mode", "flight mode" ->
+            AssistantAction.SetSystemControl(SystemControl.AIRPLANE_MODE, on)
+        else -> null
+    }
+}
+
+/**
+ * Plain-language note shown before and after a system control opens the
+ * relevant Android surface. Wi-Fi and mobile data use system panels; the rest
+ * open Settings. None of them claims the app flipped the switch itself.
+ */
+fun systemControlGuidance(control: SystemControl, on: Boolean): String {
+    val direction = if (on) "on" else "off"
+    return when (control) {
+        SystemControl.WIFI ->
+            "Android does not let apps toggle Wi-Fi directly. Lucent opens the Wi-Fi panel; tap the switch to turn Wi-Fi $direction. Nothing was changed automatically."
+        SystemControl.MOBILE_DATA ->
+            "Android does not let apps toggle mobile data directly. Lucent opens the Internet panel; tap the switch to turn mobile data $direction. Nothing was changed automatically."
+        SystemControl.BLUETOOTH ->
+            "Android does not let apps toggle Bluetooth directly on this version. Lucent opens Bluetooth settings; tap the switch to turn Bluetooth $direction. Nothing was changed automatically."
+        SystemControl.HOTSPOT ->
+            "Android does not let apps toggle the hotspot directly. Lucent opens wireless settings; turn the hotspot $direction there. Nothing was changed automatically."
+        SystemControl.LOCATION ->
+            "Android does not let apps toggle location directly. Lucent opens location settings; tap the switch to turn location $direction. Nothing was changed automatically."
+        SystemControl.AIRPLANE_MODE ->
+            "Android does not let apps toggle airplane mode directly. Lucent opens airplane mode settings; tap the switch to turn airplane mode $direction. Nothing was changed automatically."
+    }
 }
 
 /**

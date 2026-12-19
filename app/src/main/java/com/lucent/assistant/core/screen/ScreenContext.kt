@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityManager
+import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.RichItem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,9 +16,20 @@ data class ScreenSnapshot(
     val capturedAt: Long,
     val elementCount: Int,
     val truncated: Boolean,
-    /** Ephemeral JSON for local inference. Never persisted and never sent to cloud. */
+    /**
+     * Ephemeral JSON for local inference. Never persisted; sent to cloud only
+     * as a bounded text snapshot alongside a one-time approved screenshot.
+     */
     val json: String,
-    val preview: List<RichItem>
+    val preview: List<RichItem>,
+    /**
+     * Optional one-shot screenshot for the explicit cloud-vision consent flow.
+     * Held only in memory while the consent card is pending; null when the
+     * platform blocks screenshots or the screen is protected.
+     */
+    val screenshot: EncodedImage? = null,
+    /** Why a screenshot was not available, for an honest local fallback. */
+    val screenshotNote: String? = null
 )
 
 sealed interface ScreenCaptureResult {
@@ -37,7 +49,7 @@ interface ScreenContextSource {
  */
 object ScreenContextProvider : ScreenContextSource {
     @Volatile
-    private var captureDelegate: (() -> ScreenCaptureResult)? = null
+    private var captureDelegate: (suspend () -> ScreenCaptureResult)? = null
 
     private val _connected = MutableStateFlow(false)
     val connected: StateFlow<Boolean> = _connected.asStateFlow()
@@ -51,14 +63,14 @@ object ScreenContextProvider : ScreenContextSource {
      * accessibility, then restores the sheet.
      */
     @Volatile
-    private var captureWrapper: (suspend (() -> ScreenCaptureResult) -> ScreenCaptureResult)? = null
+    private var captureWrapper: (suspend (suspend () -> ScreenCaptureResult) -> ScreenCaptureResult)? = null
 
-    fun attach(delegate: () -> ScreenCaptureResult) {
+    fun attach(delegate: suspend () -> ScreenCaptureResult) {
         captureDelegate = delegate
         _connected.value = true
     }
 
-    fun setCaptureWrapper(wrapper: (suspend (() -> ScreenCaptureResult) -> ScreenCaptureResult)?) {
+    fun setCaptureWrapper(wrapper: (suspend (suspend () -> ScreenCaptureResult) -> ScreenCaptureResult)?) {
         captureWrapper = wrapper
     }
 

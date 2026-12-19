@@ -59,10 +59,18 @@
   relevance filter).
 - Mock provider: `tools/mock_provider.py` (OpenAI/Anthropic SSE scenarios; use
   with `adb reverse tcp:8099 tcp:8099`).
-- Engine coordination: `core/inference/AssistantOrchestrator.kt`.
+- Engines/media: `core/inference/AssistantOrchestrator.kt`,
+  `core/media/ImageEncoding.kt` (`EncodedImage`, `ImageEncoder`).
 - Local engine: `core/inference/OnDeviceEngine.kt`.
 - Nano seam: `GeminiNanoEngine` in the same file.
-- Screen: `service/ScreenContextService.kt`, `core/screen/ScreenContext.kt`.
+- Screen: `service/ScreenContextService.kt`, `core/screen/ScreenContext.kt`
+  (Accessibility text snapshot + on-demand screenshot).
+- System controls: `core/assistant/AssistantCommandParser.kt` (`SetFlashlight`,
+  `SetSystemControl`, `SystemControl`, `systemControlGuidance`),
+  `AssistantActionExecutor.kt` (`setFlashlight`, `setSystemControl`).
+- Memory-only images for screenshots/camera/attachments: `EncodedImage` is passed
+  through `AssistantRequest.cameraFrame` / `PendingCloudConsent.visionKind,image`
+  and provider payload builders in `CloudGateway.kt`; never write it to disk.
 - Voice: `ui/live/LiveViewModel.kt`, `ui/live/LiveScreen.kt`,
   `ui/live/LiveSessionSheet.kt`, `ui/live/LiveWaveform.kt`,
   `ui/live/LiveCameraPreview.kt`, `ui/live/LiveVisuals.kt`,
@@ -75,10 +83,47 @@
 
 ## Current risks / must-know
 
+- **2026-12-19 vision/system-controls pass verified on RMX5250 (Android 16):**
+  `assembleDebug`, `assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented
+  tests via `am instrument` (wake word off) and `lintDebug` (0 errors, 6
+  warnings) pass. Real Gemini screen-screenshot approval returned a description;
+  screenshot decline/failure is fail-closed (no cloud request); camera preview
+  captured one frame → separate vision consent card → **Keep local** discarded it,
+  and closing preview consumed ONCE; torch toggled both ways after confirmation;
+  Wi-Fi panel opened with `wifi_on` remaining 0. Accessibility service config now
+  includes `android:canTakeScreenshot="true"` (with
+  `tools:ignore="UnusedAttribute"` because minSdk is 29); without it every
+  screenshot failed closed locally. Keep this attribute and the vision consent
+  gate. Never make vision auto-approvable by `voiceCloudAutoApprove` or voice
+  “yes”; an image-less vision request is forbidden; capture failure must stay
+  local text + `screenshotNote`.
+- **Vision is one-shot cloud vision only (no on-device model):**
+  `InferenceRouter.decide(..., visionKind = SCREENSHOT/CAMERA_FRAME/
+  IMAGE_ATTACHMENT)` returns `CloudConsentRequired` only when cloud is
+  enabled/configured/online; otherwise local with an honest reason. Only the
+  explicit **Send image once** button approves one ephemeral JPEG (OpenAI data
+  URL, Anthropic base64 source, Gemini `inline_data`); it attaches only to the
+  final user message and is never persisted or added to cloud history. Declined,
+  backgrounded or closed pending images are discarded. The relay revalidates
+  images (user role only, ≤4, JPEG/PNG/WebP/GIF, valid base64, ≤2M base64 chars
+  each, ≤4M total, 6 MB body) and forwards `inline_data` to Gemini. Mock-mode
+  image acceptance/400 rejection and generation are tested; a real relay upstream
+  with an image and approved camera-frame/attachment uploads from the device are
+  still unverified. Never log or archive image bytes.
+- **System controls are limited by Android:** torch is confirmed and toggled
+  directly through `CameraManager.setTorchMode` (device-verified on/off; report
+  camera-in-use/missing-flash/permission failures honestly). Wi-Fi and mobile data
+  open `Settings.Panel` when resolvable; Bluetooth, hotspot, location and airplane
+  mode open their Settings pages and always say the user must tap the switch and
+  nothing was changed automatically. Do not add `WRITE_SETTINGS`,
+  `BLUETOOTH_CONNECT`, `NEARBY_WIFI_DEVICES` or location permissions to fake
+  direct toggles. Screen touch/scroll/pinch automation remains deferred.
 - **Wake-word device pass verified on 2026-12-18 (RMX5250, Android 16):**
-  `assembleDebug`, `assembleDebugAndroidTest`, 168 JVM tests and `lintDebug`
-  (0 errors, 6 warnings) pass, and all 19 instrumented tests pass via
-  `am instrument` with wake word off. The physical pass verified Settings
+  the wake sprint’s checks passed at that time (`assembleDebug`,
+  `assembleDebugAndroidTest`, then-current 168 JVM tests and `lintDebug` with
+  0 errors/6 warnings; 19 instrumented tests via `am instrument` with wake word
+  off; now 180 JVM and 22 instrumented tests after the 2026-12-19 vision/controls
+  sprint). The physical pass verified Settings
   disclosure/permissions/toggle, the persistent notification, screen-on/off
   “Hey Lucent” detection, locked “Unlock to continue” with no activity,
   recognizer or command capture (cleared on unlock), unlocked overlay
@@ -122,34 +167,44 @@
   returns to onboarding. It also cancels reminder WorkManager jobs. Keep
   content-only deletion separate in `deleteChats`/`deleteActivity`.
 - **Assistant is local and deliberately small:** `AssistantCommandParser` is
-  deterministic and covered by 16 tests; unknown phrasing falls through to the
+  deterministic and covered by 19 tests; unknown phrasing falls through to the
   normal router. App launch uses launcher-visible activities (no
   `QUERY_ALL_PACKAGES`); ambiguous names show a label/package chooser rather than
-  guessing. Reminders/alarms/timers/navigation/dialer require confirmation; alarms
-  and timers use `EXTRA_SKIP_UI=true` only after Lucent's own confirmation.
+  guessing. Reminders/alarms/timers/navigation/dialer/flashlight/system controls
+  require confirmation; alarms and timers use `EXTRA_SKIP_UI=true` only after
+  Lucent's own confirmation. Flashlight uses `CameraManager.setTorchMode`; radio/
+  location controls only open system panels/Settings pages and say the user must
+  tap the switch.
   Reminders are encrypted and use WorkManager, so Doze can delay them. The action
   receiver must call `load()` before mutating or a cold-start Done can wipe other
   reminders. Power-button hold is OEM-controlled; the corner swipe works only
   while Lucent holds `ROLE_ASSISTANT`, and the “Ask Lucent” tile is the
   role-independent entry point. Do not add click injection or broad package
   visibility without review.
-- **Screen context/overlay:** the service excludes Lucent's own package. In
-  over-app mode the capture wrapper hides the overlay for the explicit screen
+- **Screen context/overlay/vision:** the service excludes Lucent's own package.
+  In over-app mode the capture wrapper hides the overlay for the explicit screen
   query, waits/retries for accessibility, then restores it; do not capture on
-  invocation or keep a rolling snapshot. The snapshot stays in memory for one
-  reply. The overlay setting is off by default and requires the per-app Display
-  over other apps grant; without it, the in-Lucent sheet is the fallback. Keep
-  `PendingIntent` BAL opt-in for bridge/picker/settings launches and do not add
-  `startActivity` directly from the service. The overlay is `FLAG_SECURE`; verify
-  it with `uiautomator`, not screenshots.
+  invocation or keep a rolling snapshot. The snapshot and optional screenshot stay
+  in memory for one reply/consent. A screenshot needs Android 11+ and
+  `canTakeScreenshot`; if capture fails for any reason, fail closed to the local
+  text reply with `screenshotNote` and never create an image-less cloud vision
+  request. With cloud off/unconfigured/offline, keep the local reply and explain
+  why. Cloud vision always needs the separate on-screen card; voice auto-approval
+  must not cover it. The overlay setting is off by default and requires the
+  per-app Display over other apps grant; without it, the in-Lucent sheet is the
+  fallback. Keep `PendingIntent` BAL opt-in for bridge/picker/settings launches
+  and do not add `startActivity` directly from the service. The overlay is
+  `FLAG_SECURE`; verify it with `uiautomator`, not screenshots.
 - **Voice is turn-based, not Gemini Live:** the app uses Android STT/TTS and does
   not stream audio to the relay. Barge-in is a tap that stops speech; the
   recognizer stays off during TTS to avoid echo. The recognizer may be
   network-backed and TTS may need a downloaded voice; Lucent stores neither.
   Leaving the screen must release both, and voice turns must stay memory-only
-  unless history + save-voice are both enabled. The Live camera is preview-only
-  (no capture pipeline) and screen sharing is a local Accessibility snapshot;
-  neither has a cloud path.
+  unless history + save-voice are both enabled. Live camera capture is on-demand
+  only (one `ImageCapture` frame → ephemeral JPEG → separate vision consent card;
+  no recording/continuous analysis) and screen sharing is a text snapshot +
+  optional screenshot via the same consent gate; an ONCE camera grant is consumed
+  on preview close/session end/ON_STOP, not before preview starts.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) and OpenRouter (`openrouter/free`, plus a
   curated free model) are device-verified with real keys, including SSE
@@ -169,15 +224,22 @@
   WebView or an image-loading library without a privacy review.
 - **Nano is unavailable:** do not flip `isAvailable()` without a pinned, tested
   SDK and a device-support check.
-- **Image data has no cloud path:** photo-picker persistence is verified; do not
-  add vision upload without a privacy review, disclosure, and tests. Camera capture
-  return is still unverified.
+- **Images/vision:** photo-picker persistence is encrypted; approved cloud vision
+  sends at most one ephemeral JPEG and never stores it or adds it to cloud
+  history. There is no on-device vision model. Screenshot approval is
+  device-verified; camera capture/consent/decline and attachment payloads need
+  the remaining checks above. Do not add implicit cloud paths, voice-approved
+  vision, continuous capture, or a second image per app request without tests and
+  disclosure.
 - **Consent:** once/session/always scopes, notification denial, revoke-in-Android-
   Settings for microphone/camera and camera-prompt denial were verified on device.
-  Cloud-consent decline/approve is automated in `ChatCloudConsentInstrumentedTest`.
-  “remember to …”/“don’t forget to …” reminder phrasing stays local after the
-  2026-12-09 audit; general non-sensitive prompts still use cloud after the
-  one-time disclosure (sensitive-only per-request consent is the intended policy).
+  Cloud-consent decline/approve is automated in `ChatCloudConsentInstrumentedTest`
+  along with three vision tests (decline sends nothing; approve sends exactly one
+  image, never persisted; blocked screenshot fails closed locally with no cloud
+  request). Vision consent is always separate from voice auto-approve. “remember
+  to …”/“don’t forget to …” reminder phrasing stays local after the 2026-12-09
+  audit; general non-sensitive prompts still use cloud after the one-time
+  disclosure (sensitive-only per-request consent is the intended policy).
 - **Third-party integrations are not connected:** the assistant executes a reviewed
   local command set, but Gmail/Calendar/Photos actions have no connector.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.
@@ -186,32 +248,41 @@
 
 ## Safe next changes
 
-1. Verify password redaction and bounds on a real third-party screen, exercise
-   the overlay over a non-Settings app, and test keyguard behavior if a temporary
+1. Exercise approved cloud-vision uploads for a Live camera frame and an image
+   attachment on a device, and verify real relay upstream image forwarding (the
+   real Gemini screenshot path, relay mock validation and provider/relay mock
+   tests already pass). Keep approved images memory-only and out of history/logs.
+2. Verify password redaction and bounds on a real third-party screen, exercise the
+   overlay over a non-Settings app, and test keyguard behavior if a temporary
    secure credential is permitted. Add a small `uiautomator` overlay smoke script
    because the window cannot be screenshotted. Residual wake-word checks:
    false-accept rate in real noise, live-call pausing on device, and successful
    on-device STT on a device whose recognizer binds.
-2. Complete camera capture/return and add voice regression tests for background
-   pause/resume, microphone revocation during an active conversation and TTS
-   failure.
-3. Exercise OpenAI and Anthropic direct modes with real keys when available
-   (Gemini and OpenRouter are verified; mock/SSE paths cover the rest).
-4. Add relay auth, rate limiting and a TLS deployment example; only then test a
+3. Verify system camera capture/return and add voice regression tests for
+   background pause/resume, microphone revocation during an active conversation
+   and TTS failure. Check torch camera-in-use/blocked-hardware guidance if
+   available.
+4. Exercise OpenAI and Anthropic direct modes with real keys when available
+   (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
+   rest).
+5. Add relay auth, rate limiting and a TLS deployment example; only then test a
    real relay upstream.
-5. Verify the Quick Settings tile above a secure keyguard if the user permits a
+6. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.
-6. Deferred product/policy work: cloud vision design, localization, AISeal/Nano
-   SDKs, legal policy review, and whether every general cloud turn needs
-   per-request consent.
-7. Keep privacy invariants intact when changing routing or storage.
+7. Deferred product/policy work: on-device vision, localization, AISeal/Nano
+   SDKs, legal policy review, screen touch/scroll/pinch automation, and whether
+   every general cloud turn needs per-request consent.
+8. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette
 
 - Report exact commands and results.
 - Distinguish "compiled", "unit tests passed", "lint clean", "device-tested",
   "designed only".
-- Never claim feature parity with Gemini, 45+ language Live, cloud vision, Nano,
-  AISeal or integrations unless the code and a device prove it.
+- Never claim feature parity with Gemini, 45+ language Live, on-device vision,
+  Nano, AISeal or integrations unless the code and a device prove it. Cloud vision
+  is one-shot, consent-gated and limited to one image per explicit request; do not
+  claim a real relay image upstream or device-verified camera-frame/attachment
+  uploads yet.
 - Update `CHANGELOG.md` (append), `PROJECT_STATE.md`, and `FEATURES.md` when
   behavior changes.

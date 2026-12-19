@@ -97,8 +97,9 @@
 
         <!--
             Screen context is opt-in through Android Accessibility settings.
-            The service only snapshots the active window on request; it does not
-            maintain a history or send data over the network.
+            The service snapshots the active window only on request, keeps no
+            history, and captures one screenshot in memory only when asked. That
+            image can go to cloud vision only after a separate one-time approval.
         -->
         <service
             android:name=".service.ScreenContextService"

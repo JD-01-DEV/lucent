@@ -429,7 +429,7 @@ fun PrivacyHubScreen(
 
             SectionCard(
                 title = "Cloud processing",
-                subtitle = "Opt-in only. Screen content, images and attachments never take this path."
+                subtitle = "Opt-in only. Visual payloads need a separate one-time approval for every request."
             ) {
                 SettingRow(
                     title = "Cloud assistance",
@@ -638,8 +638,8 @@ fun PrivacyHubScreen(
             text = {
                 Column {
                     Text(
-                        "General requests can then leave this device over TLS through your relay or a direct provider. Sensitive requests still require a " +
-                            "separate per-request approval. Screen content, images and attachments are never sent in this build.",
+                        "General requests can then leave this device over TLS through your relay or a direct provider. Sensitive requests and every screenshot, camera frame or image still require a " +
+                            "separate per-request approval. Visual payloads are never part of future context.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(10.dp))

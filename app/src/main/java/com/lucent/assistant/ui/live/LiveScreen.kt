@@ -123,14 +123,14 @@ fun LiveScreen(
     ) { granted ->
         if (granted) {
             scope.launch {
+                // An ONCE camera grant lasts for this one preview session and
+                // is consumed when the viewfinder closes, not before it starts.
                 container.consentManager.grant(Capability.CAMERA, pendingCameraScope)
-                if (pendingCameraScope == GrantScope.ONCE) {
-                    container.consentManager.consumeOnce(Capability.CAMERA)
-                }
                 cameraOn = true
             }
         } else {
-            localNotice = "Camera permission was not granted. The viewfinder stays off."
+            localNotice = "Camera permission was denied by Android. The viewfinder stays off. " +
+                "Allow Camera for Lucent in Android Settings > Apps > Lucent > Permissions to use it."
         }
     }
 
@@ -145,6 +145,7 @@ fun LiveScreen(
     fun requestCamera() {
         if (cameraOn) {
             cameraOn = false
+            container.consentManager.consumeOnce(Capability.CAMERA)
             return
         }
         if (container.consentManager.canUse(Capability.CAMERA)) {
@@ -208,6 +209,7 @@ fun LiveScreen(
             speech.stop()
             micLevel = 0f
             textMode = false
+            if (cameraOn) container.consentManager.consumeOnce(Capability.CAMERA)
             cameraOn = false
             showScreenInfo = false
         }
@@ -240,13 +242,14 @@ fun LiveScreen(
                     viewModel.pauseForBackground()
                     voice.cancel()
                     micLevel = 0f
+                    if (cameraOn) container.consentManager.consumeOnce(Capability.CAMERA)
                     cameraOn = false
                 }
 
                 Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
-                    if (cameraPreviewActive && !container.consentManager.hasSystemPermission(Capability.CAMERA)) {
+                    if (cameraPreviewActive && !container.consentManager.canUse(Capability.CAMERA)) {
                         cameraOn = false
-                        localNotice = "Camera permission was revoked. Preview stopped."
+                        localNotice = "Camera access was revoked. Preview stopped."
                     }
                     if (state.sessionActive &&
                         !container.consentManager.hasSystemPermission(Capability.MICROPHONE)
@@ -274,7 +277,7 @@ fun LiveScreen(
     val saving = settings.historyEnabled && settings.saveVoiceConversations
     val cloudLabel = when {
         !settings.cloudAssistantEnabled -> "Cloud off · local replies only"
-        settings.voiceCloudAutoApprove -> "Hands-free cloud · no per-turn prompts"
+        settings.voiceCloudAutoApprove -> "Hands-free cloud for text · vision always asks"
         else -> "Cloud asks before sensitive sends"
     }
     val visual = liveVisualFor(state.phase, state.sessionActive, state.muted)
@@ -289,6 +292,7 @@ fun LiveScreen(
         onStart = startLive,
         onEnd = {
             textMode = false
+            if (cameraOn) container.consentManager.consumeOnce(Capability.CAMERA)
             cameraOn = false
             viewModel.endSession()
         },
@@ -313,6 +317,7 @@ fun LiveScreen(
                 CameraSelector.LENS_FACING_FRONT
             }
         },
+        onAskCamera = { frame -> viewModel.submitCameraFrame(frame) },
         onToggleScreenShare = ::toggleScreenShare,
         onOpenScreenSettings = { ScreenAccess.openSettings(context) },
         onDismissScreenInfo = { showScreenInfo = false },
@@ -414,9 +419,6 @@ fun LiveScreen(
                 if (container.consentManager.hasSystemPermission(Capability.CAMERA)) {
                     scope.launch {
                         container.consentManager.grant(Capability.CAMERA, chosen)
-                        if (chosen == GrantScope.ONCE) {
-                            container.consentManager.consumeOnce(Capability.CAMERA)
-                        }
                         cameraOn = true
                     }
                 } else {

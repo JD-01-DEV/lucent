@@ -74,7 +74,7 @@ fun OnboardingScreen(
             OnboardingPage(
                 eyebrow = "TWO PATHS",
                 title = "On-device by default.\nCloud on purpose.",
-                body = "Screen context, attachments and sensitive summaries have a local-only path. General cloud answers are opt-in, sent over TLS through your relay or directly to a provider you configure. Every reply says where it came from."
+                body = "Screen text, attachments and sensitive summaries have a local-only path by default. General cloud answers are opt-in, sent over TLS through your relay or directly to a provider you configure; a screenshot, camera frame or image is sent only after a separate one-time approval. Every reply says where it came from."
             ),
             OnboardingPage(
                 eyebrow = "GRANULAR CONSENT",

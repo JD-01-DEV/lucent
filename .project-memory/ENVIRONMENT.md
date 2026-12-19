@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-08
+Last updated: 2026-12-19
 
 ## Workspace
 
@@ -160,7 +160,13 @@ Device-testing notes:
 - `adb install -r` (and reinstall) disables the Accessibility service on this
   ROM. Re-enable it after installing:
   `adb shell settings put secure enabled_accessibility_services com.lucent.assistant.debug/com.lucent.assistant.service.ScreenContextService`
-  plus `accessibility_enabled 1`.
+  plus `accessibility_enabled 1`. On this ROM, clearing/disabling the component
+  and force-stopping the package before re-enabling avoids a stale crashed-service
+  block. Verify with `adb shell dumpsys accessibility | grep -E "Bound services|capabilities"`:
+  screenshot capture requires the service config’s `android:canTakeScreenshot="true"`
+  and reports `capabilities=129` on this device (without it, every screenshot
+  fails closed to the local text note). `settings delete secure
+  enabled_accessibility_services` plus `accessibility_enabled 0` disables it.
 - Wake-word device testing needs care: before installing, turn wake word off or
   expect `adb install -r` to leave the FGS stopped until the app is launched;
   check `adb shell dumpsys activity services com.lucent.assistant.debug | grep WakeWord`
@@ -198,30 +204,51 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-17 after the wake-word change (Gradle
-  8.10.2, JDK 17, SDK 35).
-- `testDebugUnitTest`: **passed** on 2026-12-17 after the wake-word change, 168
-  tests across router/consent disclosure, cloud providers and URL policy,
-  MockWebServer direct SSE and tool loop (including cancellation), streaming
-  parsing/requests, local engine and classifier, relay URL policy, retention,
-  Markdown, speech text/chunking, Digital Assistant/app matcher/reminders, Live
-  visual state, web-search parsing and relevance filtering, Ollama `/api/tags`
-  parsing, and 20 wake tests (gate/pause precedence, locked/unlocked wake turns,
-  on-device fail-closed decisions, runtime visibility/acks, default-off setting,
-  bundled keyword/token consistency).
-- `lintDebug`: **passed** on 2026-12-17 after the wake-word change with 0
-  errors and 6 warnings (dependency-version suggestions; see the HTML/XML
-  report). `ChromeOsAbiSupport` is intentionally disabled in `lint` because the
-  bundled wake runtime is arm64-v8a only.
-- `connectedDebugAndroidTest` was **not used** after the first attempt: it
-  uninstalls the app and wipes local data. Instead, all 19 instrumented tests
-  passed on the RMX5250 via `am instrument` on 2026-12-18 (encryption
-  round-trip/tamper/wrong key, attachments, consent scopes and denial, retention
-  and deletion, `ChatCloudConsentInstrumentedTest` decline/approve, microphone
-  revoke clearing `wakeWordEnabled`, and wipe invoking `cancelWakeWord`), with
-  isolated cache roots and Keystore aliases. Verify app storage after the run
-  with `run-as`; only encrypted app files and normal WorkManager databases
-  remain.
+- `assembleDebug`: **passed** on 2026-12-19 after the vision/system-controls
+  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebugAndroidTest`: **passed** on 2026-12-19.
+- `testDebugUnitTest`: **passed** on 2026-12-19, **180 tests** across
+  router/vision-consent disclosure, cloud providers/URL policy/image payload
+  validation, MockWebServer direct SSE and tool loop (including cancellation),
+  streaming parsing/requests, local engine and classifier, relay URL policy,
+  retention, Markdown, speech text/chunking, Digital Assistant/app
+  matcher/reminders/flashlight/system controls, Live visual state, web-search
+  parsing and relevance filtering, Ollama `/api/tags` parsing, and 20 wake tests
+  (gate/pause precedence, locked/unlocked wake turns, on-device fail-closed
+  decisions, runtime visibility/acks, default-off setting, bundled
+  keyword/token consistency).
+- `lintDebug`: **passed** on 2026-12-19 with 0 errors and 6 warnings
+  (dependency-version suggestions; see the HTML/XML report). The accessibility
+  config now has `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"`
+  for minSdk 29; no new warning. `ChromeOsAbiSupport` is intentionally disabled
+  in `lint` because the bundled wake runtime is arm64-v8a only.
+- Relay runtime (2026-12-19): `node --check relay/server.mjs` passed; mock-mode
+  `POST /v1/chat` accepted a valid base64 image (HTTP 200 mock), and rejected a
+  bad MIME type, invalid base64, an image on a non-user role and an empty message
+  (HTTP 400). No request bodies were logged. A real upstream image call was not
+  made.
+- `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
+  local data. Instead, all **22 instrumented tests** passed on the RMX5250 via
+  `am instrument` on 2026-12-19 (encryption round-trip/tamper/wrong key,
+  attachments, consent scopes and denial, retention and deletion, cloud-consent
+  decline/approve, three new vision tests — screen vision decline sends nothing,
+  approve sends exactly one image and never persists it, blocked screenshot fails
+  closed to local text — plus microphone revoke clearing `wakeWordEnabled` and
+  wipe invoking `cancelWakeWord`), with isolated cache roots and Keystore aliases.
+  Verify app storage after the run with `run-as`; only encrypted app files and
+  normal WorkManager databases remain.
+- Device UI 2026-12-19 vision/controls pass: **verified** on the RMX5250
+  (Android 16, SDK 36): with Accessibility re-enabled after install (capabilities
+  129), a Settings screen question showed the full vision consent card; **Send
+  image once** sent one screenshot to real Gemini `gemini-3.5-flash-lite` and
+  returned a screen description; camera preview → **Ask what camera sees** →
+  camera-frame consent card → **Keep local** discarded the frame with a local
+  explanation, and closing preview consumed ONCE so the next preview re-prompted;
+  flashlight commands showed confirmation and toggled torch on/off; “turn on
+  wifi” showed confirmation, opened the Wi-Fi panel and left `wifi_on` at 0 with
+  honest tap-the-switch guidance. No image bytes were written to app files, logs
+  or chat history in the instrumented vision tests; the device was returned to
+  torch off / Wi-Fi off and no camera frame was uploaded.
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,

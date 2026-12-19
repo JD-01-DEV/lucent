@@ -1,15 +1,25 @@
 package com.lucent.assistant.service
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Bitmap
+import android.os.Build
+import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.lucent.assistant.core.media.EncodedImage
+import com.lucent.assistant.core.media.ImageEncoder
 import com.lucent.assistant.core.model.RichItem
 import com.lucent.assistant.core.screen.ScreenCaptureResult
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.screen.ScreenSnapshot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 /**
  * Reads the active window only when the person explicitly taps "Ask about this
@@ -19,7 +29,11 @@ import org.json.JSONObject
  *  - when Lucent itself is the active window (for example the assistant sheet
  *    over another app), reads the topmost visible non-Lucent app window;
  *  - keeps the snapshot in memory, with no file, log, or network write;
- *  - bounds traversal to 220 nodes / 32 KB.
+ *  - bounds traversal to 220 nodes / 32 KB;
+ *  - on Android 11+ also grabs one in-memory screenshot on the same explicit
+ *    request. The screenshot is offered to cloud vision only after a separate
+ *    per-request consent card; protected (FLAG_SECURE) windows and failures
+ *    fail closed to the local text snapshot.
  *
  * It deliberately does not perform clicks or text injection in this build.
  * Screen actions require the AISeal-backed executor and confirmation flow
@@ -58,14 +72,22 @@ class ScreenContextService : AccessibilityService() {
      * bottom-sheet assistant read the app underneath it without ever capturing
      * Lucent's own UI, the keyboard or system overlays.
      */
-    private fun selectCapturableRoot(): Pair<AccessibilityNodeInfo, String>? {
+    private data class CapturableWindow(
+        val root: AccessibilityNodeInfo,
+        val packageName: String,
+        val windowId: Int
+    )
+
+    private fun selectCapturableWindow(): CapturableWindow? {
         val ownPackage = applicationContext.packageName
 
         fun usable(pkg: String): Boolean = pkg.isNotBlank() && pkg != ownPackage
 
         val active = rootInActiveWindow
         val activePackage = active?.packageName?.toString().orEmpty()
-        if (active != null && usable(activePackage)) return active to activePackage
+        if (active != null && usable(activePackage)) {
+            return CapturableWindow(active, activePackage, active.windowId)
+        }
 
         val visibleWindows = try {
             windows
@@ -88,19 +110,22 @@ class ScreenContextService : AccessibilityService() {
                 null
             } ?: continue
             val packageName = root.packageName?.toString().orEmpty()
-            if (usable(packageName)) return root to packageName
+            if (usable(packageName)) {
+                return CapturableWindow(root, packageName, window.id)
+            }
         }
         return null
     }
 
-    private fun captureSnapshot(): ScreenCaptureResult {
+    private suspend fun captureSnapshot(): ScreenCaptureResult {
         return try {
-            val selected = selectCapturableRoot()
+            val selected = selectCapturableWindow()
                 ?: return ScreenCaptureResult.Unavailable(
                     "No other app window could be read. Open the app you want to ask about, or enable Lucent screen context, then try again."
                 )
-            val root = selected.first
-            val packageName = selected.second
+            val root = selected.root
+            val packageName = selected.packageName
+            val windowId = selected.windowId
 
             val elements = JSONArray()
             val preview = mutableListOf<RichItem>()
@@ -187,6 +212,7 @@ class ScreenContextService : AccessibilityService() {
                 put("elements", elements)
             }.toString()
 
+            val (screenshot, screenshotNote) = takeScreenshotImage(windowId)
             ScreenCaptureResult.Success(
                 ScreenSnapshot(
                     packageName = packageName,
@@ -194,7 +220,9 @@ class ScreenContextService : AccessibilityService() {
                     elementCount = elements.length(),
                     truncated = truncated,
                     json = json,
-                    preview = preview
+                    preview = preview,
+                    screenshot = screenshot,
+                    screenshotNote = screenshotNote
                 )
             )
         } catch (_: Throwable) {
@@ -202,6 +230,91 @@ class ScreenContextService : AccessibilityService() {
                 "The current screen could not be read. Nothing was captured; try again."
             )
         }
+    }
+
+    /**
+     * One in-memory screenshot, no file output. Returns (image, null) on
+     * success or (null, reason) so the reply can say why only text was read.
+     */
+    private suspend fun takeScreenshotImage(windowId: Int?): Pair<EncodedImage?, String?> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return null to "Screenshots need Android 11 or newer, so Lucent read the visible text locally instead."
+        }
+        val captured = withTimeoutOrNull(2_500) {
+            suspendCancellableCoroutine<Pair<Bitmap?, String?>> { continuation ->
+                try {
+                    val callback = object : AccessibilityService.TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                            val buffer = screenshot.hardwareBuffer
+                            val copy = try {
+                                val wrapped = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                                val software = wrapped?.copy(Bitmap.Config.ARGB_8888, false)
+                                wrapped?.recycle()
+                                software
+                            } catch (_: Throwable) {
+                                null
+                            } finally {
+                                runCatching { buffer.close() }
+                            }
+                            if (continuation.isActive) {
+                                if (copy != null) {
+                                    continuation.resume(copy to null)
+                                } else {
+                                    continuation.resume(
+                                        null to "The screenshot could not be decoded, so Lucent read the visible text locally instead."
+                                    )
+                                }
+                            } else {
+                                copy?.recycle()
+                            }
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            if (continuation.isActive) {
+                                continuation.resume(null to screenshotFailureNote(errorCode))
+                            }
+                        }
+                    }
+                    // Android 14+ can capture just the target app window, so a
+                    // FLAG_SECURE Lucent overlay never blocks or leaks into it.
+                    if (windowId != null && windowId >= 0 &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                    ) {
+                        takeScreenshotOfWindow(windowId, mainExecutor, callback)
+                    } else {
+                        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, callback)
+                    }
+                } catch (_: Throwable) {
+                    if (continuation.isActive) {
+                        continuation.resume(
+                            null to "Screenshots are unavailable on this screen, so Lucent read the visible text locally instead."
+                        )
+                    }
+                }
+            }
+        } ?: return null to "The screenshot timed out, so Lucent read the visible text locally instead."
+
+        val bitmap = captured.first ?: return null to captured.second
+        return withContext(Dispatchers.Default) {
+            try {
+                ImageEncoder.encodeJpeg(bitmap) to null
+            } catch (_: Throwable) {
+                null to "The screenshot could not be prepared, so Lucent read the visible text locally instead."
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun screenshotFailureNote(errorCode: Int): String = when (errorCode) {
+        ERROR_TAKE_SCREENSHOT_SECURE_WINDOW ->
+            "This screen is protected, so Android blocked the screenshot. Lucent read the visible text locally instead."
+        ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT ->
+            "A screenshot was requested too soon after the last one, so Lucent read the visible text locally instead."
+        ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS ->
+            "Screen access is not active, so Lucent read the visible text locally instead."
+        else ->
+            "The screenshot was not available on this screen, so Lucent read the visible text locally instead."
     }
 
     private fun roleFor(node: AccessibilityNodeInfo, className: String): String = when {

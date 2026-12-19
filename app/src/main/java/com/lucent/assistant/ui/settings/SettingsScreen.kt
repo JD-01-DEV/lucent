@@ -376,9 +376,9 @@ fun SettingsScreen(
                         !settings.cloudAssistantEnabled ->
                             "Cloud is off. Voice turns answer locally only."
                         settings.voiceCloudAutoApprove ->
-                            "General and sensitive voice requests may go to the cloud without a per-turn prompt."
+                            "Text voice requests may go to the cloud without a per-turn prompt. Screenshots, camera frames and attached images still pause for an on-screen approval every time."
                         else ->
-                            "Sensitive voice requests pause for an on-screen approval."
+                            "Sensitive text requests and every visual request pause for an on-screen approval."
                     },
                     icon = Icons.Outlined.Cloud
                 ) {
@@ -389,7 +389,7 @@ fun SettingsScreen(
                             scope.launch {
                                 container.settingsRepository.update { it.copy(voiceCloudAutoApprove = enabled) }
                                 notice = if (enabled) {
-                                    "Voice turns will not stop for per-request cloud approval. The global cloud opt-in still applies."
+                                    "Text voice turns will not stop for per-request cloud approval. Vision always stops for an explicit approval, and the global cloud opt-in still applies."
                                 } else {
                                     "Sensitive voice turns pause for on-screen approval."
                                 }
@@ -558,7 +558,8 @@ fun SettingsScreen(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "This does not grant Lucent access to the other app. Screen context stays a separate, " +
-                        "explicit permission and is read locally only when you ask about the screen. " +
+                        "explicit permission and text is read only when you ask about the screen. " +
+                        "A screenshot goes to cloud vision only after its own one-time approval. " +
                         "The overlay is FLAG_SECURE, so chat content stays out of screenshots and recents.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -629,7 +630,8 @@ fun SettingsScreen(
                 StatusLine("Version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 StatusLine("On-device LLM", "Not compiled · AICore ${if (container.aicoreDetected) "detected" else "not detected"}")
                 StatusLine("Local extractive engine", "Available · summaries, quizzes, smart fallback")
-                StatusLine("Screen context", "Accessibility service · local-only, in-memory")
+                StatusLine("Screen context", "Accessibility text locally · cloud vision per request")
+                StatusLine("Cloud vision", "Screen/camera/image only after a one-time approval")
                 StatusLine(
                     "Digital assistant",
                     if (roleHeld) "Default assistant · system gesture" else "In-app only · assistant role not set"
@@ -735,12 +737,12 @@ fun SettingsScreen(
             text = {
                 Column {
                     PrivacySummaryLine("Collection", "No account and no ad ID. Only your chats, encrypted on-device, and minimal metadata if history is on.")
-                    PrivacySummaryLine("On-device", "Screen context, attachments and sensitive summaries stay local. Screen data never has a cloud path.")
-                    PrivacySummaryLine("Cloud", "Opt-in. General requests may use your relay; sensitive requests require a new approval. TLS only.")
+                    PrivacySummaryLine("On-device", "Screen text, attachments and sensitive summaries stay local by default. Screen shots, camera frames and images go to cloud only with a separate one-time vision approval.")
+                    PrivacySummaryLine("Cloud", "Opt-in. General requests may use your relay; sensitive requests and every visual payload require a new approval. TLS only.")
                     PrivacySummaryLine("Training", "Never. No training pipeline, no telemetry SDKs, no sale of data.")
                     PrivacySummaryLine("Retention", "Auto-delete 3/36 months or manual. Deleting removes encrypted files and attachments.")
                     PrivacySummaryLine("Control", "Per-use / this-chat / always scopes, revocable in Privacy Hub. End session stops Live and this-chat grants.")
-                    PrivacySummaryLine("Limits", "AISeal and cloud vision are not in this alpha. Relay logs and upstream retention depend on your server.")
+                    PrivacySummaryLine("Limits", "AISeal is not in this alpha. Relay and upstream retention depend on your server and model provider.")
                 }
             },
             confirmButton = {

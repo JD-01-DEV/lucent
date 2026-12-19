@@ -28,7 +28,9 @@ enum class Capability(
         key = "camera",
         label = "Camera",
         rationale = "Used only when you take a photo or open the Live camera preview. " +
-            "Frames are never recorded, stored, uploaded, or streamed in the background.",
+            "Preview frames stay on screen; a single still frame is captured only when you tap " +
+            "\"Ask what camera sees\" and can be sent to your configured cloud model only after a " +
+            "separate one-time approval card. Frames are never recorded, stored, or streamed in the background.",
         permission = Manifest.permission.CAMERA
     ),
     NOTIFICATIONS(

@@ -113,7 +113,8 @@ class AppContainer(
         nano = nano,
         local = local,
         cloud = CloudGateway(),
-        screen = ScreenContextProvider
+        screen = ScreenContextProvider,
+        attachmentLoader = { id -> attachmentManager.prepareCloudImage(id) }
     )
 
     val dataLifecycle = DataLifecycleManager(

@@ -4,6 +4,10 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.hardware.camera2.CameraAccessException
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.provider.AlarmClock
@@ -45,6 +49,8 @@ class AssistantActionExecutor(
         is AssistantAction.WebSearch -> webSearch(action.query)
         is AssistantAction.Navigate -> navigate(action.query)
         is AssistantAction.Dial -> dial(action.query)
+        is AssistantAction.SetFlashlight -> setFlashlight(action.on)
+        is AssistantAction.SetSystemControl -> setSystemControl(action.control, action.on)
         AssistantAction.TellTime -> tellTime()
         AssistantAction.TellDate -> tellDate()
         AssistantAction.BatteryStatus -> batteryStatus()
@@ -210,6 +216,103 @@ class AssistantActionExecutor(
             "Maps opened",
             "Choose a route in your maps app. Lucent does not request location access."
         )
+    }
+
+    /**
+     * Torch is one of the few system toggles Android exposes to apps without
+     * privileged permissions. It is performed only after Lucent's confirmation
+     * card and reports camera-in-use/missing-flash failures honestly.
+     */
+    private fun setFlashlight(on: Boolean): AssistantActionResult {
+        if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)) {
+            return AssistantActionResult(
+                false,
+                "No flashlight",
+                "This device reports no camera flash, so no torch was changed."
+            )
+        }
+        val manager = context.getSystemService(CameraManager::class.java)
+            ?: return AssistantActionResult(
+                false,
+                "Flashlight unavailable",
+                "Android's camera service is unavailable, so no torch was changed."
+            )
+        return try {
+            val ids = manager.cameraIdList.toList()
+            fun hasFlash(id: String): Boolean = runCatching {
+                manager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }.getOrDefault(false)
+
+            fun facesBack(id: String): Boolean = runCatching {
+                manager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            }.getOrDefault(false)
+
+            val target = ids.firstOrNull { facesBack(it) && hasFlash(it) }
+                ?: ids.firstOrNull(::hasFlash)
+                ?: return AssistantActionResult(
+                    false,
+                    "No flashlight",
+                    "No camera on this device reports a usable flash unit."
+                )
+            manager.setTorchMode(target, on)
+            AssistantActionResult(
+                true,
+                if (on) "Flashlight on" else "Flashlight off",
+                "Android's camera torch was turned ${if (on) "on" else "off"}. No camera preview, photo or permission prompt was involved."
+            )
+        } catch (_: CameraAccessException) {
+            AssistantActionResult(
+                false,
+                "Flashlight unavailable",
+                "The camera is in use or Android blocked torch control. Nothing was changed."
+            )
+        } catch (_: SecurityException) {
+            AssistantActionResult(
+                false,
+                "Flashlight blocked",
+                "Android did not allow torch control for Lucent. Nothing was changed."
+            )
+        } catch (_: IllegalArgumentException) {
+            AssistantActionResult(
+                false,
+                "Flashlight unavailable",
+                "The flash unit is no longer available. Nothing was changed."
+            )
+        }
+    }
+
+    /**
+     * Modern Android reserves Wi-Fi/Bluetooth/hotspot/location/airplane/data
+     * switches for the system. Lucent opens the closest official panel or
+     * Settings page and states that the person still has to tap the switch.
+     */
+    private fun setSystemControl(control: SystemControl, on: Boolean): AssistantActionResult {
+        val settingsIntent = when (control) {
+            SystemControl.WIFI -> Intent(Settings.ACTION_WIFI_SETTINGS)
+            SystemControl.BLUETOOTH -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+            SystemControl.HOTSPOT -> Intent(Settings.ACTION_WIRELESS_SETTINGS)
+            SystemControl.LOCATION -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+            SystemControl.MOBILE_DATA -> Intent(Settings.ACTION_DATA_USAGE_SETTINGS)
+            SystemControl.AIRPLANE_MODE -> Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val panelIntent = when (control) {
+            SystemControl.WIFI -> Intent(Settings.Panel.ACTION_WIFI)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            SystemControl.MOBILE_DATA -> Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            else -> null
+        }
+        val primary = panelIntent?.takeIf { it.resolveActivity(context.packageManager) != null }
+        val intent = primary ?: settingsIntent
+        val title = when {
+            primary != null && control == SystemControl.WIFI -> "Wi-Fi panel opened"
+            primary != null && control == SystemControl.MOBILE_DATA -> "Internet panel opened"
+            else -> "${control.label} settings opened"
+        }
+        val detail = systemControlGuidance(control, on)
+        return launchIntent(intent, title, detail)
     }
 
     private fun dial(query: String): AssistantActionResult {

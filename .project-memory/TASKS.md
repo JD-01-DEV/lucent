@@ -5,6 +5,22 @@ future. Keep this list ordered. Mark done with a date.
 
 ## P0 — correctness and verification
 
+- [x] (2026-12-19) Add real one-shot cloud vision and broader system controls:
+      vision-specific per-request consent for screenshots (Accessibility
+      `canTakeScreenshot`, API 30+ `takeScreenshot`/API 34+
+      `takeScreenshotOfWindow`, 2.5 s timeout, fail-closed local text + note),
+      on-demand CameraX `ImageCapture` frames and encrypted image attachments;
+      ephemeral in-memory `EncodedImage`/`ImageEncoder` JPEGs; provider-native
+      image payloads and relay image validation/Gemini `inline_data` with 6 MB
+      body; explicit on-screen approval that voice auto-approve/voice “yes”
+      cannot bypass. Confirmed torch toggle via `CameraManager`; guided
+      Wi-Fi/mobile-data panels and Bluetooth/hotspot/location/airplane-mode
+      Settings pages stating the user must tap the switch. Device-verified on
+      RMX5250 (Android 16): real Gemini screenshot approval → description, camera
+      frame capture → consent → local discard, ONCE re-prompt, torch on/off, Wi-Fi
+      panel opened with `wifi_on` unchanged; `assembleDebug`,
+      `assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented tests via
+      `am instrument`, and `lintDebug` (0 errors, 6 warnings) pass.
 - [x] (2026-12-18) Verify the opt-in “Hey Lucent” wake word on the physical
       device (RMX5250, Android 16): Settings disclosure/permission/toggle,
       screen-on/off detection, locked “Unlock to continue” with no command
@@ -12,8 +28,9 @@ future. Keep this list ordered. Mark done with a date.
       on-device-only STT fail-closed notice, pause for another app recording and
       for the open assistant (live-call pause covered by policy tests only),
       Privacy Hub microphone revoke turning wake word off and stopping the
-      service, no audio/transcript files, and all 19 instrumented tests via
-      `am instrument` with wake word disabled first. Fixed the wake-gate
+      service, no audio/transcript files, and the then-current 19 instrumented
+      tests via `am instrument` with wake word disabled first (now 22 after the
+      2026-12-19 vision tests). Fixed the wake-gate
       teardown race found in the pass (`WakeWordService` evaluates the trigger
       while its detecting `AudioRecord` is still active). Live all-data wipe
       was not executed to preserve the saved cloud key; the instrumented seam
@@ -79,9 +96,13 @@ future. Keep this list ordered. Mark done with a date.
 - [ ] Decide whether to add a true open-microphone barge-in path after measuring
       TTS echo with the device's echo canceller; keep the recognizer off during
       TTS until then.
-- [ ] Verify the camera preview under a rear/front lens switch after a process
-      death or tab change, and confirm the camera is released when the sheet
-      closes (no capture path exists to test).
+- [x] (2026-12-19) Camera preview and on-demand capture verified in Live:
+      front/rear lens flip and preview teardown after the camera consent flow
+      were exercised; **Ask what camera sees** captures one `ImageCapture` frame
+      into the one-time vision consent card and **Keep local** discards it.
+      Closing the preview consumes an ONCE grant and the next preview re-prompts.
+      An approved camera-frame upload from the device remains unverified (JVM/
+      MockWebServer payload tests pass; no recording/continuous capture exists).
 - [ ] Add a voice-specific regression test for background pause/resume and
       microphone revocation during an active conversation.
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
@@ -222,12 +243,24 @@ future. Keep this list ordered. Mark done with a date.
       Anthropic keys were unavailable. The mock/SSE paths are covered for all.
 - [ ] Exercise a real relay upstream only after a server key and privacy review;
       keep mock-mode claims explicit.
-- [ ] Complete camera capture/return verification (system camera launched; shutter
-      review did not return a bitmap during the test).
+- [ ] Complete system-camera capture/return verification (system camera launched;
+      shutter review did not return a bitmap during the test). Live CameraX frame
+      capture itself is now device-verified through the vision consent card.
+- [ ] Exercise approved cloud-vision uploads for an attached image and a Live
+      camera frame on a device, and verify real relay upstream image forwarding
+      (screen-screenshot approval is device-verified with Gemini; JVM/MockWebServer
+      payload tests and relay mock validation pass).
 
 ## P1 — product gaps
 
-- [ ] Decide and document cloud-vision design; keep images local until reviewed.
+- [x] (2026-12-19) Design and implement one-shot cloud vision with explicit
+      per-request consent, disclosure, ephemeral image handling, fail-closed
+      screenshot behavior, provider payloads and relay validation. On-device
+      vision is still absent and stays listed as a separate future gap.
+- [ ] Evaluate an on-device vision model with a pinned SDK, device-support matrix
+      and failure tests; keep cloud vision one-shot/consent-gated until then.
+- [ ] Verify torch failure guidance (camera-in-use, missing flash, OEM block) on
+      hardware if available; the direct torch toggle itself is device-verified.
 - [ ] Pin a Gemini Nano/ML Kit GenAI preview SDK, implement generation, add
       device-support matrix and failure tests.
 - [ ] Implement a reviewed Live upstream bridge with explicit disclosure, language

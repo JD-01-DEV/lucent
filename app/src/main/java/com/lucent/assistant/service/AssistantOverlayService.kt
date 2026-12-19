@@ -108,9 +108,10 @@ class AssistantOverlayService :
     /**
      * Accessibility only reports a window as capturable when it is not covered.
      * Hiding our own overlay for a moment on an explicit screen question keeps
-     * the read on-demand and local while letting the app underneath be read.
+     * the read on-demand and scoped to the app underneath, so the overlay's
+     * controls never end up in the text snapshot.
      */
-    private val captureWrapper: suspend (() -> ScreenCaptureResult) -> ScreenCaptureResult = { capture ->
+    private val captureWrapper: suspend (suspend () -> ScreenCaptureResult) -> ScreenCaptureResult = { capture ->
         val view = overlayView
         if (view == null) {
             capture()

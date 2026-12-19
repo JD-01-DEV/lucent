@@ -759,3 +759,112 @@ date, status, context, decision and consequences.
 - Consequence: real detections trigger the locked/unlocked paths reliably; the
   periodic 250 ms gate still pauses and releases capture whenever another app
   records. Verified on device for locked and unlocked wakes.
+
+## D-046 — Vision is a one-shot per-request cloud consent, never an implicit path
+
+- Date: 2026-12-19
+- Status: accepted (device-verified screen screenshot; camera capture/consent/decline verified; attachment upload JVM/MockWebServer-tested)
+- Context: the user asked for real visual understanding of the screen, the Live
+  camera and attached images, superseding the earlier local-only screen/image
+  rule (D-007, D-020, D-036). The app has no on-device vision model, while screen
+  content, camera frames and attachments are among the most sensitive payloads.
+- Decision: `InferenceRouter` never returns a plain `Cloud` decision for a
+  screenshot, camera frame or image attachment. With cloud off, unconfigured or
+  offline it returns a local explanatory reply. With cloud enabled, a valid
+  target configured and network online it returns `CloudConsentRequired` with a
+  vision-specific disclosure naming the payload, destination, transport, one-time
+  in-memory use and exclusion from future context. The UI requires an explicit
+  on-screen **Send image once** vs **Keep local** tap. Voice auto-approval
+  (`voiceCloudAutoApprove`) is gated to non-vision turns, and voice “yes” cannot
+  approve a vision card. An image-less vision request is forbidden: if screenshot
+  capture fails (`FLAG_SECURE`, timeout, API < 30, missing access, encode error),
+  the request fails closed to the local text reply with `screenshotNote`. An
+  approved image is attached only to that final user message, is never archived
+  in the `ChatMessage`, never added to cloud history/context and is never logged.
+- Why: real vision requires sending an image in this alpha, and the only honest
+  way to preserve the product's consent posture is a fresh, explicit, per-request
+  approval that cannot be bypassed by hands-free voice defaults.
+- Consequence: this deliberately supersedes the local-only image/screen rules in
+  D-007/D-020/D-036 for one explicitly approved request. There is still no
+  on-device vision, continuous analysis, video or multi-image request from the
+  app, and cloud vision stays unavailable unless cloud is configured and online.
+  Any future vision path must keep the fail-closed and explicit-consent tests.
+
+## D-047 — Ephemeral image pipeline and relay image validation
+
+- Date: 2026-12-19
+- Status: accepted (relay mock runtime and validation tested; real relay upstream image forwarding unverified)
+- Context: screenshots, CameraX frames and decrypted attachments must be bounded
+  and must not leave extra copies, while direct providers and the Gemini relay
+  expect different image wire formats.
+- Decision: add `EncodedImage` / `ImageEncoder` in `core/media/ImageEncoding.kt`.
+  Images are JPEG-encoded in memory (max 1280 px edge, stepped quality, 1.2 MB
+  cap) with a redacted `toString()`. `CloudGateway` attaches one image to the
+  final user message as an OpenAI-compatible data URL, Anthropic base64 image
+  source or Gemini `inline_data`, and revalidates MIME/base64/size. The relay
+  accepts optional `images` only on user messages (at most 4 per request;
+  JPEG/PNG/WebP/GIF; valid base64; ≤2,000,000 base64 chars each and ≤4,000,000
+  total), caps request bodies at 6 MB, and forwards accepted images to Gemini as
+  `inline_data`. Validation rejects bad MIME, invalid base64, non-user images and
+  empty messages with HTTP 400 (verified in mock mode); a valid mock image request
+  returned HTTP 200 without calling a model.
+- Why: a single bounded in-memory representation keeps screenshots, frames and
+  decoded attachments ephemeral and makes both direct-provider and relay payloads
+  auditable. Server-side revalidation prevents the relay from blindly forwarding
+  malformed or oversized image data.
+- Consequence: approved images are transient and never persisted, including as
+  chat attachments. Any provider or relay format change needs unit/MockWebServer
+  tests and matching disclosure updates. Real relay upstream image forwarding and
+  approved camera-frame/attachment uploads from a device remain unverified.
+
+## D-048 — On-demand camera capture, with ONCE consent consumed at session end
+
+- Date: 2026-12-19
+- Status: accepted (device-verified capture → consent card → local discard; approved frame upload not sent from device)
+- Context: the earlier Live camera was preview-only (D-036), which meant the
+  camera could not answer questions; the camera consent flow also consumed a
+  ONCE app grant before the preview actually started and needed clearer system
+  permission denial handling.
+- Decision: keep the CameraX front/rear viewfinder, and add **Ask what camera
+  sees** which captures exactly one frame on demand via `ImageCapture`, converts
+  it off the main thread, encodes an ephemeral JPEG and submits it through the
+  same `CAMERA_FRAME` vision consent path as screenshots. No recording, rolling
+  capture, storage or background capture. The app-level camera ONCE grant is
+  consumed when the preview closes, the Live session ends or the app goes to
+  background (`ON_STOP`), not before preview startup; permission denial explains
+  the permission/settings path.
+- Why: on-demand capture is the smallest change that makes the camera genuinely
+  useful without creating a recording or continuous-analysis pipeline, and
+  consuming ONCE at teardown prevents a premature prompt loop while still
+  re-prompting on the next use.
+- Consequence: frames are held only in memory for the pending consent and
+  discarded on **Keep local** or leaving the surface. A real camera frame was
+  deliberately not sent to cloud during device verification; its approved upload
+  path is covered by JVM/MockWebServer payload tests.
+
+## D-049 — Confirm device controls; toggle torch directly, guide all other radios
+
+- Date: 2026-12-19
+- Status: accepted (torch on/off and Wi-Fi panel guidance device-verified; Bluetooth/hotspot/location/mobile-data/airplane-mode guidance code/JVM-tested)
+- Context: the user asked for broader system-function control, but modern Android
+  does not let ordinary third-party apps toggle Wi-Fi, mobile data, Bluetooth,
+  hotspot, location or airplane mode. Claiming a toggle or requesting privileged
+  permissions would be dishonest and risky.
+- Decision: add deterministic commands for flashlight/torch and system controls.
+  All go through the existing confirmation card (`pendingAction` before
+  execution) and `describeAction`/`recordAction` labels. Torch is toggled with
+  `CameraManager.setTorchMode` after selecting a flash-capable camera (preferring
+  back-facing); camera-in-use, missing flash, blocked torch and permission errors
+  are reported honestly without claiming a change. Wi-Fi and mobile data launch
+  `Settings.Panel` when resolvable (Wi-Fi panel / internet connectivity); Bluetooth,
+  hotspot, location and airplane mode launch their official Settings pages.
+  Guidance and result text state that the user must tap the switch and nothing
+  was changed automatically. No `WRITE_SETTINGS`, `BLUETOOTH_CONNECT`,
+  `NEARBY_WIFI_DEVICES`, location or broad-package permission is added.
+- Why: torch is the one requested radio-like control Android exposes directly to
+  apps, and guided system panels are the only honest fallback for the rest.
+  Explicit confirmation keeps side effects reviewable.
+- Consequence: turning on Wi-Fi via voice/text opens the panel and may leave
+  `wifi_on` unchanged until the user taps it (verified at 0 on device). Torch
+  requires no extra permission but can still be blocked by camera use/OEM policy.
+  Screen touch/scroll/pinch automation remains deliberately deferred.

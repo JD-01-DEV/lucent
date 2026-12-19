@@ -8,18 +8,21 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 168 JVM tests pass and 19 instrumented
+> **Alpha status:** the debug APK builds, 180 JVM tests pass and 22 instrumented
 > tests pass on device, and a broad feature pass has run on a physical Android
-> 16 device as of 2026-12-18, including real Gemini and OpenRouter output through optional
-> direct API keys, local Ollama models with an installed-model picker, unload on
+> 16 device as of 2026-12-19, including real Gemini and OpenRouter output through
+> optional direct API keys, real one-shot Gemini screen-screenshot understanding
+> after explicit per-request consent, on-demand camera capture, flashlight/system
+> control guidance, local Ollama models with an installed-model picker, unload on
 > switch, Reasoning Markdown and an opt-in local web-search tool, streaming
 > replies, Markdown-rendered replies, the curated model picker, the frosted-glass
 > assistant sheet, optional “over other apps” presentation, the floating Live
 > voice surface, and the on-device Digital Assistant (app launch, reminders,
 > alarms, timers and the Android assistant role). Feature parity with Gemini is
-> not claimed. The reference relay is still mock-only until a server key is set;
-> a real Gemini Live audio bridge, Gemini Nano, cloud vision, AISeal and app
-> integrations are scaffolded or documented only. See
+> not claimed. The reference relay validates and forwards images in
+> code/mock mode but is mock-only upstream until a server key is set; there is no
+> on-device vision model, real Gemini Live audio bridge, Gemini Nano, AISeal,
+> third-party OAuth integration, or screen touch/scroll/pinch automation. See
 > `.project-memory/PROJECT_STATE.md` before relying on anything.
 
 ## What works
@@ -32,7 +35,9 @@ explicit, revocable exception.
 - Digital Assistant: a dark frosted-glass bottom sheet with a draggable PEEK /
   HALF / FULL stop, inline answers and a pill composer. It runs a deterministic
   local command parser for opening apps, Settings sections, the camera, web search,
-  navigation, the dialer, reminders, alarms and timers. Ambiguous app names open a
+  navigation, the dialer, reminders, alarms, timers, the flashlight/torch and
+  guided system controls (Wi-Fi, mobile data, Bluetooth, hotspot, location,
+  airplane mode). Ambiguous app names open a
   chooser with package names instead of guessing. Low-risk actions run immediately;
   side-effecting actions show a confirmation card first. Unrecognized requests fall
   through to the normal local/cloud router. An optional, permission-gated over-app
@@ -43,16 +48,26 @@ explicit, revocable exception.
   custom Claude-compatible endpoints), off by default, with per-request consent
   for sensitive categories. Built-in providers offer a curated model list;
   custom endpoints keep manual model entry. Direct Gemini output, the model
-  picker and Markdown rendering are device-verified; the reference relay is
-  mock-only until a server-side API key is configured.
+  picker, Markdown rendering and real approved screen-screenshot vision are
+  device-verified; the reference relay is mock-only upstream until a server-side
+  API key is configured.
+- Real one-shot cloud vision for **screen screenshots**, **on-demand Live camera
+  frames** and **attached images**, always behind its own explicit one-time
+  consent card (**Send image once** vs **Keep local**). Voice auto-approval and
+  voice “yes” never approve a vision request. If cloud is off/unconfigured/offline
+  or a screenshot cannot be captured (`FLAG_SECURE`, timeout, Android 10), the
+  reply stays local with an honest explanation/note. Approved images are held in
+  memory for that request only, never written to disk/logs/history and never
+  added to future cloud context. There is no on-device vision model.
 - Replies stream in incrementally instead of appearing as one finished block.
   When a provider supplies reasoning text (OpenAI-compatible reasoning fields,
   Claude thinking deltas or Gemini thought parts), Lucent shows a collapsible
   Reasoning section and streams it live; reasoning is rendered with the same
   Markdown parser as replies, and Lucent never fabricates reasoning when the
   provider exposes none. Stop cancels the HTTP call and keeps the partial text.
-- Every cloud reply remains consent-gated and local-only data (screen content,
-  images, attachments) is still structurally excluded from cloud context.
+- Every cloud reply remains consent-gated; ordinary cloud history still excludes
+  screen content, images and attachments. Only an explicitly approved vision
+  request attaches one ephemeral image to that final user message.
 - Voice input uses Android's default `SpeechRecognizer` (the system service may
   use the network), and replies can be read aloud with Android's default
   `TextToSpeech` engine. A persistent **Auto-speak** toggle reads new replies
@@ -65,12 +80,16 @@ explicit, revocable exception.
   turns and a compact expandable transcript. Tapping the waveform or mic while
   Lucent speaks interrupts the reply and returns to listening. The recognizer
   itself stays off while TTS plays, so speech is never fed back into the mic.
-  The camera button shows a local-only front/rear viewfinder that never records,
-  stores or uploads frames, and the screen-share switch attaches a local
-  Accessibility snapshot to the next turn with a visible “Sharing screen”
-  pill. **Settings → Voice conversation** controls voice-first startup,
-  save-vs-temporary transcripts, hands-free cloud sends and Auto-speak. Voice
-  transcripts are temporary unless saving is enabled *and* chat history is on.
+  The camera button shows a front/rear viewfinder; **Ask what camera sees**
+  captures one on-demand frame and pauses for a separate one-time vision consent
+  card (**Keep local** discards it). Nothing is recorded, continuously analyzed
+  or stored. The screen-share switch attaches an Accessibility text snapshot plus
+  an optional in-memory screenshot to the next turn with a visible “Sharing
+  screen” pill; with cloud ready it uses the same one-time vision consent,
+  otherwise it returns a local text reply. **Settings → Voice conversation**
+  controls voice-first startup, save-vs-temporary transcripts, hands-free cloud
+  sends and Auto-speak. Voice transcripts are temporary unless saving is enabled
+  *and* chat history is on; hands-free cloud sends never auto-apply to vision.
 - Opt-in wake word: **“Hey Lucent”**, off by default. Settings → Wake word shows
   a disclosure, requests microphone and notification permission, keeps
   microphone consent as Allow always, and runs a foreground service with a
@@ -88,11 +107,22 @@ explicit, revocable exception.
 - User prompts have **Copy** and **Edit**; assistant replies have **Copy** and
   **Speak/Stop**. Editing replaces that prompt and everything after it, then
   resubmits through the same routing and streaming path.
-- Local-only screen context through an AccessibilityService, bounded and redacted.
-  “Ask about this screen” reads the app underneath the sheet on demand, including
-  in over-app mode; hiding the sheet for the read is the only extra step. Nothing
-  is captured in the background, and the raw window is held only for the reply.
-- Encrypted image attachments (stored, not yet understood).
+- Screen context through an AccessibilityService, bounded and redacted, with an
+  optional in-memory screenshot on Android 11+ (`canTakeScreenshot`). “Ask about
+  this screen” reads the app underneath the sheet on demand, including in
+  over-app mode by briefly hiding the sheet; nothing is captured in the
+  background. Screenshot failure, `FLAG_SECURE`, timeout or Android 10 fails
+  closed to the local text reply with a note. A cloud vision reply requires the
+  separate one-time **Send image once** approval; local text replies never send
+  anything.
+- Encrypted image attachments that can be sent for one approved cloud vision
+  request (decrypted/encoded to an ephemeral in-memory JPEG only then; originals
+  stay encrypted and unmodified).
+- System controls: **“turn on/off the flashlight”** confirms and toggles the torch
+  directly; Wi-Fi/mobile-data/Bluetooth/hotspot/location/airplane-mode commands
+  confirm, open the closest system panel or Settings page, and state honestly
+  that the user must tap the switch and nothing was changed automatically. Screen
+  touch/scroll/pinch automation is not implemented.
 - Voice conversations are owned by the screen: leaving Live or the assistant
   stops the recognizer and any spoken reply. The legacy relay PCM transport was
   removed.
@@ -142,9 +172,13 @@ low-importance notification while open, and is dismissed by close or back.
 
 Over-app mode does not grant access to the other app. Screen context remains a
 separate, explicit AccessibilityService permission, is read only when the person
-taps a screen chip, and is processed locally. To read the app underneath,
-Lucent's own overlay is hidden for a moment during that explicit capture, then
-restored. Raw window data is never persisted or sent to a cloud provider.
+taps a screen chip, and is answered locally by default. To read the app
+underneath, Lucent's own overlay is hidden for a moment during that explicit
+capture, then restored. Raw window data is never persisted. If cloud is enabled,
+configured and online, a screen question stops for a separate one-time vision
+card: **Send image once** attaches one ephemeral in-memory screenshot to that
+final request only; **Keep local** sends nothing. A failed or protected
+screenshot falls back to the local text reply with a note.
 
 ### Wake word (“Hey Lucent”)
 
@@ -198,14 +232,24 @@ on-device recognition and false-accept rate in noise remain unverified.
 Commands are parsed on-device by `AssistantCommandParser`; command text is never
 sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings”,
 “remind me to call Sam at 6 pm”, “set an alarm for 7:30 am”, “set a timer for
-10 minutes”, “navigate to the station”, “call 555-0100”, “search for …”.
+10 minutes”, “navigate to the station”, “call 555-0100”, “turn on the
+flashlight”, “turn on Wi-Fi”, “search for …”.
 
 - Opening an app, a Settings section, the camera or a web search runs directly.
   If multiple installed apps match, Lucent shows a selectable list with each
   app’s package name instead of choosing one silently.
-- Reminders, alarms, timers, navigation and the dialer require a confirmation card
+- Reminders, alarms, timers, navigation, the dialer, the flashlight and system
+  controls require a confirmation card
   before anything changes. The dialer is prefilled only; Lucent never places a
   call, and navigation leaves the route choice to the maps app.
+- Flashlight toggles the camera torch directly through `CameraManager` after
+  confirmation; camera-in-use, missing flash and blocked-hardware failures are
+  reported honestly. Wi-Fi and mobile data open the closest official system
+  panel when available; Bluetooth, hotspot, location and airplane mode open the
+  relevant Settings page. Lucent states that you must tap the switch and nothing
+  was changed automatically. It requests no extra Wi-Fi, Bluetooth, location or
+  write-settings permission, and screen touch/scroll/pinch automation is not
+  implemented.
 - Reminder text is stored encrypted in `reminders.enc` and scheduled with
   WorkManager. Lucent does not request exact-alarm permission, so a reminder can
   be delayed under Doze. Notifications are private on the lock screen (a generic
@@ -213,7 +257,8 @@ sent to a cloud model. Examples: “open calculator”, “open Wi-Fi settings�
   reminders are retained encrypted for 24 hours so those actions survive a
   restart, then purged. “Delete all local data” removes reminders too.
 - Unrecognized requests fall through to the existing local/cloud router. Cloud is
-  still off by default and sensitive requests still require per-request consent.
+  still off by default and sensitive requests still require per-request consent;
+  vision never uses voice auto-approval and always needs its own one-time card.
 - Lucent requests Android’s `ROLE_ASSISTANT`; it never forces the role. The app
   does not request `QUERY_ALL_PACKAGES`; manifest `<queries>` covers launcher apps
   and the intents the assistant uses.
@@ -297,7 +342,9 @@ providers or tap “Clear key”. The reference relay intentionally has no
 authentication or TLS termination; add both before exposing it.
 
 The relay remains the default cloud destination. Direct providers are opt-in per
-device and are not used for screen content, images or attachments.
+device; on an approved vision request, the one ephemeral image is sent to the
+selected destination (relay or direct provider) only for that final user message
+and is never stored in chat history or future cloud context.
 
 ## Direct providers
 
@@ -347,15 +394,17 @@ above as an optional shortcut).
 The key is encrypted in `privacy-settings.enc` with AES-256-GCM and an Android
 Keystore key. It is never logged, never placed in a URL, and is cleared when the
 provider is switched. Cloud assistance stays off until enabled in Privacy Hub;
-sensitive prompts still require a fresh approval every time. Screen content,
-images and attachments never take this path.
+sensitive prompts still require a fresh approval every time. Screenshots, camera
+frames and attachments require their own explicit one-time vision approval and a
+non-null image; declined, failed or local-only requests stay off the network.
 
 ## Privacy rules for contributors
 
 - Do not log prompts, screen text, captions, model output or attachments.
 - Do not add analytics, crash reporting or an ad ID.
-- Do not add a cloud path for screen data or images without a design review and a
-  new consent disclosure.
+- Do not add a cloud path for screen data, camera frames or images without
+  explicit per-request consent, vision-specific disclosure, ephemeral handling,
+  fail-closed capture, and tests.
 - Do not commit secrets, credentials, keystores, `.env`, local paths or personal
   data.
 - Keep `.project-memory/` current; append-only files are `DECISIONS.md` and

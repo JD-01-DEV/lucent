@@ -16,7 +16,11 @@
 - Lucent works on-device by default.
 - Cloud processing is off until you turn it on.
 - Sensitive requests ask for fresh permission before leaving the device.
-- Screen content, images and attachments are not sent to cloud in this version.
+- Screen content, camera frames and image attachments are not sent to cloud
+  implicitly. In this version, real one-shot cloud vision is available only when
+  cloud is enabled, a provider/relay is configured, the device is online and you
+  explicitly approve a separate one-time **Send image once** card for that single
+  image. Otherwise these requests stay local with an honest explanation.
 - You can use a self-hosted relay or optionally store a provider API key encrypted
   on this device.
 - We do not sell data, show ads, use an advertising ID, or train models on your
@@ -29,8 +33,14 @@
 
 - Chat prompts and replies (if history is enabled), encrypted with Android
   Keystore.
-- Encrypted image attachments you choose.
-- Screen snapshots, held in memory only and discarded after the reply.
+- Encrypted image attachments you choose. On an approved vision request, one
+  attachment may be decrypted and encoded in memory to an ephemeral JPEG for that
+  request only; the original stays encrypted and unmodified.
+- Screen snapshots: Accessibility text plus an optional in-memory screenshot,
+  held only for the reply or pending vision consent, then discarded.
+- Camera preview frames: no recording. An on-demand single frame is held in
+  memory only for a pending vision consent and discarded on decline or leaving
+  the surface.
 - Microphone audio for dictation, handled by the Android speech service; Lucent
   does not record or store it.
 - Spoken replies, synthesized by Android's default TTS engine on explicit request;
@@ -46,13 +56,20 @@
 
 ### 3.2 Sent to your relay or chosen provider (only with consent)
 
-- The current prompt and selected cloud-safe conversation history.
+- The current prompt and selected cloud-safe conversation history. Ordinary cloud
+  context excludes screen content, camera frames and attachments.
+- On an approved vision request only: one ephemeral JPEG (screenshot, on-demand
+  camera frame or decoded attachment) attached to that final user message, never
+  added to chat history or future cloud context.
 - Coarse data categories (for example `HEALTH`), used for policy enforcement.
 - Client version.
 - Network metadata inherent to any request (IP address, TLS termination logs at
   the relay or provider).
 - In direct mode, the API key itself is sent as an authentication header to the
   selected provider only. It is not sent to the relay or any other destination.
+- The reference relay validates image MIME type, base64 validity and size limits
+  before forwarding images to Gemini and does not log request bodies or image
+  data.
 
 ### 3.3 Not collected
 
@@ -67,6 +84,7 @@
 |---|---|---|
 | Provide chat and local features | Prompts, replies, attachments | Performance of the service / consent |
 | Optional cloud answers | Prompt, cloud-safe history | Explicit consent |
+| Optional one-shot cloud vision | One screenshot / camera frame / attachment approved per request | Separate explicit per-request consent |
 | Voice dictation | Microphone audio | Explicit consent |
 | Speech output | Selected message text | User action |
 | Hands-free voice conversation | Microphone audio (system STT), transcript text | Explicit consent |
@@ -83,7 +101,15 @@ local requirements.]`
 - Cloud has a separate opt-in; sensitive categories normally require a one-time
   approval for every request. Hands-free voice can skip the per-turn prompt only
   when the user enables **Hands-free cloud sends** in Settings; the global cloud
-  opt-in still applies, and the setting is disclosed next to the control.
+  opt-in still applies, and the setting is disclosed next to the control. It never
+  auto-approves vision.
+- Real cloud vision (one screenshot, on-demand camera frame or image attachment)
+  always requires a separate on-screen one-time **Send image once** approval naming
+  the payload, destination, transport, one-time memory-only use and exclusion from
+  future context. Voice “yes” and hands-free auto-approval cannot approve it. If
+  cloud is off/unconfigured/offline, or screenshot capture fails or is blocked
+  (`FLAG_SECURE`, timeout, Android 10), the request stays local with an honest
+  explanation or note and no image is sent.
 - The privacy hub shows active indicators, permission state, route receipts and
   deletion controls.
 - Ending a session revokes "this chat" grants; leaving Live or the assistant
@@ -96,7 +122,10 @@ local requirements.]`
 - Chats and attachments: auto-delete after 3 months, 36 months, or keep until you
   delete them.
 - Activity metadata: same retention setting; capped on-device.
-- Screen snapshots: memory only, discarded after the local reply.
+- Screen snapshots and camera frames: memory only, held for the local reply or
+  one pending vision consent, and discarded on decline or leaving the surface.
+- Approved vision images: memory only for that single request; never written to
+  chat history, activity, logs or files.
 - Voice transcripts: memory only unless saving is enabled; audio and synthesized
   speech are never stored by Lucent.
 - Spoken replies: not stored by Lucent; the system TTS engine governs any
@@ -104,7 +133,9 @@ local requirements.]`
 - Clipboard copies: not retained by Lucent; Android and the receiving app control
   the clipboard.
 - Relay logs: `[state actual retention]`; the reference relay is designed for zero
-  prompt logging and short-lived operational metadata. `[Confirm with operator.]`
+  prompt/image logging and short-lived operational metadata. `[Confirm with
+  operator.]` An image approved for cloud vision is processed by the selected
+  relay/provider under its retention terms; the app never archives it.
 
 ## 7. Sharing and subprocessors
 
@@ -128,9 +159,15 @@ local requirements.]`
 - No keys are bundled in the APK. Relay model keys live on the server; optional
   direct-provider keys are encrypted with Android Keystore, never logged, and
   cleared when the provider is changed or the key is removed.
-- Relay: no body logging, body-size limits, request timeouts, generic errors.
+- Relay: no body logging, body-size limits (6 MB; optional images limited to four
+  per request on user messages, JPEG/PNG/WebP/GIF, valid base64, bounded size),
+  request timeouts, generic errors.
 - Residual risks: compromised device, malicious accessibility abuse, relay
-  operator logs, upstream model-provider retention, and network metadata.
+  operator logs, upstream model-provider retention, and network metadata. An
+  approved image leaves the device for the selected destination and is subject to
+  that operator's retention; the app does not persist it. There is no on-device
+  vision model; on-device screen context is text-only unless the user approves
+  one image for cloud vision.
 
 ## 9. Your rights
 

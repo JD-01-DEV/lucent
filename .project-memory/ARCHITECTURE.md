@@ -12,11 +12,12 @@ UI (Compose)
   ├── AssistantSheet/AssistantScreen + AssistantViewModel
   │     ├── AssistantCommandParser → AssistantActionExecutor
   │     ├── AppMatcher (tiered, ambiguity chooser)
-  │     └── standard Android intents (apps, Settings, camera, search,
-  │         maps, dialer, clock alarms/timers)
+  │     └── standard Android intents (apps, Settings, panels, camera,
+  │         search, maps, dialer, clock alarms/timers) + CameraManager torch
   │           └── ReminderRepository → ReminderScheduler (WorkManager)
   ├── MarkdownText / MarkdownParser (local reply rendering)
   ├── LiveScreen + LiveViewModel (hands-free voice loop)
+  │     └── LiveCameraPreview (CameraX preview + on-demand one-frame capture)
   ├── VoiceSessionBus (phase/mic/TTS indicators)
   ├── WakeWordService (opt-in mic FGS) → WakeWordPolicy / WakeWordRuntime
   │     └── SherpaWakeWordDetector ← bundled sherpa-onnx + assets/wake
@@ -29,8 +30,10 @@ AssistantOrchestrator ── InferenceRouter (pure policy)
   ├── ExtractiveOnDeviceEngine (local summaries/quizzes)
   ├── GeminiNanoEngine (seam, unavailable)
   ├── ScreenContextProvider ← ScreenContextService (Accessibility)
+  │     └── optional one in-memory screenshot (API 30+)
+  ├── EncodedImage / ImageEncoder (ephemeral JPEG, redacted toString)
   └── CloudGateway
-      ├── self-hosted relay → optional Gemini API
+      ├── self-hosted relay → optional Gemini API (validated images)
       └── optional direct provider (OpenAI-compatible / Anthropic / Gemini)
         │
         ▼
@@ -50,11 +53,19 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   `AssistantCommandParser` is pure and deterministic; `AppMatcher` is pure and
   ranks exact label/package, then prefix, then substring, returning an ambiguity
   list instead of guessing. `AssistantActionExecutor` is the only place that
-  launches assistant intents or writes reminders. Assistant command text is never
-  sent to a model unless the parser returns `AskAssistant`, which then follows the
-  normal router/consent path.
-- **AssistantOrchestrator** is the only class that calls engines. It enforces
-  screen/attachment local-only paths, action proposals and cloud consent.
+  launches assistant intents, toggles the torch through `CameraManager` or writes
+  reminders. Assistant command text is never sent to a model unless the parser
+  returns `AskAssistant`, which then follows the normal router/consent path.
+  Torch and Wi-Fi/Bluetooth/hotspot/location/mobile-data/airplane-mode commands
+  all pass through the confirmation card; radio controls open the closest official
+  system panel/Settings page and state that the user must tap the switch.
+- **AssistantOrchestrator** is the only class that calls engines. It enforces the
+  per-request vision-consent flow (screenshot, camera frame or attached image),
+  action proposals and cloud consent. Vision requests never silently reach cloud;
+  local-only replies stay `cloudSafe = false` and are excluded from context.
+- **EncodedImage / ImageEncoder** (in `core/media/ImageEncoding.kt`) is a
+  memory-only JPEG wrapper with redacted `toString()`. It is created on demand for
+  a pending vision request, never written to disk and discarded on decline/finish.
 - **InferenceRouter** is pure and unit-tested. It receives settings, on-device
   availability and network state; it returns Local / Cloud / CloudConsentRequired
   / Blocked. It never performs I/O.
@@ -66,11 +77,15 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   requests route through the transparent `AssistantBridgeActivity`; activity
   launches use a PendingIntent with the Android 14+ BAL opt-in. The overlay is
   `FLAG_SECURE`. For an explicit screen query, `ScreenContextProvider`'s capture
-  wrapper hides this overlay, captures the topmost non-Lucent application window,
-  then restores the sheet.
+  wrapper hides this overlay, captures the topmost non-Lucent application window
+  plus one optional in-memory screenshot on API 30+, then restores the sheet.
 - **CloudGateway** is the only network client. It chooses the relay or a direct
   provider from `PrivacySettings`, builds provider-specific requests, parses
-  responses, redacts errors and refuses to run when cloud is off.
+  responses, redacts errors and refuses to run when cloud is off. On an approved
+  vision request it attaches the single ephemeral image to the final user message
+  only (OpenAI `image_url` data URL, Anthropic base64 source or Gemini
+  `inline_data`) and revalidates MIME/size/base64 counts. Images never enter
+  `cloudSafe` history or the encrypted chat archive.
 - **WakeWordPolicy** is pure gating for the opt-in wake word: it decides
   Listening vs. a named pause reason (feature off, missing consent/permission,
   call, other-app recording, assistant visible, engine unavailable), whether a
@@ -86,23 +101,29 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   the assistant requests `SpeechRecognizer` with `onDeviceOnly = true`; there is
   no network fallback.
 - **Repositories/stores** encrypt at rest and expose StateFlows.
-- **Services** own OS integration: Accessibility snapshots, the assistant tile,
-  the optional over-app host and the opt-in wake-word listener. They publish
-  only in-memory state. Voice is a screen-owned ViewModel loop, not a background
-  service: `SpeechRecognizer`, `TextToSpeech` and `VoiceSessionBus` status are
-  released when the surface leaves composition. The wake service shares the
-  microphone with the assistant by pausing whenever an assistant surface is
-  STARTED.
+- **Services** own OS integration: Accessibility snapshots plus on-demand
+  screenshots, the assistant tile, the optional over-app host and the opt-in
+  wake-word listener. They publish only in-memory state. Voice is a screen-owned
+  ViewModel loop, not a background service: `SpeechRecognizer`, `TextToSpeech`
+  and `VoiceSessionBus` status are released when the surface leaves composition.
+  The wake service shares the microphone with the assistant by pausing whenever
+  an assistant surface is STARTED.
 
 ## Key invariants
 
-1. Screen content and attachments never have a cloud path in this build.
+1. Screen text, screenshots, camera frames and attachments never enter cloud
+   context implicitly. Vision requires cloud enabled/configured/online plus a
+   separate explicit on-screen one-time approval with a non-null image; otherwise
+   the request stays local with an honest explanation. An approved image is
+   attached only to that final user message, never persisted or added to future
+   context.
 2. Sensitive categories never auto-escalate to cloud. If cloud is disabled or
    unconfigured, they are blocked, not silently downgraded.
 3. Cloud is off by default and requires a valid HTTPS relay or a configured
    direct provider (loopback HTTP only in debug builds).
-4. Only `cloudSafe` history is sent; local-only replies and screen data are
-   structurally excluded.
+4. Only `cloudSafe` history is sent; local-only replies, screen answers,
+   attachment answers and error messages are structurally excluded. Reasoning is
+   display-only and excluded too.
 5. Prompts, screen text, captions, model output and attachments are never logged.
 6. Activity records metadata only.
 7. Relay keys stay server-side. An optional direct-provider key may be stored on
@@ -129,6 +150,16 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
     calls, other-app recording, assistant visibility or missing permission;
     locked wakes post “Unlock to continue” without capturing command audio;
     post-wake speech recognition is on-device only and fails closed.
+14. Vision consent is per request and cannot be auto-approved by voice
+    auto-approve, voice “yes” or another implicit gate; only an explicit on-screen
+    approval sends one image. Screenshot capture failure, `FLAG_SECURE`, timeout,
+    API < 30 or a missing image fails closed to the local text reply with a note,
+    never to an image-less vision request. Screenshots, camera frames and decoded
+    attachment JPEGs are held only in memory for the pending request.
+15. Direct torch control is confirmed and uses `CameraManager.setTorchMode`.
+    Wi-Fi, Bluetooth, hotspot, location, mobile data and airplane mode open
+    system panels/Settings pages and disclose that the user must tap the switch;
+    Lucent requests no extra radio/location/write-settings permissions.
 
 ## State and threading
 
@@ -143,9 +174,13 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   **Save voice conversations** are enabled. It also owns mute/screen-share state
   and passes `includeScreen` for screen-shared turns. `LiveScreen` hosts the
   floating sheet and camera consent; `LiveSessionSheet`, `LiveWaveform`,
-  `LiveCameraPreview` and `LiveVisuals` are presentation-only. `AssistantScreen`
-  keeps its own loop state and forwards speech completion back into the
-  recognizer start.
+  `LiveCameraPreview` and `LiveVisuals` are presentation-only. `LiveCameraPreview`
+  takes one on-demand `ImageCapture` frame when the user taps **Ask what camera
+  sees**, converts/encodes it off the main thread and hands the ephemeral JPEG to
+  `LiveViewModel` for the vision consent card; leaving the preview/session or
+  `ON_STOP` consumes a camera ONCE grant and discards pending frames.
+  `AssistantScreen` keeps its own loop state and forwards speech completion back
+  into the recognizer start.
 - Voice phase, microphone and TTS indicators live in `VoiceSessionBus` and are
   cleared when the owning surface disposes.
 - Wake status, assistant visibility (STARTED lifecycle count) and assistant
@@ -172,9 +207,12 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 
 Node 20+ HTTP + WebSocket server in `relay/`. `/v1/chat` forwards a bounded
 conversation to Gemini only when `GEMINI_API_KEY` is server-side; otherwise it
-returns a labeled mock. `/v1/live` accepts the handshake and discards audio. No
-request-body logging. TLS/auth/rate limiting are deployment responsibilities and
-are not included.
+returns a labeled mock. Request bodies are capped at 6 MB. Optional `images`
+are accepted only on `user` messages (at most 4; JPEG/PNG/WebP/GIF; valid base64;
+at most 2,000,000 base64 chars each and 4,000,000 total), revalidated server-side
+and converted to Gemini `inline_data`; invalid images get HTTP 400. `/v1/live`
+accepts the handshake and discards audio. No request-body logging. TLS/auth/rate
+limiting are deployment responsibilities and are not included.
 
 ## Direct providers
 
@@ -196,7 +234,10 @@ endpoints may omit the key (Ollama), may opt into `disableModelThinking`, and fo
 local/private origins get best-effort Ollama admin (`/api/generate` unload on
 model switch, `/api/tags` model listing) plus an off-by-default `web_search` tool
 loop implemented in `WebSearch.kt` and `CloudGateway.streamWithSearch`. The relay
-remains the default destination; direct mode is opt-in.
+remains the default destination; direct mode is opt-in. On an approved vision
+request, `CloudGateway` attaches the one ephemeral image to the final user message
+for each provider (OpenAI-compatible `image_url` data URL, Anthropic base64 image
+source, Gemini `inline_data`) and validates MIME/base64/size before sending.
 
 ### Streaming replies
 
@@ -220,15 +261,23 @@ timeout (120 s) and a 512,000-character cap still bound a stalled stream.
 
 `AssistantCommandParser` recognizes a deliberately small grammar: open app,
 Settings sections, camera, web search, navigation, dialer, reminders (relative,
-clock, tomorrow/noon/tonight), alarms, timers, time/date/battery and reminder
-listing. Anything else becomes `AskAssistant`. `AppMatcher` ranks exact
-label/package, then prefix, then substring; multiple matches in the winning tier
-return an ambiguity result, and `AssistantScreen` shows a label/package chooser.
+clock, tomorrow/noon/tonight), alarms, timers, time/date/battery, reminder
+listing, torch/flashlight toggle and system controls (Wi-Fi, Bluetooth, hotspot,
+location, mobile data, airplane mode). Anything else becomes `AskAssistant`.
+`AppMatcher` ranks exact label/package, then prefix, then substring; multiple
+matches in the winning tier return an ambiguity result, and `AssistantScreen`
+shows a label/package chooser.
 `AssistantActionExecutor` launches intents with the application context, resolves
-app labels through `queryIntentActivities(ACTION_MAIN/CATEGORY_LAUNCHER)`, and
-returns a result card. `AssistantViewModel` inserts confirmation cards for
-side-effecting actions and only calls the executor after “Run”; local action turns
-are marked not cloud-safe. `AssistantInvocationBus` lets the activity, Settings,
+app labels through `queryIntentActivities(ACTION_MAIN/CATEGORY_LAUNCHER)`, toggles
+the torch through `CameraManager.setTorchMode` (after confirmation; failures such
+as camera-in-use, missing flash or blocked torch are reported honestly), and for
+radio/location controls opens `Settings.Panel` when resolvable (Wi-Fi, mobile
+data/internet) or the relevant Settings page, stating that the user must tap the
+switch and nothing was changed automatically. It returns a result card.
+`AssistantViewModel` inserts confirmation cards for side-effecting actions
+(reminders, alarms, timers, navigation, dialer, torch and system controls) and
+only calls the executor after “Run”; local action turns are marked not
+cloud-safe. `AssistantInvocationBus` lets the activity, Settings,
 Chat, reminder notification and `AssistantTileService` ask the Compose shell to
 show the assistant sheet. The tile uses `unlockAndRun` when locked. Activity
 invocations with the optional over-app setting use `AssistantOverlayService`
@@ -251,9 +300,15 @@ thread at the selected user prompt before resubmitting through the existing
 router/streaming path. No audio, speech or clipboard content is written to app
 storage.
 
-## Known architectural gap
+## Screen capture invocation
 
-Screen capture is invoked from the chat, which puts Lucent in the foreground; the
-service excludes Lucent's own package, so the useful target screen is not active.
-The snapshot engine is correct, but the trigger needs an accessibility shortcut,
-notification action, or overlay that captures while another app is foreground.
+`ScreenContextService` selects the topmost visible non-Lucent application window
+(or `rootInActiveWindow` when it is another app) only after an explicit screen
+request. The service config declares `android:canTakeScreenshot="true"` (with
+`tools:ignore="UnusedAttribute"` because minSdk is 29) so Android 11+ grants the
+screenshot capability; on Android 14+ it uses `takeScreenshotOfWindow`, below that
+`takeScreenshot`. In-app mode reads the app under the sheet; over-app mode hides
+Lucent's overlay briefly for the explicit capture and restores it afterward. There
+is still no background capture, area selection, automation or continuous pixel
+stream. Capture failure fails closed to the local text snapshot plus
+`screenshotNote`.

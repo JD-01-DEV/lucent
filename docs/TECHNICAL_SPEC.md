@@ -8,16 +8,24 @@
 
 Lucent is a privacy-first Android assistant. It combines:
 
-- encrypted, multimodal chat (text + local image attachment);
-- local screen understanding through an AccessibilityService;
+- encrypted chat with text and image attachments; a screenshot, camera frame or
+  attached image is analyzed by cloud vision only after its own explicit
+  one-time approval;
+- screen understanding through an AccessibilityService: a bounded local text
+  snapshot plus an optional in-memory screenshot that can leave the device only
+  through that per-request vision consent;
+- on-demand Live camera capture (CameraX) with the same one-time vision consent
+  and in-memory-only frames;
 - hands-free voice conversation built on Android's default speech recognizer
   and text-to-speech, with turn-based listening only while TTS is silent;
 - an opt-in on-device “Hey Lucent” wake word with a bundled open-source
   sherpa-onnx spotter, foreground service, persistent notification, and
   on-device-only speech recognition after wake;
 - on-device content tasks (extractive summaries and quizzes);
-- an on-device Digital Assistant for common device actions, reminders, alarms and
-  timers, exposed through Android's assistant role and an in-app surface;
+- an on-device Digital Assistant for common device actions, including a direct
+  torch toggle and guided Settings/panel launches for Wi-Fi, Bluetooth, hotspot,
+  location, mobile data and airplane mode, plus reminders, alarms and timers,
+  exposed through Android's assistant role and an in-app surface;
 - a privacy hub with per-use consent, activity receipts, retention and deletion;
 - a router that decides local vs. cloud before any network call.
 
@@ -38,10 +46,11 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
 | Wake word (“Hey Lucent”) | Implemented, device-verified | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off “Hey Lucent” detection, locked “Unlock to continue” with no capture, unlocked overlay wake-listen, on-device-STT fail-closed notice, other-app-mic and open-assistant pausing, Privacy Hub mic revoke stopping the service, and no audio/transcript files. Successful on-device recognition, live-call pausing and false-accept rate in noise remain unverified. |
-| Live camera preview | Implemented, local-only | CameraX front/rear viewfinder inside the Live sheet, gated by the existing camera consent ledger and Android runtime permission. Preview only: no capture, recording, storage or upload path. |
-| Live screen sharing | Implemented, local-only | The share switch attaches a bounded Accessibility snapshot to the next turn and shows a persistent “Sharing screen” pill. Screen content never has a cloud path. |
-| Image input | Local attachment | Encrypted on-device; no vision model or cloud image path. |
-| Screen context | Implemented, local-only | Accessibility snapshot, password redaction, in-memory only. See limitation in §9. |
+| Live camera preview | Implemented, device-verified | CameraX front/rear viewfinder inside the Live sheet, gated by the camera consent ledger and Android runtime permission. The “Ask what camera sees” button captures one on-demand frame (`ImageCapture`), encodes an ephemeral JPEG in memory and pauses for a separate one-time cloud vision approval. Declining discards the frame; nothing is recorded, stored or uploaded without approval. Device-verified: preview controls, app consent → Allow once, capture → consent card → Keep local discard, and ONCE re-prompt after closing the preview. An approved camera frame upload was not sent from the test device. |
+| Live screen sharing | Implemented, device-verified | The share switch attaches a bounded Accessibility text snapshot plus one in-memory screenshot to the next turn. With cloud ready, the turn pauses for the same per-request vision consent card; otherwise it returns a local text reply with an honest screenshot note. No pixel stream. |
+| Image input | Implemented, vision gated per request | Photo-picker image is encrypted on device. On demand, an approved vision request decrypts/decodes it into one ephemeral JPEG in memory and sends it for that request only; there is no on-device vision model, so with cloud off/unconfigured it stays unprocessed with an explanation. |
+| Screen context | Implemented, device-verified | Accessibility snapshot (password redaction, bounded nodes/bytes/depth, own-package exclusion) plus one in-memory screenshot on Android 11+ (`canTakeScreenshot`, window-specific API on Android 14+). Screenshot failure or `FLAG_SECURE` fails closed to the local text reply with a note. Cloud vision is offered only through a separate one-time consent card. See §4.3 and §9. |
+| Device controls | Implemented, device-verified | Torch is toggled through `CameraManager.setTorchMode` after the confirmation card (device-verified on/off). Wi-Fi and mobile data open the closest system panel; Bluetooth, hotspot, location and airplane mode open their Settings pages, with guidance that the user must tap the switch and nothing was changed automatically. Device-verified: Wi-Fi panel opened, `wifi_on` stayed 0. Apps cannot directly toggle those radios on modern Android. |
 | Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
 | Gemini Nano | Adapter seam only | `GeminiNanoEngine.isAvailable()` is intentionally `false`; no preview SDK pinned. |
 | AISeal | Documented integration point | Requires Android 17+/OEM support; not compiled. |
@@ -65,7 +74,8 @@ flowchart LR
         ROUTER["InferenceRouter<br/>(pure policy)"]
         LOCAL["ExtractiveOnDeviceEngine"]
         NANO["GeminiNanoEngine<br/>(unavailable seam)"]
-        SCREEN["ScreenContextService<br/>AccessibilityService"]
+        SCREEN["ScreenContextService<br/>AccessibilityService<br/>text + optional in-memory screenshot"]
+        MEDIA["EncodedImage / ImageEncoder<br/>(ephemeral JPEG, redacted toString)"]
         STORE["Encrypted stores<br/>AES-256-GCM + Keystore"]
         CONSENT["ConsentManager / Ledger"]
         LIVE["Voice loop<br/>SpeechRecognizer + TextToSpeech<br/>VoiceSessionBus status"]
@@ -90,16 +100,18 @@ flowchart LR
     ORCH --> ROUTER
     ORCH --> LOCAL
     ORCH --> NANO
-    ORCH --> SCREEN
-    ORCH -->|"cloud only after policy + consent"| RELAY
-    ORCH -->|"direct HTTPS after policy + consent"| DIRECT
-    RELAY -->|"server-side key"| GEMINI
+    ORCH -->|"screen capture on request"| SCREEN
+    ORCH -->|"encode one approved image in memory"| MEDIA
+    ORCH -->|"cloud only after policy + per-request consent"| RELAY
+    ORCH -->|"direct HTTPS after policy + per-request consent"| DIRECT
+    RELAY -->|"server-side key; validated image inline_data"| GEMINI
     UI --> CONSENT
     VM --> STORE
     WORK --> STORE
     VM --> LIVE
     ASST --> LIVE
-    SCREEN -.->|"in-memory snapshot"| ORCH
+    SCREEN -.->|"text snapshot + optional screenshot (memory only)"| ORCH
+    MEDIA -.->|"one image for one approved request"| ORCH
 ```
 
 ### Package map
@@ -113,6 +125,7 @@ com.lucent.assistant
 │   ├── crypto/               Keystore AES-GCM stores, AtomicFile writes
 │   ├── data/                 Repositories, attachments, retention lifecycle
 │   ├── inference/            Router, orchestrator, local engine, Nano seam, cloud gateway
+│   ├── media/                Ephemeral EncodedImage + JPEG ImageEncoder
 │   ├── voice/                In-memory voice session status bus
 │   ├── wake/                 Wake policy, runtime status, sherpa-onnx detector
 │   ├── model/                Serializable domain models
@@ -176,28 +189,93 @@ sequenceDiagram
     end
 ```
 
-**Invariant:** screen context, images and attachments have no cloud path in this
-build. Sensitive categories never auto-escalate.
+**Invariant:** screen text, screenshots, camera frames and image attachments
+never enter a cloud request implicitly. Each visual payload needs its own
+per-request consent card (never auto-approved by Hands-free cloud sends), and
+sensitive categories never auto-escalate.
 
-### 4.3 Screen context, local only
+### 4.3 Screen context and one-time cloud vision
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant AS as AccessibilityService
-    participant P as ScreenContextProvider
-    participant O as Orchestrator
-    participant UI as Chat
+    participant O as Orchestrator + router
+    participant UI as Consent card
+    participant G as CloudGateway / relay
 
-    U->>UI: "Ask about this screen"
-    UI->>O: AssistantRequest(includeScreen=true)
-    O->>P: capture()
-    P->>AS: rootInActiveWindow traversal (bounded)
-    AS-->>P: JSON snapshot + preview (in memory)
-    P-->>O: ScreenSnapshot
-    O-->>UI: Local structural reply (no network)
-    Note over P: Snapshot discarded after reply;<br/>never written to disk.
+    U->>O: "Ask about this screen" (explicit chip/button)
+    O->>AS: capture one snapshot + optional screenshot (in memory)
+    AS-->>O: ScreenSnapshot(text preview, optional EncodedImage)
+    alt cloud off, not configured, or offline
+        O-->>U: Local text reply + honest reason/note
+    else screenshot missing or FLAG_SECURE/timeout/API<30
+        O-->>U: Local text reply + screenshotNote (nothing sent)
+    else cloud ready
+        O->>UI: CloudConsentRequired(vision disclosure, image, text context)
+        alt User taps "Keep local" / declines
+            UI-->>U: "Nothing left this device"; image discarded, zero requests
+        else User taps "Send image once"
+            U->>G: TLS POST with one JPEG + bounded text snapshot for this request
+            G-->>U: Cloud vision reply; route notes "one screenshot sent once"
+        end
+    end
 ```
+
+**Capture and bounds.** `ScreenContextService` selects the topmost visible
+non-Lucent application window (or `rootInActiveWindow` when it is another app)
+only after an explicit screen request. It bounds traversal to 220 nodes / 32 KB
+and redacts password fields. On Android 11+ the service declares
+`android:canTakeScreenshot="true"` and takes one screenshot with
+`takeScreenshotOfWindow(windowId)` on Android 14+ or `takeScreenshot(...)` below
+that, with a 2.5 s timeout. `HardwareBuffer` → `Bitmap` conversion and JPEG
+encoding happen off the main thread; the bitmap and buffer are recycled. The
+JPEG is bounded by `ImageEncoder` (max 1280 px edge, stepped quality, 1.2 MB
+cap). Nothing is written to disk or logs. If capture fails (API 29, protected
+`FLAG_SECURE` window, timeout, decode/encode failure, missing access) the reply
+falls back closed to the local text snapshot plus `screenshotNote`; no
+image-less cloud vision request is created. Over-app mode hides Lucent's overlay
+briefly before capture so it is not included, then restores it.
+
+**Consent.** `InferenceRouter.decide(..., visionKind = SCREENSHOT)` requires
+cloud enabled, a configured valid relay/direct target and network online;
+otherwise the result is a local reply naming the reason. When ready it returns
+`CloudConsentRequired` with a disclosure naming the payload (screenshot plus
+bounded text snapshot; camera frame; or attached image), destination, transport
+(TLS or explicit HTTP), one-time memory retention and the fact that the payload
+is not added to future cloud context. The app-level consent UI (`ExplicitCloud
+Dialog`, the overlay/assistant card and the Live card) shows “Send image once”
+vs “Keep local”. Voice auto-approval (`voiceCloudAutoApprove`) is gated to
+non-vision turns, and voice “yes”/hands-free loops cannot approve a pending
+vision card. One pending consent exists at a time; leaving the screen or
+backgrounding the Live assistant drops the pending image.
+
+**Transport.** On approval `CloudGateway` attaches the one image to the final
+user message only: an OpenAI-compatible `image_url` data URL, an Anthropic
+base64 image source, or Gemini `inline_data`. The relay accepts at most 4
+images per request (JPEG/PNG/WebP/GIF), at most 2,000,000 base64 characters
+each and 4,000,000 total, validates base64 on user messages only and forwards
+`inline_data` to Gemini with a 6 MB body cap. The approved image is never
+written into the archived `ChatMessage` (the user message stays `cloudSafe =
+false`), and the cloud reply’s route detail notes the one-time payload. A
+`toString()` on `EncodedImage` redacts the base64 payload.
+
+**Live camera.** `LiveCameraPreview` uses CameraX `PreviewView` plus
+`ImageCapture`. The “Ask what camera sees” button calls `takePicture` on demand,
+converts the resulting image to a `Bitmap` off the main thread, encodes it with
+`ImageEncoder` and releases/recycles intermediates. The frame is held only in
+memory for one pending request; it is submitted to the same orchestrator vision
+path (`CAMERA_FRAME`). Declining discards it with a local explanation. There is
+no continuous frame analysis, recording, storage or background capture. The
+camera app scope must be granted (Once/Session/Always); an ONCE grant is
+consumed when the viewfinder closes, the session ends or the app goes to
+background (not before preview starts), so the next use asks again.
+
+**Attachments.** With cloud vision ready, `AttachmentManager.prepareCloudImage`
+decrypts the selected encrypted attachment, decodes and re-encodes it as an
+ephemeral JPEG only when the decision is cloud vision; with cloud off the
+attachment is not decrypted and the local reply states that no on-device vision
+model is available. The attachment remains encrypted at rest and unmodified.
 
 ### 4.4 Hands-free voice conversation
 
@@ -225,9 +303,11 @@ messages. The assistant opens voice-first when microphone consent already exists
 otherwise the first tap uses the normal consent dialog. A failed or silent
 recognition retries a few times, then pauses with an on-screen Resume control.
 The Live tab also accepts typed turns, pauses the microphone while the composer
-is open, and supports a preview-only CameraX viewfinder plus a local-only
-Accessibility screen snapshot for the next turn. Leaving the screen stops the
-recognizer, TTS and camera.
+is open, offers an on-demand CameraX viewfinder that can capture one frame for an
+explicit cloud-vision approval, and can attach a bounded Accessibility text
+snapshot plus screenshot to the next turn (still gated by the same per-request
+vision card). Leaving the screen stops the recognizer, TTS and camera; an ONCE
+camera grant is consumed, and any pending visual payload is discarded.
 
 **Alpha limitations:** Android's speech service may use the network and may vary
 by device. There is no bidirectional Gemini Live audio bridge or 45+ language
@@ -289,6 +369,15 @@ call.
   Reminder forms include “remind me to …”, “set a reminder …”, “remember to …” and
   “don’t forget to …”; a recognized reminder with no time asks for one locally
   rather than falling through to cloud.
+- **Device controls:** torch/flashlight commands use `CameraManager.setTorchMode`
+  after confirmation; failures such as camera-in-use, missing flash or blocked
+  torch control are reported without claiming a change. Wi-Fi, Bluetooth,
+  hotspot, location, mobile data and airplane mode cannot be toggled directly by
+  third-party apps on modern Android. After confirmation Lucent opens the
+  closest official system panel (Wi-Fi / internet connectivity) or Settings page
+  and says the user must tap the switch; the action card and result state
+  explicitly that nothing was changed automatically. No `WRITE_SETTINGS`,
+  `BLUETOOTH_CONNECT`, `NEARBY_WIFI_DEVICES` or location permission is requested.
 - **Alarms and timers** use `AlarmClock.ACTION_SET_ALARM` /
   `ACTION_SET_TIMER` with `EXTRA_SKIP_UI=true` because Lucent has already
   confirmed the action. The clock app owns the alarm/timer; Lucent runs no
@@ -440,7 +529,7 @@ unverified.
 | Microphone | `RECORD_AUDIO` | once / this chat / always |
 | Camera | `CAMERA` | once / this chat / always |
 | Notifications | `POST_NOTIFICATIONS` (33+) | once / this chat / always |
-| Screen | Accessibility service enablement | on/off only; snapshots on request |
+| Screen | Accessibility service enablement + `canTakeScreenshot` | on/off only; text snapshot and one screenshot on request; cloud vision needs a separate per-request approval |
 | Photos | Android photo picker | per-selection; no library permission requested |
 
 `ConsentManager` enforces the intersection of the Android permission and the
@@ -451,8 +540,9 @@ also fails closed because `canUse()` checks both.
 
 | Input | On-device model? | Cloud setting | Result |
 |---|---|---|---|
-| Screen content | any | any | **Local only** |
-| Image/attachment | any | any | **Local only** (no vision) |
+| Screen text only (no screenshot available) | any | any | **Local text reply** with note |
+| Screenshot / camera frame / image attachment | no on-device vision | off, unconfigured or offline | **Local explanatory reply**; nothing sent |
+| Screenshot / camera frame / image attachment | no on-device vision | on + valid cloud target + online | **One-time per-request vision consent** (CloudConsentRequired); decline sends nothing |
 | Sensitive category | available | any | Local |
 | Sensitive category | unavailable | off | Blocked |
 | Sensitive category | unavailable | on + valid cloud target | One-time consent dialog |
@@ -461,14 +551,22 @@ also fails closed because `canUse()` checks both.
 | Any | any | on, no/invalid relay or missing key | Blocked (never silent downgrade) |
 | Offline cloud request | any | on | Blocked, not queued |
 
+Hands-free voice auto-approval applies only to non-vision text turns; a
+screenshot, camera frame or attachment always produces an on-screen consent card
+even when **Hands-free cloud sends** is enabled.
+
 ### 5.3 Cloud context filtering
 
-`buildCloudMessages()` includes only messages with `cloudSafe == true` and
+`buildCloudMessages()` includes only text messages with `cloudSafe == true` and
 non-blank text, capped at 12 history messages / 16 wire messages. The current
 prompt is explicitly added after consent. Local-only replies, screen answers,
 attachment answers and error messages are excluded. Digital-assistant commands
 and action results are local-only; only an unrecognized `AskAssistant` turn can
-enter the cloud path, with the same per-request consent.
+enter the cloud path, with the same per-request consent. On an approved vision
+request, the single ephemeral image and (for screenshots) the bounded text
+snapshot are attached only to that final user request; they are never added to
+the history window or future cloud context, and no image bytes are written into
+the archived `ChatMessage`.
 
 ### 5.4 Storage
 
@@ -485,6 +583,9 @@ enter the cloud path, with the same per-request consent.
   retained for at most 24 hours so notification actions can still find them, then
   purged; the all-data wipe cancels pending work and deletes the archive.
 - `FLAG_SECURE` blocks screenshots and recents thumbnails.
+- Screenshot, camera-frame and decoded attachment JPEGs exist only in memory for
+  one pending request/consent and are never written to disk, logs, activity or
+  chat history. The encrypted attachment stays the only on-disk form.
 - Direct-provider API keys are stored inside the encrypted settings envelope; the
   key is never written to logs, URLs, activity metadata, chat history or the
   repository. Switching providers clears it.
@@ -501,6 +602,11 @@ enter the cloud path, with the same per-request consent.
 {
   "messages": [
     {"role": "user", "text": "Explain photosynthesis"},
+    {
+      "role": "user",
+      "text": "What is this?",
+      "images": [{"mimeType": "image/jpeg", "data": "<base64>"}]
+    },
     {"role": "model", "text": "..."}
   ],
   "categories": ["GENERAL"],
@@ -508,6 +614,13 @@ enter the cloud path, with the same per-request consent.
   "client": "lucent-android/0.1.0-alpha01"
 }
 ```
+
+`images` is optional and accepted only on `user` messages, at most 4 per
+request. Each entry must be a whitelisted MIME type (`image/jpeg`, `image/png`,
+`image/webp`, `image/gif`) with valid base64, at most 2,000,000 base64 characters
+each and at most 4,000,000 total. The relay validates the shape again and turns
+accepted images into Gemini `inline_data` parts after the user text. Images are
+not written to logs.
 
 Response:
 
@@ -528,11 +641,14 @@ Mid-stream provider errors arrive as `data: {"error":"..."}`. The client stops
 reading on `done`, `[DONE]`, stream end or cancellation. A normal reply has a 75 s
 upstream timeout; a stream gets a 180 s total cap.
 
-Rules: 512 KB body cap, 24 messages max, 8,000 chars per message, no request-body
-logging, `Cache-Control: no-store`, generic errors, 75 s upstream timeout for a
-normal reply and a 180 s total cap for a stream, no automatic retry. In relay mode
-the Gemini API key exists only in the server environment; the client knows only
-the HTTPS origin.
+Rules: 6 MB body cap, 24 messages max, 8,000 chars per message text, image
+validation above, no request-body/image logging, `Cache-Control: no-store`,
+generic errors, 75 s upstream timeout for a normal reply and a 180 s total cap
+for a stream, no automatic retry. In relay mode the Gemini API key exists only
+in the server environment; the client knows only the HTTPS origin. The relay
+mock validates requests and accepts images but calls no model without a server
+key; a real relay upstream (including image forwarding) remains unverified on
+device.
 
 ### 6.2 Legacy WebSocket endpoint (unused by the app)
 
@@ -566,10 +682,13 @@ the collector closes the socket.
 
 Base URLs must use HTTPS; loopback HTTP is allowed in debug builds, and any HTTP
 host is accepted only when the user turns on “Allow insecure HTTP”. Request
-bodies contain the consented prompt plus cloud-safe history, never screen
-content, images or attachments. The API key is stored encrypted on-device and is
-never placed in a URL, logged or echoed in error text. Provider errors are
-redacted before display. Switching providers clears the saved key.
+bodies contain the consented prompt, cloud-safe history and — only for an
+explicitly approved one-time vision request — one image encoded as an
+OpenAI-compatible `image_url` data URL, an Anthropic base64 image source or
+Gemini `inline_data`. Other requests never include screen content, images or
+attachments. The API key is stored encrypted on-device and is never placed in a
+URL, logged or echoed in error text. Provider errors are redacted before
+display. Switching providers clears the saved key.
 
 Payload compatibility is provider-specific. OpenAI GPT-5/6 and o-series models
 use `max_completion_tokens` plus `reasoning_effort: "low"` and omit
@@ -688,15 +807,19 @@ model-listing endpoint. The only model-listing request is the opt-in local Ollam
 | `RECORD_AUDIO` | Dictation, hands-free voice and the opt-in wake-word foreground service; requested at first use or during wake-word disclosure. |
 | `FOREGROUND_SERVICE_MICROPHONE` | Required for the opt-in wake-word service to process microphone audio; Android shows the persistent notification. |
 | `WAKE_LOCK` | Partial wake lock only while the opt-in wake-word service is capturing, so “Hey Lucent” works with the screen off. |
-| `CAMERA` | Take a photo on explicit tap only. |
+| `CAMERA` | Take a photo or capture one on-demand Live camera frame on explicit tap; approved cloud vision sends it only after a separate consent card. |
 | `POST_NOTIFICATIONS` | Reminder delivery and the persistent wake-word listening indicator (requested with the wake-word toggle). Android's own microphone indicator covers voice. |
-| `BIND_ACCESSIBILITY_SERVICE` | Local screen context; opt-in in Android Settings. |
+| `BIND_ACCESSIBILITY_SERVICE` | Screen context; opt-in in Android Settings. The service declares `canTakeScreenshot` (used on API 30+) for one in-memory screenshot on explicit request. |
 | `BIND_QUICK_SETTINGS_TILE` | Restricts the “Ask Lucent” tile service to the system. |
 | `RoleManager.ROLE_ASSISTANT` | Opt-in system role request; enables assistant invocation. |
 | Photo picker | Scoped selection; no `READ_MEDIA_IMAGES`. |
 
 Not requested: location, contacts, SMS, call log, broad storage, ad ID,
-`QUERY_ALL_PACKAGES` or `SCHEDULE_EXACT_ALARM`. Manifest `<queries>` covers
+`QUERY_ALL_PACKAGES`, `SCHEDULE_EXACT_ALARM`, `WRITE_SETTINGS`,
+`BLUETOOTH_CONNECT`, `NEARBY_WIFI_DEVICES` or Wi-Fi state permissions. Torch
+uses `CameraManager.setTorchMode` (no extra permission); Wi-Fi, Bluetooth,
+hotspot, location, mobile data and airplane mode commands open system panels or
+Settings pages and ask the user to tap the switch. Manifest `<queries>` covers
 launcher activities and the intent types the assistant opens; reminders use
 WorkManager and may be delayed under Doze. Alarm and timer intents are handed to
 the user's clock app, which owns their scheduling.
@@ -762,9 +885,13 @@ without changing the sheet, view model or voice stack:
 - Reading the app underneath: accessibility marks the caller's window
   non-interactive while a full-screen overlay covers it. For an explicit screen
   query only, `ScreenContextProvider` calls a wrapper that hides Lucent's overlay
-  for a moment, captures the topmost non-Lucent application window, then restores
-  the sheet. The read is still in-memory, package-filtered, bounded, and local
-  only; it cannot route to cloud.
+  for a moment, captures the topmost non-Lucent application window (text
+  snapshot plus one optional screenshot on API 30+), then restores the sheet.
+  The read is in-memory, package-filtered and bounded. The text reply is local;
+  a screenshot may leave the device only through a separate one-time vision
+  consent card, never automatically. An ONCE camera permission requested from
+  the overlay is consumed when the preview closes, the session ends or the
+  service leaves the foreground.
 - Closing the sheet removes the window and stops the foreground service. An
   ongoing low-importance notification with a Close action mirrors the visible
   overlay. The window is `FLAG_SECURE`, keeping chat content out of screenshots
@@ -774,17 +901,36 @@ without changing the sheet, view model or voice stack:
 
 ```kotlin
 @Test
-fun `screen context can never route to cloud`() {
+fun `screen context with cloud ready asks for per-request vision consent`() {
     val decision = router(cloud = true).decide(
         prompt = "What does this button do?",
         categories = setOf(DataCategory.SCREEN_CONTENT),
         includeScreen = true,
         hasAttachment = false,
-        localTask = null
+        localTask = null,
+        visionKind = VisionPayloadKind.SCREENSHOT
+    )
+    assertTrue(decision is RoutingDecision.CloudConsentRequired)
+}
+
+@Test
+fun `vision stays local when cloud is off`() {
+    val decision = router(cloud = false).decide(
+        prompt = "What is on my screen?",
+        categories = setOf(DataCategory.SCREEN_CONTENT),
+        includeScreen = true,
+        hasAttachment = false,
+        localTask = null,
+        visionKind = VisionPayloadKind.SCREENSHOT
     )
     assertTrue(decision is RoutingDecision.Local)
 }
 ```
+
+For screenshots, camera frames and attachments the router never returns a
+plain `RoutingDecision.Cloud`; only `CloudConsentRequired` or a local/blocked
+fallback is possible. The app then asks for an explicit on-screen approval and
+sends at most one ephemeral image for that turn.
 
 ## 9. Known limitations and risks
 
@@ -796,15 +942,32 @@ fun `screen context can never route to cloud`() {
   fails to bind) and non-arm64-v8a ABIs remain unverified. The bundled zh-en
   model is matched against its phoneme tokens in JVM tests.
 
-1. **Screen capture invocation:** the service excludes Lucent's own UI. In-app
-   questions read the app under the sheet only when it is not Lucent; over-app
-   mode hides the overlay for the explicit capture and then restores it. If no
-   non-Lucent application window exists (for example on the launcher or while
-   another full-screen overlay is on top), the reply explains that nothing was
-   read. Wait for the accessibility service to bind after enabling it.
+1. **Screen capture invocation and platform limits:** the service excludes
+   Lucent's own UI. In-app questions read the app under the sheet only when it is
+   not Lucent; over-app mode hides the overlay for the explicit capture and then
+   restores it. If no non-Lucent application window exists (for example on the
+   launcher or while another full-screen overlay is on top), the reply explains
+   that nothing was read. Screenshots need Android 11+; protected
+   (`FLAG_SECURE`), timed-out or otherwise blocked captures fail closed to the
+   local text reply with `screenshotNote`. Wait for the accessibility service to
+   bind after enabling it, and re-enable it after reinstall on devices that
+   disable it.
 2. **No Nano model:** adapter is a seam only.
-3. **No cloud vision:** images stay local and cannot be described.
-4. **No real Gemini Live audio bridge:** voice conversation is turn-based
+3. **Vision is one-shot cloud vision only:** there is no on-device vision model,
+   no continuous screen/camera analysis, no video, and no multi-image request
+   from the app (the relay accepts up to 4 for protocol compatibility). Cloud
+   vision needs cloud enabled, a configured valid target and network; otherwise
+   the reply says why nothing was sent. The 2026-12-19 device pass verified real
+   Gemini screen-screenshot analysis and camera capture → consent → local
+   discard; an approved camera-frame or attachment upload was covered by
+   JVM/MockWebServer payload tests rather than sent from the device, and a real
+   relay upstream with images is unverified.
+4. **System controls are limited by Android:** Lucent can toggle only the camera
+   torch directly. Wi-Fi, Bluetooth, hotspot, location, mobile data and airplane
+   mode open system panels/Settings pages and require the user's tap; Lucent
+   states that nothing was changed automatically. A camera-in-use block reports
+   torch failure. There is no screen touch/scroll/pinch automation.
+5. **No real Gemini Live audio bridge:** voice conversation is turn-based
    STT/TTS, not bidirectional streaming audio; no 45+ language translation.
 5. **No third-party app integrations:** OAuth connectors (Gmail, Calendar,
    Photos) do not exist. The Digital Assistant can launch apps and use standard
@@ -940,11 +1103,42 @@ still active. Live-call pausing (policy-tested), successful on-device
 recognition (the test device's recognizer fails to bind) and false-accept rate
 in noise remain unverified.
 
+The 2026-12-19 vision/system-controls pass added real one-shot cloud vision and
+guided device controls. `EncodedImage`/`ImageEncoder` hold one ephemeral JPEG in
+memory; `InferenceRouter` returns a vision-specific `CloudConsentRequired` only
+when cloud is configured and online, and voice auto-approval is disabled for
+vision. Screen capture now declares `android:canTakeScreenshot="true"` (with
+`tools:ignore="UnusedAttribute"` for minSdk 29; the service reports
+capabilities=129) and fails closed to the local text reply plus
+`screenshotNote`. Live's **Ask what camera sees** captures one CameraX frame on
+demand. Flashlight uses a confirmed `CameraManager.setTorchMode`; Wi-Fi/mobile
+data open `Settings.Panel` when resolvable and Bluetooth/hotspot/location/airplane
+mode open Settings pages with explicit “tap the switch, nothing was changed”
+guidance. On the RMX5250 (Android 16), `assembleDebug`,
+`assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented tests via
+`am instrument` (including decline/approve/no-persistence and blocked-screenshot
+vision tests) and `lintDebug` (0 errors, 6 warnings) passed. Device-verified: a
+real Gemini `gemini-3.5-flash-lite` screen screenshot was sent after **Send image
+once** and produced a screen description; camera capture → vision consent → **Keep
+local** discarded the frame and ONCE re-prompted; torch toggled on/off; the Wi-Fi
+panel opened with `wifi_on` still 0. Relay mock-mode testing accepted a valid
+base64 image (HTTP 200 mock) and rejected bad MIME/base64, non-user images and
+empty messages (HTTP 400), with `node --check` passing. Approved camera-frame and
+attachment uploads from the device, a real relay upstream with images, and direct
+radio toggles remain unverified/not implementable; screen touch/scroll/pinch
+automation is deferred.
+
 ## 11. Acceptance criteria for the alpha
 
-- No prompt, screen text, caption or model output is written to logs.
-- Screen and attachment paths return local-only routes under a cloud-enabled
-  configuration (covered by unit tests).
+- No prompt, screen text, caption, image bytes or model output is written to logs.
+- Screenshots, camera frames and attachments never route as plain cloud. When
+  cloud is ready they require a vision-specific one-time **Send image once**
+  approval with a non-null image (voice auto-approval and voice “yes” cannot
+  approve); when cloud is off/unconfigured/offline or capture fails they stay
+  local with an honest explanation/note and send nothing.
+- An approved image is attached only to that final user message, is never written
+  to disk/chat history/activity and is never added to future cloud context;
+  pending images are discarded on decline or leaving the surface.
 - Sensitive categories require a fresh confirmation each time; declining sends
   nothing.
 - Cloud is off by default; no key is bundled in the APK or committed. Optional
@@ -953,7 +1147,7 @@ in noise remain unverified.
 - Retention can be set to 3 months, 36 months, or manual; deletion removes
   encrypted files and attachment ciphertext.
 - Every assistant reply shows a route badge (on-device, local-only, cloud, demo,
-  blocked).
+  blocked); a vision reply details the one image sent once.
 - Assistant Markdown never shows raw emphasis/fence markers and never triggers a
   remote image fetch; only HTTPS links are clickable.
 - Voice sessions are screen-owned: leaving Live or the assistant stops the
@@ -965,9 +1159,17 @@ in noise remain unverified.
 - Digital-assistant commands are parsed on-device; only unrecognized prompts can
   enter the existing cloud path with consent.
 - Side-effecting assistant actions require confirmation, and reminders are
-  encrypted and removed by the all-data wipe.
+  encrypted and removed by the all-data wipe. Flashlight is toggled directly only
+  after confirmation and reports camera-in-use/missing-flash/blocked failures
+  honestly; Wi-Fi, mobile data, Bluetooth, hotspot, location and airplane mode
+  open system panels/Settings pages and state the user must tap the switch and
+  nothing was changed automatically. No `WRITE_SETTINGS`, `BLUETOOTH_CONNECT`,
+  `NEARBY_WIFI_DEVICES` or location permission is requested.
 - Reminder notifications are private on the lock screen; only a generic public
   version is shown, and Done/Snooze act without opening the conversation.
 - The app does not request `QUERY_ALL_PACKAGES`; app lookup uses launcher-visible
   activities.
-- Relay rejects malformed/oversized bodies and never logs prompt bodies.
+- Relay rejects malformed/oversized bodies and invalid images and never logs
+  prompt bodies or image data.
+- The app does not claim on-device vision, screen automation or a real relay
+  image upstream without evidence.

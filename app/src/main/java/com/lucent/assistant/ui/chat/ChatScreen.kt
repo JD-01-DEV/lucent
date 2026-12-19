@@ -461,7 +461,8 @@ fun ChatScreen(
             disclosure = pending.disclosure,
             categoryLabels = pending.categories.map { it.label },
             onDecline = viewModel::declineCloudConsent,
-            onApprove = viewModel::approveCloudConsent
+            onApprove = viewModel::approveCloudConsent,
+            isVision = pending.visionKind != null
         )
     }
 
@@ -608,7 +609,7 @@ private fun WelcomeContent(
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Screen context stays on-device. Cloud is opt-in, disclosed per request, and never used for training.",
+            "Screen text is read locally. Cloud is opt-in, disclosed per request, and never used for training. Screenshots and camera frames need separate one-time approval before cloud vision.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -624,7 +625,7 @@ private fun WelcomeContent(
             SuggestionCard(
                 icon = Icons.Outlined.PhoneAndroid,
                 title = "This screen",
-                subtitle = "Local screen context",
+                subtitle = "Screen + vision",
                 modifier = Modifier.weight(1f),
                 onClick = onScreen
             )
@@ -1217,7 +1218,7 @@ private fun ComposerBar(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        if (screenAvailable) "Local only" else "Off",
+                        if (screenAvailable) "On" else "Off",
                         style = MaterialTheme.typography.labelSmall,
                         color = if (screenAvailable) PrivacyGreen else MaterialTheme.colorScheme.onSurfaceVariant
                     )

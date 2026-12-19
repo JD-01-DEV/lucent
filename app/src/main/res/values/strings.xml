@@ -3,5 +3,5 @@
     <string name="app_name">Lucent</string>
     <string name="assistant_tile_label">Ask Lucent</string>
     <string name="screen_service_label">Lucent screen context</string>
-    <string name="screen_service_description">When you ask about the current screen, Lucent reads visible text, buttons, and fields on this device. Screen content is never sent to the cloud. You can turn this off at any time.</string>
+    <string name="screen_service_description">When you ask about the current screen, Lucent reads visible text, buttons, and fields on this device and may capture one screenshot in memory. A screenshot goes to cloud vision only after a separate one-time approval; text stays local unless you ask a cloud question. You can turn this off at any time.</string>
 </resources>

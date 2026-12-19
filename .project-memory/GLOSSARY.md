@@ -4,7 +4,7 @@
 |---|---|
 | **Lucent** | This Android assistant project; package `com.lucent.assistant`. |
 | **Alpha** | Source-complete but not production-verified; some features are seams. |
-| **Cloud-safe** | `ChatMessage.cloudSafe == true`; eligible for a future cloud context window. Screen/attachment/local-only messages are not. |
+| **Cloud-safe** | `ChatMessage.cloudSafe == true`; eligible for cloud context history. Screen answers, local-only replies and attachment answers are not. An approved vision image is attached only to one request, never stored as a cloud-safe message. |
 | **Consent ledger** | In-memory map of capability → grant scope, backed by persisted always-grants. |
 | **Scope** | Once / this chat / always; lifetime of an app-level capability grant. |
 | **Capability** | Microphone, camera or notifications; each maps to an Android permission. |
@@ -17,19 +17,27 @@
 | **Relay** | Self-hosted Node server holding the model API key. The app knows only its HTTPS origin. |
 | **Direct provider** | Optional mode that calls OpenRouter, Gemini, OpenAI or a custom compatible API over HTTPS, bypassing the relay. |
 | **API key (direct)** | Provider credential stored only inside the encrypted settings envelope; sent only to the selected provider and cleared on provider switch. |
-| **Cloud disclosure** | Human-readable statement of relay or provider host, categories, training/retention posture, shown before sending. |
-| **Pending cloud consent** | `PendingCloudConsent`; a request paused until the user approves once or declines. |
+| **Cloud disclosure** | Human-readable statement of relay or provider host, categories, training/retention posture, shown before sending. Vision cards additionally name the payload (screenshot/camera frame/attached image), transport, one-time in-memory use and exclusion from future context. |
+| **Pending cloud consent** | `PendingCloudConsent`; a request paused until the user approves once or declines. For vision it also carries `visionKind`, the one ephemeral `EncodedImage` and optional screen context; voice auto-approval cannot approve it. |
+| **EncodedImage** | Memory-only JPEG wrapper (`mimeType`, base64 data, redacted `toString`) used for one screenshot, on-demand camera frame or decoded attachment in a pending vision request. Never persisted. |
+| **ImageEncoder** | JPEG encoder limiting images to a 1280 px max edge, stepping quality and capping at 1.2 MB; runs off the main thread for screenshots/camera frames. |
+| **Vision payload kind** | `VisionPayloadKind`: `SCREENSHOT`, `CAMERA_FRAME` or `IMAGE_ATTACHMENT`; drives the router's per-request vision consent and route detail. |
+| **Vision consent** | Explicit on-screen one-time approval (**Send image once** vs **Keep local**) required for one screenshot, camera frame or attachment. Separate from mic/camera app scopes and **Hands-free cloud sends**; never auto-approved by voice. Refused with a local explanation if cloud is off/unconfigured/offline or the image is null. |
+| **Screenshot capture** | `ScreenContextService` on-demand capture on Android 11+ backed by `android:canTakeScreenshot="true"`; `takeScreenshotOfWindow` on API 34+, `takeScreenshot` below, 2.5 s timeout, hardware buffer → bitmap → ephemeral JPEG. Failure/`FLAG_SECURE`/API 29/timeout returns a local text reply with `screenshotNote`. |
 | **Streaming placeholder** | In-memory `ChatMessage`/`AssistantTurn` marked `streaming = true` while deltas arrive; replaced by the final reply and never archived in that state. |
 | **Reasoning trace** | Provider-supplied thinking text (OpenAI reasoning fields, Claude `thinking_delta`, Gemini `thought` parts). Display-only and excluded from future cloud context; never synthesized. |
 | **Safety gate** | Confirmation requirement before a side-effecting action; the Digital Assistant executes a reviewed local command set after “Run”, while third-party content actions remain unconnected. |
-| **Digital Assistant** | The dark frosted-glass bottom sheet plus on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation and the dialer. |
+| **Digital Assistant** | The dark frosted-glass bottom sheet plus on-device command parser/executor for apps, Settings, camera, search, reminders, alarms, timers, navigation, the dialer, flashlight/torch and guided system controls. |
 | **Over-app mode** | Optional presentation that hosts the same assistant sheet in a permission-gated `SYSTEM_ALERT_WINDOW` foreground service so the caller app stays visible. Off by default; in-app fallback when the grant is missing. |
 | **Command parser** | `AssistantCommandParser`; deterministic, local-only grammar that returns a typed action or `AskAssistant`. |
 | **App matcher** | `AppMatcher`; pure exact-label/package → prefix → substring ranking. Multiple matches in the winning tier return `Ambiguous`, which the UI renders as a label + package chooser. |
 | **Reminder** | Locally stored text + trigger time, encrypted in `reminders.enc`; WorkManager posts a notification, with no exact-alarm permission. Fired reminders are retained encrypted for 24 hours so Done/Snooze survive process death. |
 | **Private reminder notification** | `VISIBILITY_PRIVATE` notification whose public lock-screen version says only “Reminder / Unlock to view”; actions are Done and Snooze 10 min. |
 | **Quick Settings tile** | `AssistantTileService` (“Ask Lucent”) that opens the shared assistant entry action and calls `unlockAndRun` when locked. |
-| **Screen snapshot** | Bounded, redacted, in-memory JSON of visible accessibility nodes. |
+| **Screen snapshot** | Bounded, redacted, in-memory JSON of visible accessibility nodes; may be paired with one in-memory screenshot for a vision request. |
+| **Live camera frame** | One on-demand `ImageCapture` JPEG from `LiveCameraPreview` (CameraX) held only in memory for a pending vision consent. No recording, continuous analysis or storage. The camera ONCE grant is consumed on close/session end/`ON_STOP`. |
+| **Torch control** | Confirmed `SetFlashlight` action executed directly with `CameraManager.setTorchMode`; reports camera-in-use, missing-flash or permission failures honestly. |
+| **System controls** | Confirmed `SetSystemControl` actions for Wi-Fi, mobile data, Bluetooth, hotspot, location and airplane mode. Wi-Fi/mobile data open `Settings.Panel` when resolvable; others open Settings pages. Lucent never claims the radio changed; the user must tap the switch. |
 | **FLAG_SECURE** | Android window flag preventing screenshots and recents previews. |
 | **StrongBox** | Hardware-backed Keystore; used when available, with fallback. |
 | **AtomicFile** | AndroidX helper for atomic file replacement; prevents partial writes. |
@@ -40,9 +48,9 @@
 | **Voice conversation** | Turn-based loop shared by Live and the assistant: one STT turn → router → TTS reply → listen again. The recognizer is off while TTS speaks. |
 | **Live sheet** | Dark floating voice surface on the Live tab: waveform, elapsed timer, expandable transcript, and camera/screen/mic/text/end controls. |
 | **Tap-to-interrupt barge-in** | Tapping the waveform or mic while TTS speaks stops the reply and resumes listening; the recognizer itself stays off during playback to avoid echo. |
-| **Live camera preview** | CameraX `PreviewView` in the Live sheet, front/rear, behind camera consent. No capture, recording, storage or upload. |
-| **Screen sharing (Live)** | Switch that sets `includeScreen` on the next turn and shows a local-only pill; the reply uses an in-memory Accessibility snapshot. |
-| **Hands-free cloud sends** | Voice setting that lets sensitive voice turns use cloud without a per-turn prompt; still requires the global cloud opt-in. |
+| **Live camera preview** | CameraX `PreviewView` in the Live sheet, front/rear, behind camera consent. **Ask what camera sees** captures one on-demand frame into a separate one-time cloud vision approval; no recording, continuous analysis or storage. |
+| **Screen sharing (Live)** | Switch that sets `includeScreen` on the next turn and shows a pill; the turn captures an in-memory Accessibility snapshot plus optional screenshot and asks for one-time vision consent if cloud is ready, otherwise returns a local text reply. |
+| **Hands-free cloud sends** | Voice setting that lets sensitive voice *text* turns use cloud without a per-turn prompt; still requires the global cloud opt-in and never auto-approves screenshots, camera frames or attachments. |
 | **VoiceSessionBus** | In-memory phase/source/partial state used for microphone and TTS indicators; no audio or transcript storage. |
 | **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |
 | **Auto-speak** | Persistent, off-by-default setting that reads each newly finished assistant reply; enabling it or opening a conversation baselines existing history. |

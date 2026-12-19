@@ -571,3 +571,66 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   rate in real noise and an all-data wipe on the live device (instrumented seam
   covers `cancelWakeWord`; skipped to preserve the saved cloud key) remain
   unverified.
+
+## 2026-12-19 — One-shot cloud vision, on-demand camera capture and system controls
+
+- Added `core/media/ImageEncoding.kt` (`EncodedImage`, `ImageEncoder.encodeJpeg`)
+  for memory-only JPEGs with a 1280 px max edge, stepped quality, 1.2 MB cap and
+  redacted `toString()`. Screenshots, camera frames and decoded attachments never
+  touch disk, logs, activity or chat history.
+- Extended routing and orchestration with vision-specific per-request consent:
+  `VisionPayloadKind` (`SCREENSHOT`, `CAMERA_FRAME`, `IMAGE_ATTACHMENT`),
+  `CloudConsentRequired` with a disclosure naming payload/destination/transport
+  and one-time use, and local explanations when cloud is off/unconfigured/offline.
+  Voice auto-approval is disabled for vision (`visionKind != null`), and voice
+  “yes” cannot approve a vision card. An approved image attaches only to the final
+  user message; declined/closed surfaces discard it.
+- Added provider image payloads in `CloudGateway` (OpenAI data URL, Anthropic
+  base64 source, Gemini `inline_data`) with MIME/base64/size validation. Relay
+  `/v1/chat` accepts user-only `images` (≤4; JPEG/PNG/WebP/GIF; valid base64;
+  ≤2,000,000 base64 chars each, ≤4,000,000 total), caps bodies at 6 MB and forwards
+  Gemini `inline_data`; mock-mode valid image → HTTP 200 and invalid shapes → 400
+  verified, with no request-body logging. Real relay upstream image forwarding
+  remains unverified.
+- Screen context: fixed the missing `android:canTakeScreenshot="true"` in
+  `accessibility_service_config.xml` (with `tools:ignore="UnusedAttribute"` for
+  minSdk 29; capabilities now report 129). `ScreenContextService` captures one
+  in-memory screenshot on API 30+ (`takeScreenshotOfWindow` on API 34+, 2.5 s
+  timeout), recycles buffers/bitmaps, and fails closed to the local text reply plus
+  `screenshotNote` on `FLAG_SECURE`/timeout/API 29/error; no image-less vision
+  request. Overlay mode hides/restores Lucent's overlay around the explicit read.
+- Live camera: `LiveCameraPreview` now captures one on-demand frame on **Ask what
+  camera sees** via CameraX `ImageCapture` and sends it to the same vision consent
+  path; declining discards it with a local explanation. Fixed ONCE consumption so
+  it is consumed on preview close/session end/`ON_STOP` (not before preview start)
+  and improved system-permission denial guidance. Approved frame upload was not
+  sent from the device.
+- Attachments: `AttachmentManager.prepareCloudImage` decrypts/decodes/downscales
+  and re-encodes an attachment to an ephemeral JPEG only for a cloud-ready vision
+  request; the encrypted original is unchanged and remains the only on-disk form.
+  With cloud off the attachment is not decrypted and the local reply says no
+  on-device vision model exists.
+- System controls: `AssistantCommandParser`/`AssistantActionExecutor` add
+  `SetFlashlight` (confirmed `CameraManager.setTorchMode`, preferring a flash-capable
+  back camera; reports camera-in-use/missing-flash/blocked failures honestly) and
+  `SetSystemControl` for Wi-Fi, mobile data, Bluetooth, hotspot, location and
+  airplane mode. Wi-Fi/mobile data use `Settings.Panel` when resolvable; others use
+  Settings pages; guidance always says the user must tap the switch and nothing
+  was changed automatically. No extra radio/location/`WRITE_SETTINGS` permissions.
+- Updated consent dialogs/cards (app dialog, overlay card, Live card) with
+  vision-aware title, **Send image once** vs **Keep local**, current copy on
+  privacy/settings/onboarding/chat/live surfaces, and technical/privacy docs.
+- Tests: added vision/router/image-provider/parser/system-control tests (180 JVM
+  tests total) and three instrumented vision tests (22 total): screen vision
+  decline sends nothing, approve sends exactly one image and never persists it,
+  and blocked screenshot fails closed to local text with no consent card/request.
+  `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest` (180),
+  `lintDebug` (0 errors, 6 warnings) and all 22 instrumented tests pass on the
+  RMX5250 (Android 16) via `am instrument` with wake word off.
+- Device-verified: real Gemini `gemini-3.5-flash-lite` screen-screenshot
+  description after **Send image once**; camera capture → vision consent card →
+  **Keep local** discard and ONCE re-prompt; torch on/off via confirmation; Wi-Fi
+  panel opened with `wifi_on` remaining 0 and honest guidance. Approved
+  camera-frame/attachment upload, real relay upstream with images, direct
+  Wi-Fi/Bluetooth/etc. toggles and screen touch/scroll/pinch automation remain
+  unverified/not implemented.

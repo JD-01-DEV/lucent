@@ -2,9 +2,12 @@ package com.lucent.assistant.core.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.lucent.assistant.core.crypto.EncryptedAttachmentStore
+import com.lucent.assistant.core.media.EncodedImage
+import com.lucent.assistant.core.media.ImageEncoder
 import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.AttachmentKind
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +59,33 @@ class AttachmentManager(
 
     suspend fun load(id: String): ByteArray? = store.read(id)
 
+    /**
+     * Decrypts an attached image into a bounded, ephemeral JPEG for one
+     * explicitly approved cloud vision request. Nothing is written back to
+     * disk and the caller drops the result after the turn.
+     */
+    suspend fun prepareCloudImage(id: String): EncodedImage? = withContext(Dispatchers.Default) {
+        val bytes = store.read(id) ?: return@withContext null
+        runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val longest = maxOf(bounds.outWidth, bounds.outHeight)
+            var sample = 1
+            while (longest / sample > PREPARE_MAX_EDGE * 2) sample *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+                ?: return@runCatching null
+            try {
+                ImageEncoder.encodeJpeg(bitmap)
+            } finally {
+                bitmap.recycle()
+            }
+        }.getOrNull()
+    }
+
     suspend fun delete(id: String) = store.delete(id)
 
     private fun queryDisplayName(uri: Uri): String? = runCatching {
@@ -80,5 +110,8 @@ class AttachmentManager(
 
     private companion object {
         const val MAX_BYTES = 10 * 1024 * 1024
+
+        /** Decode cap before ImageEncoder downsizes to its cloud edge bound. */
+        const val PREPARE_MAX_EDGE = 1280
     }
 }

@@ -10,6 +10,7 @@ import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
 import com.lucent.assistant.core.inference.SensitivityClassifier
+import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.ActivityEntry
 import com.lucent.assistant.core.model.ActivityEventType
@@ -63,8 +64,9 @@ data class LiveUiState(
     /** True while microphone capture is deliberately paused. */
     val muted: Boolean = false,
     /**
-     * When true, the next turn includes a local, in-memory Accessibility
-     * snapshot. Screen content never has a cloud path.
+     * When true, the next turn includes an in-memory Accessibility snapshot.
+     * Text stays local unless the request needs otherwise; a screenshot is
+     * sent to cloud only after a separate per-request vision approval.
      */
     val screenShare: Boolean = false
 )
@@ -146,12 +148,19 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         requestJob?.cancel()
         requestJob = null
         streamingTurnId = null
+        val droppedVision = _state.value.pendingConsent?.visionKind != null
         _state.update {
             it.copy(
                 phase = VoicePhase.PAUSED,
+                // Drop any pending screenshot/camera frame when backgrounded.
+                pendingConsent = null,
                 speechRequest = null,
                 partialTranscript = "",
-                notice = null,
+                notice = if (droppedVision) {
+                    "The pending image approval was discarded when Lucent went to the background. Ask again."
+                } else {
+                    null
+                },
                 listenNonce = it.listenNonce + 1
             )
         }
@@ -280,9 +289,37 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         dispatchPrompt(prompt)
     }
 
-    private fun dispatchPrompt(prompt: String) {
+    /**
+     * One camera frame captured on demand from the viewfinder. It is sent only
+     * after an explicit cloud-vision approval card; otherwise it stays in
+     * memory for this turn and is discarded. Frames are never stored.
+     */
+    fun submitCameraFrame(image: EncodedImage, prompt: String = "What do you see?") {
+        val current = _state.value
+        val question = prompt.trim().ifBlank { "What do you see?" }
+        if (current.pendingConsent != null || current.pendingAction != null) {
+            _state.update {
+                it.copy(notice = "Finish the open consent or confirmation card first. The camera frame was not sent.")
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                partialTranscript = "",
+                speechRequest = null,
+                notice = null,
+                phase = VoicePhase.THINKING,
+                listenNonce = it.listenNonce + 1
+            )
+        }
+        publishBus()
+        dispatchPrompt(question, cameraFrame = image)
+    }
+
+    private fun dispatchPrompt(prompt: String, cameraFrame: EncodedImage? = null) {
         silenceRetries = 0
-        val categories = SensitivityClassifier.classify(prompt)
+        val categories = SensitivityClassifier.classify(prompt) +
+            (if (cameraFrame != null) setOf(DataCategory.IMAGE) else emptySet())
         if (firstPrompt == null) firstPrompt = prompt
         val userTurn = LiveTurn(fromUser = true, text = prompt)
         val userMessage = ChatMessage(
@@ -304,7 +341,12 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         }
         persistHistory()
         publishBus()
-        ask(prompt, categories, includeScreen = _state.value.screenShare)
+        ask(
+            prompt = prompt,
+            categories = categories,
+            includeScreen = cameraFrame == null && _state.value.screenShare,
+            cameraFrame = cameraFrame
+        )
     }
 
     fun onRecognitionError(code: Int) {
@@ -483,7 +525,8 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
     private fun ask(
         prompt: String,
         categories: Set<DataCategory>,
-        includeScreen: Boolean
+        includeScreen: Boolean,
+        cameraFrame: EncodedImage? = null
     ) {
         requestJob?.cancel()
         requestJob = viewModelScope.launch {
@@ -493,7 +536,8 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                         prompt = prompt,
                         history = history.takeLast(40),
                         includeScreen = includeScreen,
-                        attachment = null
+                        attachment = null,
+                        cameraFrame = cameraFrame
                     ),
                     onDelta = { onStreamDelta(it) }
                 )
@@ -503,7 +547,10 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
 
                     is OrchestrationResult.NeedsCloudConsent -> {
                         val settings = container.settingsRepository.settings.value
-                        if (settings.voiceCloudAutoApprove) {
+                        // Hands-free auto-approval covers sensitive text only;
+                        // a screenshot, camera frame or attachment always needs
+                        // an explicit on-screen approval.
+                        if (settings.voiceCloudAutoApprove && result.pending.visionKind == null) {
                             val reply = container.orchestrator.approveCloud(
                                 result.pending,
                                 onDelta = { onStreamDelta(it) }

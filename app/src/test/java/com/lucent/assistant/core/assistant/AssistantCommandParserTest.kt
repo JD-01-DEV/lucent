@@ -128,6 +128,65 @@ class AssistantCommandParserTest {
     }
 
     @Test
+    fun parsesFlashlightAndSystemControls() {
+        assertEquals(AssistantAction.SetFlashlight(true), parse("turn on the flashlight"))
+        assertEquals(AssistantAction.SetFlashlight(false), parse("turn the torch off"))
+        assertEquals(AssistantAction.SetFlashlight(true), parse("flashlight on"))
+        assertEquals(AssistantAction.SetFlashlight(false), parse("flashlight off"))
+        assertEquals(AssistantAction.SetFlashlight(true), parse("turn on flashlight"))
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.WIFI, true),
+            parse("turn on Wi-Fi")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.WIFI, false),
+            parse("disable wifi")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.BLUETOOTH, true),
+            parse("switch bluetooth on")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.BLUETOOTH, false),
+            parse("turn off the bluetooth")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.HOTSPOT, true),
+            parse("turn on the hotspot")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.LOCATION, false),
+            parse("turn location off")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.AIRPLANE_MODE, true),
+            parse("enable airplane mode")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.MOBILE_DATA, false),
+            parse("disable mobile data")
+        )
+        assertEquals(
+            AssistantAction.SetSystemControl(SystemControl.HOTSPOT, true),
+            parse("hotspot on")
+        )
+        assertTrue(parse("turn on the lights") is AssistantAction.AskAssistant)
+        assertTrue(parse("turn off notifications") is AssistantAction.AskAssistant)
+    }
+
+    @Test
+    fun systemControlGuidanceNeverClaimsAutomaticToggle() {
+        SystemControl.entries.forEach { control ->
+            listOf(true, false).forEach { on ->
+                val guidance = systemControlGuidance(control, on)
+                val direction = if (on) "on" else "off"
+                assertTrue(guidance, guidance.contains(direction))
+                assertTrue(guidance, guidance.contains("Nothing was changed automatically"))
+            }
+        }
+    }
+
+    @Test
     fun opensSearchNavigationAndDialer() {
         assertEquals(AssistantAction.WebSearch("kotlin coroutines"), parse("search for kotlin coroutines"))
         assertEquals(AssistantAction.Navigate("central park"), parse("navigate to central park"))

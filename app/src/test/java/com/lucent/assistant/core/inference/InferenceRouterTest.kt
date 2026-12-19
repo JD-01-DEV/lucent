@@ -30,7 +30,7 @@ class InferenceRouterTest {
     )
 
     @Test
-    fun `screen context can never route to cloud`() {
+    fun `screen context with cloud ready asks for per-request vision consent`() {
         val decision = router(cloud = true, online = true).decide(
             prompt = "What does this button do?",
             categories = setOf(DataCategory.SCREEN_CONTENT),
@@ -38,12 +38,33 @@ class InferenceRouterTest {
             hasAttachment = false,
             localTask = null
         )
-        assertTrue("Screen must be local-only", decision is RoutingDecision.Local)
+        assertTrue(decision is RoutingDecision.CloudConsentRequired)
+        val disclosure = (decision as RoutingDecision.CloudConsentRequired).disclosure
+        assertTrue(disclosure.contains("screenshot"))
+        assertTrue(disclosure.contains("Screen content"))
+        assertTrue(disclosure.contains("one-time visual analysis"))
+        assertEquals(
+            setOf(DataCategory.SCREEN_CONTENT),
+            decision.categories
+        )
     }
 
     @Test
-    fun `attachment stays local`() {
-        val decision = router().decide(
+    fun `vision never silently uses on-device generative model`() {
+        val decision = router(cloud = false, nano = true).decide(
+            prompt = "What is on my screen?",
+            categories = setOf(DataCategory.SCREEN_CONTENT),
+            includeScreen = true,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.Local)
+        assertTrue((decision as RoutingDecision.Local).reason.contains("stays on this device"))
+    }
+
+    @Test
+    fun `vision stays local when cloud is off`() {
+        val decision = router(cloud = false).decide(
             prompt = "Describe this image",
             categories = setOf(DataCategory.IMAGE),
             includeScreen = false,
@@ -51,6 +72,65 @@ class InferenceRouterTest {
             localTask = null
         )
         assertTrue(decision is RoutingDecision.Local)
+        assertTrue((decision as RoutingDecision.Local).reason.contains("Cloud assistance is off"))
+    }
+
+    @Test
+    fun `vision stays local when cloud is enabled but not configured`() {
+        val decision = router(cloud = true, relay = "").decide(
+            prompt = "Describe this image",
+            categories = setOf(DataCategory.IMAGE),
+            includeScreen = false,
+            hasAttachment = true,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.Local)
+        assertTrue((decision as RoutingDecision.Local).reason.contains("not ready"))
+    }
+
+    @Test
+    fun `vision stays local while offline`() {
+        val decision = router(cloud = true, online = false).decide(
+            prompt = "What does the camera see?",
+            categories = setOf(DataCategory.IMAGE),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null,
+            visionKind = VisionPayloadKind.CAMERA_FRAME
+        )
+        assertTrue(decision is RoutingDecision.Local)
+        assertTrue((decision as RoutingDecision.Local).reason.contains("offline"))
+    }
+
+    @Test
+    fun `attachment with cloud ready asks for per-request image consent`() {
+        val decision = router().decide(
+            prompt = "Describe this image",
+            categories = setOf(DataCategory.IMAGE),
+            includeScreen = false,
+            hasAttachment = true,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.CloudConsentRequired)
+        val disclosure = (decision as RoutingDecision.CloudConsentRequired).disclosure
+        assertTrue(disclosure.contains("image you attached"))
+        assertTrue(disclosure.contains("Image"))
+    }
+
+    @Test
+    fun `camera frame disclosure names the frame and its one-time use`() {
+        val decision = router().decide(
+            prompt = "What is this?",
+            categories = setOf(DataCategory.IMAGE),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null,
+            visionKind = VisionPayloadKind.CAMERA_FRAME
+        )
+        val disclosure = (decision as RoutingDecision.CloudConsentRequired).disclosure
+        assertTrue(disclosure.contains("camera frame"))
+        assertTrue(disclosure.contains("held in memory only"))
+        assertTrue(disclosure.contains("not saved to chat history"))
     }
 
     @Test
