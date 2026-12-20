@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## One-line status
 
@@ -49,6 +49,18 @@ both ways; “turn on wifi” showed confirmation, opened the Wi-Fi panel and ke
 install and reported capabilities=129 (including screenshot). `assembleDebug`,
 `assembleDebugAndroidTest`, `testDebugUnitTest` (180 tests), `lintDebug`
 (0 errors, 6 warnings) and all 22 instrumented tests via `am instrument` pass.
+
+The 2026-12-20 device pass completed the vision upload checks on the same
+RMX5250: an on-demand Live camera frame went through app camera consent → Allow
+once → **Ask what camera sees** → camera-frame consent card → **Send image once**
+and returned a real Gemini visual description (frame content not recorded in
+project docs); a neutral synthetic test image picked through the photo picker
+was stored encrypted, showed the attachment vision card, and after **Send image
+once** Gemini correctly answered the question about its colors and text. After
+both approvals, `files/` and `cache/` contained only encrypted app files with no
+JPEG/data-URL markers or synthetic text, logcat had zero image/credential
+markers, no external app cache files were created, and the camera was closed;
+the synthetic test file was removed from the device and gallery afterward.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
@@ -169,7 +181,8 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
     read “Hands-free cloud for text · vision always asks”; **Keep local** produced
     “Okay, I didn't send that to the cloud. Nothing left this device.”; closing
     the preview consumed ONCE and the next preview request showed consent again.
-    No camera frame was sent to cloud during verification.
+    No camera frame was sent to cloud during this 2026-12-19 pass; an approved
+    camera-frame upload was completed on 2026-12-20 (above).
   - Device-verified controls: “turn on the flashlight” / “turn off the
     flashlight” presented confirmation and toggled the torch both ways; “turn on
     wifi” presented confirmation, opened the Wi-Fi panel
@@ -181,9 +194,10 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
     messages with HTTP 400. Real relay upstream with images remains unverified.
 - **Not verified:** direct OpenAI/Anthropic requests with real keys (Gemini and
   OpenRouter are device-verified), real relay upstream including image
-  forwarding, an approved camera-frame or attachment upload from the device
-  (covered by JVM/MockWebServer tests, while a real approved screenshot was sent
-  to Gemini), an open-microphone barge-in/Gemini Live audio bridge, power-button
+  forwarding (approved screenshot, camera-frame and attachment uploads were
+  verified with direct Gemini on 2026-12-19/2026-12-20, and JVM/MockWebServer
+  tests cover the payloads), an open-microphone barge-in/Gemini Live audio
+  bridge, power-button
   assistant invocation (OEM-reserved on the test device), Quick Settings tile
   behavior above a secure keyguard (the test device has no secure lock
   credential), system camera capture/return, password redaction on a real
@@ -310,7 +324,8 @@ green JVM build.
   **Ask what camera sees** (`ImageCapture`), off-main-thread bitmap/JPEG encode
   and recycle; no recording, continuous analysis or storage. Camera ONCE consent
   is consumed on preview/session end/ON_STOP without early consumption; frame →
-  vision consent card → **Keep local** discard verified.
+  vision consent card → **Keep local** discard and **Send image once** → real
+  Gemini reply were device-verified.
 - System controls: confirmed torch toggle via `CameraManager.setTorchMode`
   (device-verified on/off, camera-in-use/missing-flash/permission failures
   reported); Wi-Fi/mobile data open `Settings.Panel` when resolvable, and
@@ -837,12 +852,12 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Gemini Nano:** seam exists; `isAvailable()` false; AICore presence only.
 - **Images / vision:** photo-picker attachments remain encrypted at rest;
   approved cloud vision encodes one ephemeral JPEG and attaches it only to that
-  request. Screenshot cloud vision was device-verified with real Gemini; camera
-  capture → consent card → local discard was device-verified; approved
-  camera-frame and attachment uploads are covered by JVM/MockWebServer payload
-  tests but were not sent from the device. There is no on-device vision model,
-  continuous frame analysis, video or multi-image request from the app. System
-  camera capture/return was not completed.
+  request. All three vision paths were device-verified with real Gemini on the
+  RMX5250: screenshot (2026-12-19), on-demand Live camera frame and encrypted
+  image attachment (2026-12-20); local discard/decline and fail-closed capture
+  paths are also device-verified. There is no on-device vision model, continuous
+  frame analysis, video or multi-image request from the app. System camera
+  capture/return was not completed.
 - **Screen context:** the snapshot + optional screenshot engine works, excludes
   Lucent and reads the app underneath the sheet on demand, including in over-app
   mode by hiding the overlay for that capture. Screenshots need Android 11+
@@ -901,10 +916,11 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 ## Next move
 
-1. Exercise approved camera-frame and image-attachment uploads on a device and a
-   real relay upstream with image forwarding (mock validation and mock image
-   acceptance pass; screenshot cloud vision is device-verified). Keep images out
-   of logs/history and never send them without explicit one-time approval.
+1. Verify real relay upstream with image forwarding (approved screenshot,
+   camera-frame and attachment uploads are device-verified with direct Gemini;
+   relay mock validation, mock image acceptance and JVM/MockWebServer payload
+   tests pass; no real server key has been used). Keep images out of
+   logs/history and never send them without explicit one-time approval.
 2. Residual wake-word checks: measure false-accept rate in real noise, verify
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose

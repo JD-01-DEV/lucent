@@ -634,3 +634,30 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   camera-frame/attachment upload, real relay upstream with images, direct
   Wi-Fi/Bluetooth/etc. toggles and screen touch/scroll/pinch automation remain
   unverified/not implemented.
+
+## 2026-12-20 — Device-verified approved camera-frame and attachment vision
+
+- Completed the remaining vision upload verification on the physical RMX5250
+  (Android 16) with direct Google Gemini configured and cloud on; no app source
+  required changes (documentation/memory only).
+- Live camera frame: app camera consent → Allow once → preview → **Ask what
+  camera sees** → camera-frame vision consent card (**Send image once** /
+  **Keep local**) → **Send image once** sent one in-memory frame and returned a
+  real Gemini visual reply. Frame content was not copied into project docs.
+- Image attachment: pushed a neutral synthetic test image (`LUCENT TEST
+  2026-12-20` with a red circle, blue square and green triangle) to the device
+  gallery, picked it through the photo picker, and confirmed it was stored as an
+  encrypted `.enc` attachment (**Encrypted on-device**). The attachment vision
+  consent card appeared; **Send image once** returned a correct real Gemini
+  answer listing the colors and text.
+- Privacy checks after both approvals: app `files/` and `cache/` contained only
+  encrypted app files and no `/9j/`, `data:image/`, `base64,` or synthetic-text
+  markers; `files/attachments/` contained only the one encrypted original;
+  `chats.enc` was unchanged in size by the approved attachment turn; app-pid
+  logcat had zero matches for image/Authorization/x-goog-api-key markers; no
+  external app cache files were created; `dumpsys media.camera` showed the camera
+  closed. The synthetic test file and its gallery/thumbnail entry were deleted
+  from the device afterward.
+- Remaining gap: real relay upstream with image forwarding (no server-side
+  `GEMINI_API_KEY` was used; mock validation and JVM/MockWebServer payload tests
+  already pass).

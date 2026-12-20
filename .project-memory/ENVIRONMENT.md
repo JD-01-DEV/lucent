@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Workspace
 
@@ -237,6 +237,24 @@ for normal development.
   wipe invoking `cancelWakeWord`), with isolated cache roots and Keystore aliases.
   Verify app storage after the run with `run-as`; only encrypted app files and
   normal WorkManager databases remain.
+- Device UI 2026-12-20 vision upload pass: **verified** on the RMX5250
+  (Android 16, SDK 36). Live camera frame: camera consent → Allow once →
+  preview → **Ask what camera sees** → camera-frame vision card (**Send image
+  once** / **Keep local**) → **Send image once** returned a real Gemini visual
+  reply; frame content was not copied into project docs. Attachment: a neutral
+  synthetic test image (`LUCENT TEST 2026-12-20` + red circle/blue
+  square/green triangle) pushed to `/sdcard/Pictures`, picked via the photo
+  picker, stored as an encrypted `.enc` attachment (**Encrypted on-device**),
+  showed the attachment vision card → **Send image once** → real Gemini answer
+  correctly listing the colors and text. After both approvals, `files/` and
+  `cache/` held only encrypted app files; `grep` found no `/9j/`, `data:image/`,
+  `base64,` or synthetic-text markers; logcat for the app pid had zero matches
+  for image/Authorization/x-goog-api-key markers; no external app cache files
+  were created; media.camera reported the camera closed; the synthetic file and
+  its gallery/thumbnail entry were deleted afterward. `chats.enc` size was
+  unchanged by the approved attachment turn; `files/attachments/` held only the
+  one encrypted original. Torch/Wi-Fi were left off. No project/build changes
+  resulted from this pass (docs/memory updated only).
 - Device UI 2026-12-19 vision/controls pass: **verified** on the RMX5250
   (Android 16, SDK 36): with Accessibility re-enabled after install (capabilities
   129), a Settings screen question showed the full vision consent card; **Send
@@ -248,7 +266,8 @@ for normal development.
   wifi” showed confirmation, opened the Wi-Fi panel and left `wifi_on` at 0 with
   honest tap-the-switch guidance. No image bytes were written to app files, logs
   or chat history in the instrumented vision tests; the device was returned to
-  torch off / Wi-Fi off and no camera frame was uploaded.
+  torch off / Wi-Fi off. (An approved camera-frame and attachment upload was
+  completed on 2026-12-20, above.)
 - Device UI: **verified** on 2026-12-05, 2026-12-06, 2026-12-07 and 2026-12-08 —
   onboarding (including after a full wipe), local chat/summary/quiz, relay mock +
   consent, consent scopes, relay validation/clear, encrypted photo attachment,

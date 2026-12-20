@@ -5,6 +5,18 @@ future. Keep this list ordered. Mark done with a date.
 
 ## P0 — correctness and verification
 
+- [x] (2026-12-20) Complete device verification of approved vision uploads on
+      the RMX5250 (Android 16): Live camera frame → app consent/Allow once →
+      **Ask what camera sees** → camera-frame vision card → **Send image once**
+      → real Gemini visual reply (frame content not recorded in docs); neutral
+      synthetic photo-picker test image → encrypted attachment → attachment
+      vision card → **Send image once** → correct real Gemini answer about
+      colors/text. Privacy scan after both: only encrypted app files, no
+      JPEG/data-URL markers or synthetic text in `files/`/`cache/`, zero
+      image/credential markers in app logcat, empty external app cache, camera
+      closed; synthetic test image removed from device/gallery. Real relay
+      upstream image forwarding remains unverified (no server key), and
+      `GEMINI_API_KEY`-backed relay behavior must still be tested.
 - [x] (2026-12-19) Add real one-shot cloud vision and broader system controls:
       vision-specific per-request consent for screenshots (Accessibility
       `canTakeScreenshot`, API 30+ `takeScreenshot`/API 34+
@@ -101,10 +113,15 @@ future. Keep this list ordered. Mark done with a date.
       were exercised; **Ask what camera sees** captures one `ImageCapture` frame
       into the one-time vision consent card and **Keep local** discards it.
       Closing the preview consumes an ONCE grant and the next preview re-prompts.
-      An approved camera-frame upload from the device remains unverified (JVM/
-      MockWebServer payload tests pass; no recording/continuous capture exists).
+      An approved camera-frame upload from the device was completed on
+      2026-12-20 with a real Gemini reply (JVM/MockWebServer payload tests also
+      pass; no recording/continuous capture exists).
 - [ ] Add a voice-specific regression test for background pause/resume and
       microphone revocation during an active conversation.
+- [ ] Verify real relay upstream with image forwarding once a server-side
+      `GEMINI_API_KEY` is available (mock validation/shape checks and
+      JVM/MockWebServer payload tests pass; all three cloud-vision payloads are
+      device-verified against direct Gemini on the RMX5250).
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
       prompts use cloud under the one-time disclosure (per-request consent is for
       sensitive categories), and the likely phrasing was a reminder synonym the

@@ -83,6 +83,19 @@
 
 ## Current risks / must-know
 
+- **2026-12-20 vision upload pass verified on RMX5250 (Android 16):**
+  with direct Google Gemini configured and cloud on, an approved **Send image
+  once** Live camera frame returned a real Gemini visual reply and an approved
+  neutral synthetic test image attached through the photo picker returned a
+  correct real Gemini answer about its colors/text. After both approvals app
+  storage held only encrypted files (no JPEG/data-URL markers or synthetic
+  text in `files/`/`cache/`, no extra attachment, `chats.enc` unchanged by the
+  approved attachment turn), logcat had zero image/credential markers, external
+  app cache stayed empty, the camera was closed, and the synthetic test image
+  was removed from the device/gallery. No app source changed in this pass; the
+  2026-12-19 build/test/lint results below remain the current code verification.
+  Residual unverified: real relay upstream with images (no server-side
+  `GEMINI_API_KEY` used) and system camera capture/return.
 - **2026-12-19 vision/system-controls pass verified on RMX5250 (Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented
   tests via `am instrument` (wake word off) and `lintDebug` (0 errors, 6
@@ -107,9 +120,10 @@
   backgrounded or closed pending images are discarded. The relay revalidates
   images (user role only, ≤4, JPEG/PNG/WebP/GIF, valid base64, ≤2M base64 chars
   each, ≤4M total, 6 MB body) and forwards `inline_data` to Gemini. Mock-mode
-  image acceptance/400 rejection and generation are tested; a real relay upstream
-  with an image and approved camera-frame/attachment uploads from the device are
-  still unverified. Never log or archive image bytes.
+  image acceptance/400 rejection and generation are tested. All three approved
+  payloads (screenshot 2026-12-19; camera frame and attachment 2026-12-20) are
+  device-verified against direct Gemini; a real relay upstream with an image
+  remains unverified. Never log or archive image bytes.
 - **System controls are limited by Android:** torch is confirmed and toggled
   directly through `CameraManager.setTorchMode` (device-verified on/off; report
   camera-in-use/missing-flash/permission failures honestly). Wi-Fi and mobile data
@@ -204,7 +218,9 @@
   only (one `ImageCapture` frame → ephemeral JPEG → separate vision consent card;
   no recording/continuous analysis) and screen sharing is a text snapshot +
   optional screenshot via the same consent gate; an ONCE camera grant is consumed
-  on preview close/session end/ON_STOP, not before preview starts.
+  on preview close/session end/ON_STOP, not before preview starts. Approved
+  camera-frame and attachment cloud vision were device-verified on 2026-12-20;
+  the camera frame is held only in memory for the pending consent/request.
 - **Cloud path:** relay requests are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) and OpenRouter (`openrouter/free`, plus a
   curated free model) are device-verified with real keys, including SSE
@@ -282,7 +298,7 @@
 - Never claim feature parity with Gemini, 45+ language Live, on-device vision,
   Nano, AISeal or integrations unless the code and a device prove it. Cloud vision
   is one-shot, consent-gated and limited to one image per explicit request; do not
-  claim a real relay image upstream or device-verified camera-frame/attachment
-  uploads yet.
+  claim a real relay image upstream yet (screenshot, camera-frame and attachment
+  uploads were device-verified against direct Gemini).
 - Update `CHANGELOG.md` (append), `PROJECT_STATE.md`, and `FEATURES.md` when
   behavior changes.

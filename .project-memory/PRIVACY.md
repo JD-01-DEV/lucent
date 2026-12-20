@@ -222,9 +222,11 @@ from **Hands-free cloud sends**.
   approved image leaves the device for the selected provider/relay and is subject
   to that operator's retention; the app never archives the image in chat history.
   The relay's image validation/mock path is tested, but a real relay upstream with
-  an image remains unverified; the 2026-12-19 device pass approved a real Gemini
-  screen screenshot and declined a camera frame, while approved camera-frame and
-  attachment uploads are covered by JVM/MockWebServer tests only.
+  an image remains unverified. The 2026-12-19/2026-12-20 device passes approved
+  real Gemini screen-screenshot, on-demand Live camera-frame and encrypted
+  attachment uploads (**Send image once**) and a camera-frame **Keep local**
+  discard, with no plaintext image bytes, data-URL markers or synthetic text
+  appearing in app storage, logs or extra attachments afterward.
 - System controls are limited by Android: only the camera torch can be toggled
   directly. Wi-Fi, mobile data, Bluetooth, hotspot, location and airplane mode
   open system panels/Settings pages; the user must tap the switch. A camera-in-use

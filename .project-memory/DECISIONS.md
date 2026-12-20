@@ -868,3 +868,31 @@ date, status, context, decision and consequences.
   `wifi_on` unchanged until the user taps it (verified at 0 on device). Torch
   requires no extra permission but can still be blocked by camera use/OEM policy.
   Screen touch/scroll/pinch automation remains deliberately deferred.
+
+## D-050 — Approved camera-frame and attachment vision verified on device
+
+- Date: 2026-12-20
+- Status: accepted (device-verified against direct Google Gemini on the RMX5250,
+  Android 16; no app source changes)
+- Context: D-046/D-047/D-048 left an approved camera-frame upload and attachment
+  upload covered only by JVM/MockWebServer tests. The user asked to proceed with
+  device verification using neutral targets only.
+- Decision: verify the existing consent-gated flow without weakening it. In Live,
+  grant app camera consent Once and Android Allow once, start preview, tap **Ask
+  what camera sees**, review the camera-frame vision card and tap **Send image
+  once**. For attachments, push a synthetic test image (`LUCENT TEST 2026-12-20`
+  with shapes) to `/sdcard/Pictures`, pick it through the photo picker, ask a
+  simple visual question and tap **Send image once** on the attachment vision
+  card. Keep frame/image content out of project docs; record only that real
+  Gemini replies and privacy checks succeeded.
+- Why: closes the last vision-path verification gap without changing privacy
+  behavior, adding permissions or persisting any image.
+- Consequence: all three approved vision payloads (screenshot, on-demand camera
+  frame, encrypted attachment) are now device-verified with direct Gemini. After
+  both approvals, app storage held only encrypted files (no `/9j/`, `data:image/`,
+  `base64,` or synthetic-text markers), `files/attachments/` held only the one
+  encrypted original, `chats.enc` was unchanged by the attachment turn, logcat
+  had zero image/credential markers, external app cache was empty, the camera
+  was closed, and the synthetic test file/gallery entry was deleted. Real relay
+  upstream image forwarding remains unverified without a server-side
+  `GEMINI_API_KEY`; do not treat this as relay verification.

@@ -46,9 +46,9 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
 | Wake word (“Hey Lucent”) | Implemented, device-verified | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off “Hey Lucent” detection, locked “Unlock to continue” with no capture, unlocked overlay wake-listen, on-device-STT fail-closed notice, other-app-mic and open-assistant pausing, Privacy Hub mic revoke stopping the service, and no audio/transcript files. Successful on-device recognition, live-call pausing and false-accept rate in noise remain unverified. |
-| Live camera preview | Implemented, device-verified | CameraX front/rear viewfinder inside the Live sheet, gated by the camera consent ledger and Android runtime permission. The “Ask what camera sees” button captures one on-demand frame (`ImageCapture`), encodes an ephemeral JPEG in memory and pauses for a separate one-time cloud vision approval. Declining discards the frame; nothing is recorded, stored or uploaded without approval. Device-verified: preview controls, app consent → Allow once, capture → consent card → Keep local discard, and ONCE re-prompt after closing the preview. An approved camera frame upload was not sent from the test device. |
+| Live camera preview | Implemented, device-verified | CameraX front/rear viewfinder inside the Live sheet, gated by the camera consent ledger and Android runtime permission. The “Ask what camera sees” button captures one on-demand frame (`ImageCapture`), encodes an ephemeral JPEG in memory and pauses for a separate one-time cloud vision approval. Declining discards the frame; nothing is recorded, stored or uploaded without approval. Device-verified: preview controls, app consent → Allow once, capture → consent card → Keep local discard, ONCE re-prompt after closing the preview, and an approved one-frame send returning a real Gemini visual reply (2026-12-20) with no persisted frame markers. |
 | Live screen sharing | Implemented, device-verified | The share switch attaches a bounded Accessibility text snapshot plus one in-memory screenshot to the next turn. With cloud ready, the turn pauses for the same per-request vision consent card; otherwise it returns a local text reply with an honest screenshot note. No pixel stream. |
-| Image input | Implemented, vision gated per request | Photo-picker image is encrypted on device. On demand, an approved vision request decrypts/decodes it into one ephemeral JPEG in memory and sends it for that request only; there is no on-device vision model, so with cloud off/unconfigured it stays unprocessed with an explanation. |
+| Image input | Implemented, device-verified | Photo-picker image is encrypted on device. On demand, an approved vision request decrypts/decodes it into one ephemeral JPEG in memory and sends it for that request only; with cloud off/unconfigured it stays unprocessed because there is no on-device vision model. Device-verified 2026-12-20: an approved neutral synthetic image returned a correct real Gemini answer while the original stayed encrypted and unmodified. |
 | Screen context | Implemented, device-verified | Accessibility snapshot (password redaction, bounded nodes/bytes/depth, own-package exclusion) plus one in-memory screenshot on Android 11+ (`canTakeScreenshot`, window-specific API on Android 14+). Screenshot failure or `FLAG_SECURE` fails closed to the local text reply with a note. Cloud vision is offered only through a separate one-time consent card. See §4.3 and §9. |
 | Device controls | Implemented, device-verified | Torch is toggled through `CameraManager.setTorchMode` after the confirmation card (device-verified on/off). Wi-Fi and mobile data open the closest system panel; Bluetooth, hotspot, location and airplane mode open their Settings pages, with guidance that the user must tap the switch and nothing was changed automatically. Device-verified: Wi-Fi panel opened, `wifi_on` stayed 0. Apps cannot directly toggle those radios on modern Android. |
 | Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
@@ -957,11 +957,11 @@ sends at most one ephemeral image for that turn.
    no continuous screen/camera analysis, no video, and no multi-image request
    from the app (the relay accepts up to 4 for protocol compatibility). Cloud
    vision needs cloud enabled, a configured valid target and network; otherwise
-   the reply says why nothing was sent. The 2026-12-19 device pass verified real
-   Gemini screen-screenshot analysis and camera capture → consent → local
-   discard; an approved camera-frame or attachment upload was covered by
-   JVM/MockWebServer payload tests rather than sent from the device, and a real
-   relay upstream with images is unverified.
+   the reply says why nothing was sent. The 2026-12-19/2026-12-20 device passes
+   verified real Gemini screenshot, on-demand Live camera-frame and encrypted
+   attachment cloud vision after **Send image once**, plus camera capture →
+   consent → local discard; a real relay upstream with images is still
+   unverified.
 4. **System controls are limited by Android:** Lucent can toggle only the camera
    torch directly. Wi-Fi, Bluetooth, hotspot, location, mobile data and airplane
    mode open system panels/Settings pages and require the user's tap; Lucent
@@ -1123,10 +1123,12 @@ once** and produced a screen description; camera capture → vision consent → 
 local** discarded the frame and ONCE re-prompted; torch toggled on/off; the Wi-Fi
 panel opened with `wifi_on` still 0. Relay mock-mode testing accepted a valid
 base64 image (HTTP 200 mock) and rejected bad MIME/base64, non-user images and
-empty messages (HTTP 400), with `node --check` passing. Approved camera-frame and
-attachment uploads from the device, a real relay upstream with images, and direct
-radio toggles remain unverified/not implementable; screen touch/scroll/pinch
-automation is deferred.
+empty messages (HTTP 400), with `node --check` passing. On 2026-12-20 an
+approved Live camera frame and an approved encrypted image attachment were also
+sent to real Gemini and returned visual replies with no persisted image markers
+in app files, logs or extra attachments. A real relay upstream with images and
+direct radio toggles remain unverified/not implementable; screen
+touch/scroll/pinch automation is deferred.
 
 ## 11. Acceptance criteria for the alpha
 

@@ -48,12 +48,13 @@ explicit, revocable exception.
   custom Claude-compatible endpoints), off by default, with per-request consent
   for sensitive categories. Built-in providers offer a curated model list;
   custom endpoints keep manual model entry. Direct Gemini output, the model
-  picker, Markdown rendering and real approved screen-screenshot vision are
-  device-verified; the reference relay is mock-only upstream until a server-side
-  API key is configured.
+  picker, Markdown rendering and real approved vision (screen screenshot, Live
+  camera frame and encrypted attachment) are device-verified; the reference
+  relay is mock-only upstream until a server-side API key is configured.
 - Real one-shot cloud vision for **screen screenshots**, **on-demand Live camera
   frames** and **attached images**, always behind its own explicit one-time
-  consent card (**Send image once** vs **Keep local**). Voice auto-approval and
+  consent card (**Send image once** vs **Keep local**). All three were
+  device-verified with real Gemini on the RMX5250. Voice auto-approval and
   voice “yes” never approve a vision request. If cloud is off/unconfigured/offline
   or a screenshot cannot be captured (`FLAG_SECURE`, timeout, Android 10), the
   reply stays local with an honest explanation/note. Approved images are held in
