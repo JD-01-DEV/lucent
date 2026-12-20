@@ -75,7 +75,11 @@
   `ui/live/LiveSessionSheet.kt`, `ui/live/LiveWaveform.kt`,
   `ui/live/LiveCameraPreview.kt`, `ui/live/LiveVisuals.kt`,
   `ui/live/LiveTheme.kt`, `ui/components/VoiceRecognizer.kt`,
-  `ui/components/VoiceReply.kt`, `core/voice/VoiceSessionBus.kt`.
+  `ui/components/VoiceReply.kt`, `core/voice/VoiceSessionBus.kt`,
+  `core/voice/VoiceSafety.kt` (`VoiceConsentPolicy` — single source of truth
+  for hands-free vision rules), `ui/components/SpeechPlayback.kt`.
+  Voice tests: `core/voice/VoiceConsentPolicyTest.kt` (JVM),
+  `ui/voice/VoiceSafetyInstrumentedTest.kt` (device, 9 tests).
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
 - Relay: `relay/server.mjs`, `relay/README.md`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
@@ -83,6 +87,30 @@
 
 ## Current risks / must-know
 
+- **2026-12-20 voice safety pass verified on RMX5250 (Android 16):**
+  `assembleDebug`, `assembleDebugAndroidTest`, 185 JVM tests, 31 instrumented
+  tests via `am instrument` with wake word off (5 classes: 6 crypto + 4
+  lifecycle + 7 consent + 5 chat + 9 voice) and `lintDebug` (0 errors, 6
+  warnings) pass. Code: pure `VoiceConsentPolicy` shared by Live and Assistant;
+  pending in-memory vision is discarded on background/leave; backgrounding the
+  Assistant during TTS clears Speaking and suspends voice replies; Live ignores
+  late TTS completion after pause; microphone revocation ends an active
+  Assistant voice session on START/RESUME; `SpeechPlayback` filters stale
+  done/error callbacks, stops on partial `speak` failure and errors on empty
+  chunks. Device-verified: Live background pause/resume; pending Live
+  camera-frame vision card under hands-free cloud sends ON did not auto-send and
+  was discarded on Home with the discard notice and camera release; Assistant
+  background during Listening/Speaking showed “Live mode paused” and resumed to
+  Listening; OS `RECORD_AUDIO` revocation (Android Settings) stopped the
+  Assistant flow, killed/restarted the app and relaunched with no active voice
+  session (permission restored); disabling both TTS packages temporarily made
+  Live end with “Speech stopped unexpectedly. Start a new session when you're
+  ready.” and “Speech output is unavailable on this device.” (both packages and
+  `app.marmalade.tts` restored; changing `tts_default_synth` alone did not force
+  failure). Assistant pending-vision discard and Assistant TTS-unavailable paths
+  are instrumented-only. Keep the rule: voice “yes”/hands-free auto-approval
+  never approves vision, background/leave discards pending images, and
+  backgrounding must clear any Speaking state and ignore late TTS callbacks.
 - **2026-12-20 vision upload pass verified on RMX5250 (Android 16):**
   with direct Google Gemini configured and cloud on, an approved **Send image
   once** Live camera frame returned a real Gemini visual reply and an approved
@@ -92,14 +120,15 @@
   text in `files/`/`cache/`, no extra attachment, `chats.enc` unchanged by the
   approved attachment turn), logcat had zero image/credential markers, external
   app cache stayed empty, the camera was closed, and the synthetic test image
-  was removed from the device/gallery. No app source changed in this pass; the
-  2026-12-19 build/test/lint results below remain the current code verification.
+  was removed from the device/gallery. No app source changed in that pass; the
+  subsequent 2026-12-20 voice safety pass changed voice code and re-ran
+  build/test/lint/instrumented checks (185 JVM, 31 instrumented) above.
   Residual unverified: real relay upstream with images (no server-side
   `GEMINI_API_KEY` used) and system camera capture/return.
 - **2026-12-19 vision/system-controls pass verified on RMX5250 (Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented
-  tests via `am instrument` (wake word off) and `lintDebug` (0 errors, 6
-  warnings) pass. Real Gemini screen-screenshot approval returned a description;
+  tests then current via `am instrument` (wake word off) and `lintDebug` (0
+  errors, 6 warnings) passed. Real Gemini screen-screenshot approval returned a description;
   screenshot decline/failure is fail-closed (no cloud request); camera preview
   captured one frame → separate vision consent card → **Keep local** discarded it,
   and closing preview consumed ONCE; torch toggled both ways after confirmation;
@@ -136,8 +165,8 @@
   the wake sprint’s checks passed at that time (`assembleDebug`,
   `assembleDebugAndroidTest`, then-current 168 JVM tests and `lintDebug` with
   0 errors/6 warnings; 19 instrumented tests via `am instrument` with wake word
-  off; now 180 JVM and 22 instrumented tests after the 2026-12-19 vision/controls
-  sprint). The physical pass verified Settings
+  off; now 185 JVM and 31 instrumented tests after the 2026-12-20 voice safety
+  and vision passes). The physical pass verified Settings
   disclosure/permissions/toggle, the persistent notification, screen-on/off
   “Hey Lucent” detection, locked “Unlock to continue” with no activity,
   recognizer or command capture (cleared on unlock), unlocked overlay
@@ -264,20 +293,22 @@
 
 ## Safe next changes
 
-1. Exercise approved cloud-vision uploads for a Live camera frame and an image
-   attachment on a device, and verify real relay upstream image forwarding (the
-   real Gemini screenshot path, relay mock validation and provider/relay mock
-   tests already pass). Keep approved images memory-only and out of history/logs.
+1. Verify real relay upstream with image forwarding once a server-side
+   `GEMINI_API_KEY` is available (the real direct Gemini screenshot path,
+   approved camera-frame and attachment uploads, relay mock validation and
+   provider/relay mock tests already pass). Keep approved images memory-only and
+   out of history/logs.
 2. Verify password redaction and bounds on a real third-party screen, exercise the
    overlay over a non-Settings app, and test keyguard behavior if a temporary
    secure credential is permitted. Add a small `uiautomator` overlay smoke script
    because the window cannot be screenshotted. Residual wake-word checks:
    false-accept rate in real noise, live-call pausing on device, and successful
    on-device STT on a device whose recognizer binds.
-3. Verify system camera capture/return and add voice regression tests for
-   background pause/resume, microphone revocation during an active conversation
-   and TTS failure. Check torch camera-in-use/blocked-hardware guidance if
-   available.
+3. Verify system camera capture/return and torch camera-in-use/blocked-hardware
+   guidance if available. Voice regression coverage for background pause/resume,
+   microphone revocation and TTS failure was completed and device-verified on
+   2026-12-20; optionally also exercise Assistant pending-vision discard and
+   Assistant TTS-unavailable on device (currently instrumented-tested).
 4. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
    rest).

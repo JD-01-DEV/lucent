@@ -363,6 +363,19 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         )
     }
 
+    /**
+     * Discards a pending cloud vision card when the assistant leaves the screen
+     * or goes to the background. The in-memory image is released without being
+     * approved; text-only consent cards are left to the explicit tap flow.
+     */
+    fun discardPendingVision(): Boolean {
+        val pending = _state.value.pendingCloudConsent ?: return false
+        if (pending.visionKind == null) return false
+        pendingCloudTurnId = null
+        _state.update { it.copy(pendingCloudConsent = null) }
+        return true
+    }
+
     fun deleteReminder(id: String) {
         viewModelScope.launch {
             runCatching { executor.deleteReminder(id) }

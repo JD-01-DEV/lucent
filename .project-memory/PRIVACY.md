@@ -52,12 +52,19 @@
     dialer require confirmation. Ambiguous app names require an explicit
     label/package choice, never a silent first match. Alarms/timers use
     `EXTRA_SKIP_UI=true` only after Lucent's confirmation.
-13. **Voice audio is transient.** `SpeechRecognizer` audio and `TextToSpeech`
-    output are handled by Android's system services; Lucent never writes audio,
-    recordings or synthesized speech to disk. Voice transcripts are memory-only
-    unless the user turns on both history and **Save voice conversations**, in
-    which case the text joins the same encrypted Chat archive. Leaving Live or
-    the assistant stops the recognizer and speech.
+13. **Voice audio is transient and fails closed.** `SpeechRecognizer` audio and
+    `TextToSpeech` output are handled by Android's system services; Lucent never
+    writes audio, recordings or synthesized speech to disk. Voice transcripts are
+    memory-only unless the user turns on both history and **Save voice
+    conversations**, in which case the text joins the same encrypted Chat
+    archive. Leaving Live or the assistant stops the recognizer and speech;
+    backgrounding pauses Live, clears the assistant's Speaking state and stops
+    TTS, and discards any pending in-memory vision card. Late TTS completion
+    callbacks after stop/background are ignored. Microphone revocation ends an
+    active voice session/dictation on resume (and an OS restart fails closed),
+    and TTS unavailable/error ends the session with a visible notice. Voice
+    transcripts and spoken “yes” never approve a pending cloud vision card, and
+    hands-free auto-approval covers non-vision text only.
 14. **Reminder notifications are private by default.** The lock screen sees only
     “Reminder / Unlock to view”; the text is in the private notification. Done and
     Snooze act without opening the conversation. The Quick Settings tile uses
@@ -198,6 +205,10 @@ from **Hands-free cloud sends**.
   dialer, flashlight and system controls; ambiguity chooser for app names;
   reminder list with per-item delete; private reminder notifications with
   Done/Snooze; “Ask Lucent” Quick Settings tile; local-only command parsing.
+- Voice: backgrounding Live pauses the session; backgrounding the assistant
+  clears Speaking/TTS; leaving either surface or backgrounding discards a pending
+  in-memory vision card; microphone revocation ends active voice/dictation; TTS
+  failure ends the session with a visible notice. Voice cannot approve vision.
 - Vision: a separate on-screen consent card for one screenshot, camera frame or
   attachment, showing the payload, destination, transport and one-time use;
   **Send image once** vs **Keep local**. Closing the sheet/Live or backgrounding
@@ -253,6 +264,11 @@ from **Hands-free cloud sends**.
 ## Contributor checklist
 
 - [ ] Does this change add a new network destination? If yes, stop and review.
+- [ ] Can backgrounding, leaving a surface, microphone revocation, a late TTS
+      callback, or a spoken “yes” approve or send vision, leave a microphone or
+      speaker active, or leave the sheet stuck in Speaking? Enforce
+      `VoiceConsentPolicy`, discard pending in-memory images, clear Speaking/TTS
+      and fail closed on revoked permission or TTS failure.
 - [ ] Does it include screen/image data in ordinary cloud context, or send a
       screenshot/camera frame/attachment without cloud opt-in + explicit
       per-request consent + a non-null image + disclosure and without voice

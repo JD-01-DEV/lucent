@@ -8,11 +8,13 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 180 JVM tests pass and 22 instrumented
+> **Alpha status:** the debug APK builds, 185 JVM tests pass and 31 instrumented
 > tests pass on device, and a broad feature pass has run on a physical Android
-> 16 device as of 2026-12-19, including real Gemini and OpenRouter output through
-> optional direct API keys, real one-shot Gemini screen-screenshot understanding
-> after explicit per-request consent, on-demand camera capture, flashlight/system
+> 16 device as of 2026-12-20, including real Gemini and OpenRouter output through
+> optional direct API keys, real one-shot Gemini vision (screen screenshot,
+> on-demand Live camera frame and encrypted attachment) after explicit
+> per-request consent, voice safety checks (background pause/discard, microphone
+> revocation fail-closed and TTS-unavailable handling), flashlight/system
 > control guidance, local Ollama models with an installed-model picker, unload on
 > switch, Reasoning Markdown and an opt-in local web-search tool, streaming
 > replies, Markdown-rendered replies, the curated model picker, the frosted-glass
@@ -90,7 +92,14 @@ explicit, revocable exception.
   otherwise it returns a local text reply. **Settings → Voice conversation**
   controls voice-first startup, save-vs-temporary transcripts, hands-free cloud
   sends and Auto-speak. Voice transcripts are temporary unless saving is enabled
-  *and* chat history is on; hands-free cloud sends never auto-apply to vision.
+  *and* chat history is on; hands-free cloud sends never auto-apply to vision,
+  and a spoken “yes” never approves a pending vision card. Backgrounding Live
+  pauses the session; backgrounding the assistant clears the Speaking state,
+  stops TTS and suspends spoken replies; both surfaces discard any pending
+  in-memory image card on background or leaving, and late TTS completion
+  callbacks are ignored. Revoking the microphone ends active voice/dictation (an
+  OS revocation kills/restarts the app so it reopens with no session). If TTS is
+  unavailable or errors, the session ends with a visible notice.
 - Opt-in wake word: **“Hey Lucent”**, off by default. Settings → Wake word shows
   a disclosure, requests microphone and notification permission, keeps
   microphone consent as Allow always, and runs a foreground service with a
@@ -125,8 +134,9 @@ explicit, revocable exception.
   that the user must tap the switch and nothing was changed automatically. Screen
   touch/scroll/pinch automation is not implemented.
 - Voice conversations are owned by the screen: leaving Live or the assistant
-  stops the recognizer and any spoken reply. The legacy relay PCM transport was
-  removed.
+  stops the recognizer and any spoken reply, backgrounding pauses Live or clears
+  the assistant's Speaking state, and pending in-memory vision is discarded on
+  background/leave. The legacy relay PCM transport was removed.
 - Privacy Hub: per-use scopes, permission revocation, activity receipts, retention
   (3/36 months / manual), chat/activity/all-data deletion, cloud disclosure.
 - Onboarding with local-first explanation and separate history/cloud controls.
@@ -271,8 +281,8 @@ app/                 Android application
   libs/              Slim arm64-v8a sherpa-onnx v2.0.4 AAR (Apache-2.0)
   src/main/assets/wake/  Bundled zh-en KWS model, tokens and “Hey Lucent” keywords
   src/main/java/     Kotlin source
-  src/test/java/     JVM unit tests for routing, providers, retention, Markdown, assistant commands and wake gating
-  src/androidTest/   Instrumented privacy and cloud-consent tests (isolated roots, unique Keystore aliases)
+  src/test/java/     JVM unit tests for routing, providers, retention, Markdown, assistant commands, voice consent policy and wake gating
+  src/androidTest/   Instrumented privacy, cloud-consent and voice-safety tests (isolated roots, unique Keystore aliases)
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation
@@ -406,6 +416,10 @@ non-null image; declined, failed or local-only requests stay off the network.
 - Do not add a cloud path for screen data, camera frames or images without
   explicit per-request consent, vision-specific disclosure, ephemeral handling,
   fail-closed capture, and tests.
+- Keep voice fail-closed: voice “yes”/hands-free sends never approve vision,
+  background/leave discards pending images, backgrounding clears Speaking and
+  ignores late TTS callbacks, and microphone revocation or TTS failure ends the
+  session with a visible notice.
 - Do not commit secrets, credentials, keystores, `.env`, local paths or personal
   data.
 - Keep `.project-memory/` current; append-only files are `DECISIONS.md` and

@@ -46,6 +46,7 @@
 | **STT** | Speech-to-text through Android's default `SpeechRecognizer`; the system service may use the network and Lucent stores no audio. |
 | **TTS** | Text-to-speech through Android's default `TextToSpeech` engine; nothing is persisted. |
 | **Voice conversation** | Turn-based loop shared by Live and the assistant: one STT turn → router → TTS reply → listen again. The recognizer is off while TTS speaks. |
+| **Voice safety** | Shared `VoiceConsentPolicy` plus lifecycle rules: hands-free sends and spoken “yes” never approve vision; backgrounding/leaving discards pending vision; backgrounding pauses/clears Speaking and ignores late TTS; microphone revocation or TTS failure ends voice with a notice. |
 | **Live sheet** | Dark floating voice surface on the Live tab: waveform, elapsed timer, expandable transcript, and camera/screen/mic/text/end controls. |
 | **Tap-to-interrupt barge-in** | Tapping the waveform or mic while TTS speaks stops the reply and resumes listening; the recognizer itself stays off during playback to avoid echo. |
 | **Live camera preview** | CameraX `PreviewView` in the Live sheet, front/rear, behind camera consent. **Ask what camera sees** captures one on-demand frame into a separate one-time cloud vision approval; no recording, continuous analysis or storage. |

@@ -661,3 +661,52 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
 - Remaining gap: real relay upstream with image forwarding (no server-side
   `GEMINI_API_KEY` was used; mock validation and JVM/MockWebServer payload tests
   already pass).
+
+## 2026-12-20 — Voice safety regression pass
+
+- Added `core/voice/VoiceSafety.kt` (`VoiceConsentPolicy`,
+  `VoiceConsentDecision`, `VISION_EXPLICIT_TAP_NOTICE`): pure, unit-tested rule
+  shared by Live and the assistant so hands-free cloud auto-approval covers only
+  non-vision text consent and spoken transcripts/“yes” can never approve a
+  pending vision card.
+- Assistant lifecycle safety (`AssistantScreen`/`AssistantViewModel`): leaving the
+  surface or going to the background discards any pending in-memory vision card
+  (`discardPendingVision`, text-only consent cards stay for explicit tap);
+  backgrounding during a spoken reply clears `voiceSpeaking`, stops TTS and
+  suspends `VoiceReplyEffect`, and late completion callbacks are ignored;
+  START/RESUME re-checks the OS microphone permission and ends an active voice
+  session or dictation with a notice when it was revoked.
+- Live lifecycle/speech safety (`LiveViewModel`): ignores late TTS completion
+  after a background pause/end (so a stale callback cannot reopen the
+  microphone), keeps using the shared vision-consent policy, and fails cleanly
+  with a visible notice when TTS is unavailable or errors.
+- `SpeechPlayback` hardening: ignores stale `onDone`/`onError` utterances after a
+  stop or new utterance and after release, clears the active base id, stops the
+  engine and cleans up when a chunk's `speak` fails partway through, and reports
+  empty speech chunks as an error instead of silently returning false.
+- Tests: 5 JVM `VoiceConsentPolicyTest` tests (185 JVM total) and 9 instrumented
+  `VoiceSafetyInstrumentedTest` tests covering Live/Assistant vision
+  non-auto-approval, spoken “yes” not approving vision, Live background pause +
+  late TTS ignore + pending vision discard, background during speech clearing
+  partial listening, TTS unavailable/error ending the session, microphone
+  permission error ending the session, hands-free text-only approval, and
+  Assistant pending-vision discard vs text-consent retention (31 instrumented
+  total across 5 classes).
+- Verified offline: `assembleDebug`, `assembleDebugAndroidTest`,
+  `testDebugUnitTest` (185), `lintDebug` (0 errors, 6 warnings), and all 5
+  instrumented classes via explicit `am instrument` (6 + 4 + 7 + 5 + 9 = 31
+  tests, wake word off).
+- Device-verified on the RMX5250 (Android 16): Live background pause/resume; Live
+  pending camera-frame vision card with hands-free cloud sends ON did not
+  auto-send and was discarded on Home with the discard notice and camera
+  release; Assistant background during Listening showed “Live mode paused”,
+  background during Speaking cleared Speaking and showed “Live mode paused”, and
+  resume returned to Listening; revoking `RECORD_AUDIO` in Android Settings
+  killed the app process and relaunch showed no active voice session (permission
+  restored afterward); temporarily disabling both installed TTS packages made
+  Live end with “Speech stopped unexpectedly. Start a new session when you're
+  ready.” and “Speech output is unavailable on this device.” (both packages and
+  `app.marmalade.tts` restored; changing `tts_default_synth` alone did not force
+  failure on this ROM). Assistant pending-vision discard and Assistant
+  TTS-unavailable paths are instrumented-only. Accessibility was left disabled
+  after the reinstall needed for the new APKs.

@@ -45,6 +45,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
+| Voice safety | Implemented, device-verified + instrumented | `VoiceConsentPolicy` (`core/voice/VoiceSafety.kt`) is shared by Live and the assistant: hands-free cloud auto-approval covers only non-vision text, and spoken “yes”/transcripts never approve a pending vision card. Backgrounding or leaving discards pending in-memory vision; backgrounding Live pauses and ignores late TTS completion; backgrounding the assistant clears Speaking, stops TTS and suspends spoken replies. Microphone revocation on START/RESUME ends an active voice session/dictation, and TTS unavailable/error ends the session with a visible notice. `SpeechPlayback` ignores stale callbacks, stops on partial `speak` failure and reports empty chunks as errors. Device-verified on the RMX5250 (Android 16) on 2026-12-20: Live background pause/resume and pending camera-frame vision discard with notice/camera release; Assistant background from Listening/Speaking showing “Live mode paused” and resuming to Listening; OS `RECORD_AUDIO` revocation fail-closed via process restart (permission restored); Live TTS unavailability by temporarily disabling both TTS packages then restoring them (visible “Speech stopped unexpectedly”/“Speech output is unavailable” notices). Assistant pending-vision discard and Assistant TTS-unavailable paths are instrumented-tested. |
 | Wake word (“Hey Lucent”) | Implemented, device-verified | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off “Hey Lucent” detection, locked “Unlock to continue” with no capture, unlocked overlay wake-listen, on-device-STT fail-closed notice, other-app-mic and open-assistant pausing, Privacy Hub mic revoke stopping the service, and no audio/transcript files. Successful on-device recognition, live-call pausing and false-accept rate in noise remain unverified. |
 | Live camera preview | Implemented, device-verified | CameraX front/rear viewfinder inside the Live sheet, gated by the camera consent ledger and Android runtime permission. The “Ask what camera sees” button captures one on-demand frame (`ImageCapture`), encodes an ephemeral JPEG in memory and pauses for a separate one-time cloud vision approval. Declining discards the frame; nothing is recorded, stored or uploaded without approval. Device-verified: preview controls, app consent → Allow once, capture → consent card → Keep local discard, ONCE re-prompt after closing the preview, and an approved one-frame send returning a real Gemini visual reply (2026-12-20) with no persisted frame markers. |
 | Live screen sharing | Implemented, device-verified | The share switch attaches a bounded Accessibility text snapshot plus one in-memory screenshot to the next turn. With cloud ready, the turn pauses for the same per-request vision consent card; otherwise it returns a local text reply with an honest screenshot note. No pixel stream. |
@@ -309,6 +310,24 @@ snapshot plus screenshot to the next turn (still gated by the same per-request
 vision card). Leaving the screen stops the recognizer, TTS and camera; an ONCE
 camera grant is consumed, and any pending visual payload is discarded.
 
+Voice safety is owned by the screens and a single pure policy:
+
+- `VoiceConsentPolicy` is shared by Live and the assistant. Hands-free cloud
+  auto-approval covers non-vision text only; a spoken “yes”/transcript never
+  approves a pending vision card.
+- Backgrounding Live pauses the session, clears speech/partial transcript state,
+  discards any pending in-memory vision card with a notice, and ignores late TTS
+  completion callbacks so a stale callback cannot reopen the microphone.
+- Backgrounding the assistant stops TTS, clears `voiceSpeaking`/partials, suspends
+  the spoken-reply effect and discards any pending in-memory vision card; leaving
+  the assistant also discards pending vision. Text-only consent cards remain for
+  an explicit tap.
+- START/RESUME checks the microphone permission; revocation ends an active voice
+  session or dictation with an inline notice. On Android 16 an OS revocation also
+  kills the app process, so relaunch starts with no active session.
+- TTS unavailable/error ends the session with a visible notice instead of leaving
+  the sheet stuck in Speaking.
+
 **Alpha limitations:** Android's speech service may use the network and may vary
 by device. There is no bidirectional Gemini Live audio bridge or 45+ language
 translation; turn-taking is sequential. Barge-in is an explicit tap that stops
@@ -443,7 +462,11 @@ sequenceDiagram
   baseline of the latest reply, so existing history is never replayed. Markdown
   is flattened by `speechText` (labels are read, URLs and formatting markers are
   not), and long replies are split by `chunkForSpeech` so engine input limits do
-  not truncate the answer. Nothing is written to disk.
+  not truncate the answer. Nothing is written to disk. `SpeechPlayback` ignores
+  stale `onDone`/`onError` callbacks after stop, release or a newer utterance,
+  stops the engine and clears completion when a chunk's `speak` fails partway
+  through, and surfaces empty speech text as an error; the voice loop ends with a
+  visible notice when TTS is unavailable or errors.
 - **Message tools:** a shared `MessageActions` row sits under both Chat and
   Digital Assistant bubbles. **Copy** writes the raw message to the system
   clipboard (Lucent does not retain the copy). **Speak/Stop** appears only on
@@ -553,7 +576,10 @@ also fails closed because `canUse()` checks both.
 
 Hands-free voice auto-approval applies only to non-vision text turns; a
 screenshot, camera frame or attachment always produces an on-screen consent card
-even when **Hands-free cloud sends** is enabled.
+even when **Hands-free cloud sends** is enabled. Spoken transcripts (including
+“yes”) never approve a pending vision card, and backgrounding/leaving discards
+the pending in-memory image. A revoked microphone ends an active voice session
+or dictation, and TTS unavailable/error ends the session with a visible notice.
 
 ### 5.3 Cloud context filtering
 
@@ -1115,9 +1141,11 @@ demand. Flashlight uses a confirmed `CameraManager.setTorchMode`; Wi-Fi/mobile
 data open `Settings.Panel` when resolvable and Bluetooth/hotspot/location/airplane
 mode open Settings pages with explicit “tap the switch, nothing was changed”
 guidance. On the RMX5250 (Android 16), `assembleDebug`,
-`assembleDebugAndroidTest`, 180 JVM tests, 22 instrumented tests via
+`assembleDebugAndroidTest`, then-current 180 JVM tests, 22 instrumented tests via
 `am instrument` (including decline/approve/no-persistence and blocked-screenshot
-vision tests) and `lintDebug` (0 errors, 6 warnings) passed. Device-verified: a
+vision tests) and `lintDebug` (0 errors, 6 warnings) passed; the later
+2026-12-20 voice safety pass brought these to 185 JVM and 31 instrumented tests.
+Device-verified: a
 real Gemini `gemini-3.5-flash-lite` screen screenshot was sent after **Send image
 once** and produced a screen description; camera capture → vision consent → **Keep
 local** discarded the frame and ONCE re-prompted; torch toggled on/off; the Wi-Fi
@@ -1129,6 +1157,27 @@ sent to real Gemini and returned visual replies with no persisted image markers
 in app files, logs or extra attachments. A real relay upstream with images and
 direct radio toggles remain unverified/not implementable; screen
 touch/scroll/pinch automation is deferred.
+
+The 2026-12-20 voice safety pass added `VoiceConsentPolicy`
+(`core/voice/VoiceSafety.kt`) shared by Live and the assistant, pending-vision
+discard on background/leave, Assistant background TTS cleanup and late-TTS
+guards, microphone-revocation handling on START/RESUME, TTS unavailable/error
+session ending with a visible notice, and `SpeechPlayback` stale-callback/partial-
+failure/empty-chunk hardening. On the RMX5250 (Android 16),
+`assembleDebug`, `assembleDebugAndroidTest`, 185 JVM tests, 31 instrumented tests
+via explicit `am instrument` with wake word off (5 classes: 6 crypto + 4
+lifecycle + 7 consent + 5 chat + 9 voice) and `lintDebug` (0 errors, 6 warnings)
+passed. Device-verified: Live background pause/resume; Live pending
+camera-frame vision card under hands-free cloud sends ON did not auto-send and
+was discarded on Home with the discard notice and camera release; Assistant
+background during Listening and Speaking showed “Live mode paused” and resumed
+to Listening; revoking `RECORD_AUDIO` in Android Settings killed the process and
+relaunch showed no active voice session (permission restored); temporarily
+disabling both installed TTS packages made Live end with “Speech stopped
+unexpectedly. Start a new session when you're ready.” and “Speech output is
+unavailable on this device.” (both packages and `app.marmalade.tts` restored).
+Assistant pending-vision discard and Assistant TTS-unavailable paths are covered
+by instrumented tests rather than device simulation.
 
 ## 11. Acceptance criteria for the alpha
 
@@ -1152,8 +1201,13 @@ touch/scroll/pinch automation is deferred.
   blocked); a vision reply details the one image sent once.
 - Assistant Markdown never shows raw emphasis/fence markers and never triggers a
   remote image fetch; only HTTPS links are clickable.
-- Voice sessions are screen-owned: leaving Live or the assistant stops the
-  recognizer and TTS. Android's microphone and TTS indicators remain authoritative.
+- Voice sessions are screen-owned and fail closed: leaving Live or the assistant
+  stops the recognizer and TTS; backgrounding pauses Live or clears the
+  assistant's Speaking state, and background/leave discards any pending in-memory
+  vision card. Late TTS callbacks are ignored, microphone revocation ends
+  voice/dictation, TTS unavailable/error ends the session with a visible notice,
+  and voice “yes”/hands-free sends never approve vision. Android's microphone and
+  TTS indicators remain authoritative.
 - Wake word stays off unless disclosed and enabled; its audio is memory-only and
   never uploaded; locked devices show “Unlock to continue” without capturing
   command audio; wake-initiated speech recognition is on-device-only and fails

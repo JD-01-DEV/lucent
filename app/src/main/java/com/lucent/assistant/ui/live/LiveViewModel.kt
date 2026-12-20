@@ -20,6 +20,7 @@ import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.MessageRole
 import com.lucent.assistant.core.model.ProcessingKind
 import com.lucent.assistant.core.model.RouteInfo
+import com.lucent.assistant.core.voice.VoiceConsentPolicy
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.voice.VoiceSessionState
@@ -481,6 +482,9 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun onSpeechFinished(success: Boolean) {
+        // A background pause/end clears speechRequest. Ignore any late TTS
+        // callback so a stale completion can never reopen the microphone.
+        if (_state.value.speechRequest == null) return
         if (!success) {
             fail("Speech output stopped unexpectedly. End the session and try again.")
             return
@@ -550,7 +554,11 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                         // Hands-free auto-approval covers sensitive text only;
                         // a screenshot, camera frame or attachment always needs
                         // an explicit on-screen approval.
-                        if (settings.voiceCloudAutoApprove && result.pending.visionKind == null) {
+                        if (VoiceConsentPolicy.canAutoApprovePendingCloud(
+                                handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
+                                pendingVisionKind = result.pending.visionKind
+                            )
+                        ) {
                             val reply = container.orchestrator.approveCloud(
                                 result.pending,
                                 onDelta = { onStreamDelta(it) }

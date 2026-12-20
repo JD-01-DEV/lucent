@@ -105,6 +105,8 @@ import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
+import com.lucent.assistant.core.voice.VoiceConsentDecision
+import com.lucent.assistant.core.voice.VoiceConsentPolicy
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.voice.VoiceSessionState
@@ -244,13 +246,14 @@ fun AssistantScreen(
             }
             val pending = state.pendingCloudConsent
             if (pending != null) {
-                if (settings.voiceCloudAutoApprove && pending.visionKind == null) {
-                    voicePaused = true
-                    viewModel.approveCloudConsent()
-                } else {
-                    voicePaused = true
-                    inlineNotice = if (pending.visionKind != null) {
-                        "This image or screen request needs an explicit tap on its disclosure card. Voice cannot approve vision."
+                voicePaused = true
+                when (VoiceConsentPolicy.voiceTranscriptConsentDecision(
+                    handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
+                    pendingVisionKind = pending.visionKind
+                )) {
+                    VoiceConsentDecision.AutoApproveText -> viewModel.approveCloudConsent()
+                    VoiceConsentDecision.RequireExplicitTap -> inlineNotice = if (pending.visionKind != null) {
+                        VoiceConsentPolicy.VISION_EXPLICIT_TAP_NOTICE
                     } else {
                         "Review the cloud disclosure on screen."
                     }
@@ -353,7 +356,7 @@ fun AssistantScreen(
         it.speaker == AssistantSpeaker.LUCENT && !it.streaming && !it.isError && it.text.isNotBlank()
     }
     VoiceReplyEffect(
-        active = voiceActive,
+        active = voiceActive && !voiceSuspended,
         playback = speech,
         replyId = latestVoiceReply?.id,
         replyText = latestVoiceReply?.text,
@@ -401,10 +404,15 @@ fun AssistantScreen(
     }
 
     // Hands-free cloud: sensitive voice turns are approved automatically when
-    // the global voice setting allows it. The base cloud opt-in still applies.
+    // the global voice setting allows it. The base cloud opt-in still applies,
+    // and hands-free auto-approval never covers a vision payload.
     LaunchedEffect(state.pendingCloudConsent, voiceActive, settings.voiceCloudAutoApprove) {
-        if (voiceActive && settings.voiceCloudAutoApprove &&
-            state.pendingCloudConsent?.visionKind == null && state.pendingCloudConsent != null
+        val pending = state.pendingCloudConsent
+        if (voiceActive && pending != null &&
+            VoiceConsentPolicy.canAutoApprovePendingCloud(
+                handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
+                pendingVisionKind = pending.visionKind
+            )
         ) {
             voicePaused = true
             viewModel.approveCloudConsent()
@@ -448,7 +456,11 @@ fun AssistantScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { VoiceSessionBus.clear("assistant") }
+        onDispose {
+            VoiceSessionBus.clear("assistant")
+            // Leaving the surface discards any pending in-memory image consent.
+            viewModel.discardPendingVision()
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -518,9 +530,33 @@ fun AssistantScreen(
         if (lifecycleOwnerForScreen.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             markAssistantVisible(true)
         }
+        fun stopVoiceIfMicRevoked() {
+            if (!voiceActive && !dictating) return
+            if (container.consentManager.hasSystemPermission(Capability.MICROPHONE)) return
+            if (dictating) {
+                dictating = false
+                viewModel.onInputChange(dictationBase)
+            }
+            if (voiceActive) {
+                voiceActive = false
+                voicePaused = false
+                voiceSuspended = false
+                voiceOnDeviceOnly = false
+                voicePartial = ""
+                voice.cancel()
+                inlineNotice = "Microphone permission was revoked. Voice session ended."
+            } else {
+                inlineNotice = "Microphone permission was revoked. Nothing was captured."
+            }
+            voiceSpeaking = false
+            speech.stop()
+        }
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> markAssistantVisible(true)
+                Lifecycle.Event.ON_START -> {
+                    markAssistantVisible(true)
+                    stopVoiceIfMicRevoked()
+                }
 
                 Lifecycle.Event.ON_STOP -> {
                     // The wake service only pauses while the assistant is
@@ -530,17 +566,24 @@ fun AssistantScreen(
                         dictating = false
                         viewModel.onInputChange(dictationBase)
                     }
+                    // Stopping TTS clears its completion callback; never leave
+                    // the sheet stuck in the Speaking state after backgrounding.
+                    voiceSpeaking = false
+                    speech.stop()
                     if (voiceActive) {
                         voiceSuspended = true
                         voicePaused = true
                         voicePartial = ""
                         voice.cancel()
-                        speech.stop()
+                    }
+                    if (viewModel.discardPendingVision()) {
+                        inlineNotice = "The pending image approval was discarded when Lucent went to the background. Ask again."
                     }
                 }
 
                 Lifecycle.Event.ON_RESUME -> {
                     screenAvailable = ScreenContextProvider.isAvailable() || ScreenAccess.isEnabled(context)
+                    stopVoiceIfMicRevoked()
                 }
 
                 else -> Unit

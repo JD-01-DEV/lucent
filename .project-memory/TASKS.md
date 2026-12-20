@@ -116,8 +116,28 @@ future. Keep this list ordered. Mark done with a date.
       An approved camera-frame upload from the device was completed on
       2026-12-20 with a real Gemini reply (JVM/MockWebServer payload tests also
       pass; no recording/continuous capture exists).
-- [ ] Add a voice-specific regression test for background pause/resume and
-      microphone revocation during an active conversation.
+- [x] (2026-12-20) Add voice safety regression coverage and fixes for
+      background pause/resume, pending vision, microphone revocation and TTS
+      failure. `VoiceSafety.kt` (`VoiceConsentPolicy`) is shared by Live and the
+      assistant so hands-free auto-approval covers non-vision text only and
+      spoken “yes” never approves vision; background/leave discards pending
+      in-memory vision in both surfaces; backgrounding the assistant clears
+      Speaking and suspends voice replies; Live ignores late TTS completion after
+      pause; `SpeechPlayback` filters stale callbacks, stops on partial speak
+      failure and errors on empty chunks; microphone revocation ends an active
+      assistant voice session on START/RESUME. Tests: 5 JVM
+      `VoiceConsentPolicyTest` (185 JVM total) and 9 instrumented
+      `VoiceSafetyInstrumentedTest` (31 instrumented total across 5 classes).
+      Device-verified on RMX5250 (Android 16): Live background pause/resume;
+      pending camera-frame vision card under hands-free cloud sends ON did not
+      auto-send and was discarded on Home with notice/camera release; Assistant
+      background during Listening and Speaking showed “Live mode paused” and
+      resumed to Listening; OS `RECORD_AUDIO` revocation stopped the assistant
+      flow and relaunch showed no active session (permission restored);
+      temporarily disabling both TTS packages produced the visible “Speech
+      stopped unexpectedly”/“Speech output is unavailable” notices and ended the
+      session (packages and `app.marmalade.tts` restored). Assistant
+      pending-vision discard and TTS-unavailable paths remain instrumented-only.
 - [ ] Verify real relay upstream with image forwarding once a server-side
       `GEMINI_API_KEY` is available (mock validation/shape checks and
       JVM/MockWebServer payload tests pass; all three cloud-vision payloads are
@@ -265,8 +285,10 @@ future. Keep this list ordered. Mark done with a date.
       capture itself is now device-verified through the vision consent card.
 - [ ] Exercise approved cloud-vision uploads for an attached image and a Live
       camera frame on a device, and verify real relay upstream image forwarding
-      (screen-screenshot approval is device-verified with Gemini; JVM/MockWebServer
-      payload tests and relay mock validation pass).
+      (completed 2026-12-20 for direct Gemini camera frame and attachment;
+      screen-screenshot approval was device-verified on 2026-12-19;
+      JVM/MockWebServer payload tests and relay mock validation pass; only real
+      relay upstream with images remains open).
 
 ## P1 — product gaps
 

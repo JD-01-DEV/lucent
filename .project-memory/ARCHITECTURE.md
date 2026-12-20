@@ -17,7 +17,8 @@ UI (Compose)
   │           └── ReminderRepository → ReminderScheduler (WorkManager)
   ├── MarkdownText / MarkdownParser (local reply rendering)
   ├── LiveScreen + LiveViewModel (hands-free voice loop)
-  │     └── LiveCameraPreview (CameraX preview + on-demand one-frame capture)
+  │     ├── LiveCameraPreview (CameraX preview + on-demand one-frame capture)
+  │     └── VoiceConsentPolicy (core/voice/VoiceSafety.kt; shared with assistant)
   ├── VoiceSessionBus (phase/mic/TTS indicators)
   ├── WakeWordService (opt-in mic FGS) → WakeWordPolicy / WakeWordRuntime
   │     └── SherpaWakeWordDetector ← bundled sherpa-onnx + assets/wake
@@ -105,9 +106,11 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   screenshots, the assistant tile, the optional over-app host and the opt-in
   wake-word listener. They publish only in-memory state. Voice is a screen-owned
   ViewModel loop, not a background service: `SpeechRecognizer`, `TextToSpeech`
-  and `VoiceSessionBus` status are released when the surface leaves composition.
-  The wake service shares the microphone with the assistant by pausing whenever
-  an assistant surface is STARTED.
+  and `VoiceSessionBus` status are released when the surface leaves composition,
+  and backgrounding pauses Live or clears the assistant's Speaking state, stops
+  TTS, ignores late completion callbacks and discards any pending in-memory
+  vision card. The wake service shares the microphone with the assistant by
+  pausing whenever an assistant surface is STARTED.
 
 ## Key invariants
 
@@ -155,11 +158,18 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
     approval sends one image. Screenshot capture failure, `FLAG_SECURE`, timeout,
     API < 30 or a missing image fails closed to the local text reply with a note,
     never to an image-less vision request. Screenshots, camera frames and decoded
-    attachment JPEGs are held only in memory for the pending request.
+    attachment JPEGs are held only in memory for the pending request and are
+    discarded on decline, backgrounding or leaving the surface.
 15. Direct torch control is confirmed and uses `CameraManager.setTorchMode`.
     Wi-Fi, Bluetooth, hotspot, location, mobile data and airplane mode open
     system panels/Settings pages and disclose that the user must tap the switch;
     Lucent requests no extra radio/location/write-settings permissions.
+16. Voice fails closed: `VoiceConsentPolicy` gates hands-free auto-approval to
+    non-vision text only; late TTS completion after stop/background is ignored;
+    microphone revocation ends active voice/dictation; TTS unavailable/error ends
+    the session with a visible notice and releases audio state; `SpeechPlayback`
+    ignores stale callbacks, stops on partial speak failure and reports empty
+    chunks as errors.
 
 ## State and threading
 
@@ -180,7 +190,11 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   `LiveViewModel` for the vision consent card; leaving the preview/session or
   `ON_STOP` consumes a camera ONCE grant and discards pending frames.
   `AssistantScreen` keeps its own loop state and forwards speech completion back
-  into the recognizer start.
+  into the recognizer start; backgrounding clears `voiceSpeaking`, stops/suspends
+  TTS and discards pending vision (`AssistantViewModel.discardPendingVision`),
+  while START/RESUME ends an active session if `RECORD_AUDIO` was revoked. Both
+  surfaces use `VoiceConsentPolicy` for hands-free/vision decisions; Live ignores
+  late `onSpeechFinished` callbacks once a background pause cleared `speechRequest`.
 - Voice phase, microphone and TTS indicators live in `VoiceSessionBus` and are
   cleared when the owning surface disposes.
 - Wake status, assistant visibility (STARTED lifecycle count) and assistant
@@ -294,7 +308,10 @@ never forced. Power-button and corner gestures remain platform/OEM behavior.
 still flows through the consent ledger and the Android runtime permission.
 `SpeechPlayback` owns one lazy `TextToSpeech` engine per surface, flattens Markdown
 with `speechText`, chunks long replies with `chunkForSpeech`, and only speaks after
-an explicit tap. `MessageActions` is shared by Chat and the Digital Assistant:
+an explicit tap. It tracks the active utterance base id, ignores stale
+`onDone`/`onError` callbacks after stop, replacement or release, stops the engine
+and clears completion if a chunk's `speak` fails partway, and reports empty
+speech chunks as an error. `MessageActions` is shared by Chat and the Digital Assistant:
 Copy uses the system clipboard, Speak/Stop toggles TTS, and Edit truncates the
 thread at the selected user prompt before resubmitting through the existing
 router/streaming path. No audio, speech or clipboard content is written to app

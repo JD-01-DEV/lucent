@@ -193,6 +193,21 @@ Device-testing notes:
   `accessibility_enabled 0` (an empty `settings put` argument is rejected).
 - The shell user cannot read `/data/app`, so verify installed files with
   `adb shell run-as com.lucent.assistant.debug ls -la files` after launch.
+- TTS failure simulation (2026-12-20): changing `tts_default_synth` alone to a
+  nonexistent engine did **not** force failure on this ROM (system fallback).
+  To exercise the unavailable path safely, temporarily disable both installed
+  TTS packages:
+  `adb shell pm disable-user --user 0 app.marmalade.tts` and
+  `adb shell pm disable-user --user 0 com.google.android.tts`, then
+  force-stop/relaunch Lucent. Restore immediately with
+  `adb shell pm enable app.marmalade.tts`, `adb shell pm enable com.google.android.tts`
+  and `adb shell settings put secure tts_default_synth app.marmalade.tts`
+  (verify `settings get secure tts_default_synth`). The shell user cannot disable
+  the individual TTS service components (`SecurityException`).
+- Device state after the 2026-12-20 voice safety pass: both TTS packages enabled
+  and `tts_default_synth=app.marmalade.tts`; microphone and camera advanced
+  permissions granted; wake word off; Accessibility disabled (re-enable before
+  screenshot/screen tests).
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -204,20 +219,22 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-19 after the vision/system-controls
-  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
-- `assembleDebugAndroidTest`: **passed** on 2026-12-19.
-- `testDebugUnitTest`: **passed** on 2026-12-19, **180 tests** across
+- `assembleDebug`: **passed** on 2026-12-20 after the voice safety changes
+  (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebugAndroidTest`: **passed** on 2026-12-20.
+- `testDebugUnitTest`: **passed** on 2026-12-20, **185 tests** across
   router/vision-consent disclosure, cloud providers/URL policy/image payload
   validation, MockWebServer direct SSE and tool loop (including cancellation),
   streaming parsing/requests, local engine and classifier, relay URL policy,
   retention, Markdown, speech text/chunking, Digital Assistant/app
   matcher/reminders/flashlight/system controls, Live visual state, web-search
-  parsing and relevance filtering, Ollama `/api/tags` parsing, and 20 wake tests
-  (gate/pause precedence, locked/unlocked wake turns, on-device fail-closed
-  decisions, runtime visibility/acks, default-off setting, bundled
-  keyword/token consistency).
-- `lintDebug`: **passed** on 2026-12-19 with 0 errors and 6 warnings
+  parsing and relevance filtering, Ollama `/api/tags` parsing, 5
+  `VoiceConsentPolicy` tests (hands-free auto-approval is text-only, vision
+  always requires an explicit tap, notice copy) and 20 wake tests (gate/pause
+  precedence, locked/unlocked wake turns, on-device fail-closed decisions,
+  runtime visibility/acks, default-off setting, bundled keyword/token
+  consistency).
+- `lintDebug`: **passed** on 2026-12-20 with 0 errors and 6 warnings
   (dependency-version suggestions; see the HTML/XML report). The accessibility
   config now has `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"`
   for minSdk 29; no new warning. `ChromeOsAbiSupport` is intentionally disabled
@@ -228,15 +245,38 @@ for normal development.
   (HTTP 400). No request bodies were logged. A real upstream image call was not
   made.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
-  local data. Instead, all **22 instrumented tests** passed on the RMX5250 via
-  `am instrument` on 2026-12-19 (encryption round-trip/tamper/wrong key,
-  attachments, consent scopes and denial, retention and deletion, cloud-consent
-  decline/approve, three new vision tests — screen vision decline sends nothing,
-  approve sends exactly one image and never persists it, blocked screenshot fails
-  closed to local text — plus microphone revoke clearing `wakeWordEnabled` and
-  wipe invoking `cancelWakeWord`), with isolated cache roots and Keystore aliases.
-  Verify app storage after the run with `run-as`; only encrypted app files and
-  normal WorkManager databases remain.
+  local data. Instead, all **31 instrumented tests** passed on the RMX5250 via
+  `am instrument` on 2026-12-20 with wake word off:
+  `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (4),
+  `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest` (5:
+  cloud-consent decline/approve plus three vision tests — screen vision decline
+  sends nothing, approve sends exactly one image and never persists it, blocked
+  screenshot fails closed to local text) and `VoiceSafetyInstrumentedTest` (9:
+  Live hands-free never auto-approves camera vision and spoken “yes” cannot
+  approve; Live background discards pending vision, pauses and ignores late TTS;
+  Live background stops speech and clears partial listening; TTS
+  unavailable/error ends the session with a visible notice; microphone
+  permission error ends the session; hands-free text consent still
+  auto-approves; Assistant pending vision discarded without sending; Assistant
+  text consent left for explicit tap). Isolated cache roots and Keystore
+  aliases. Verify app storage after the run with `run-as`; only encrypted app
+  files and normal WorkManager databases remain.
+- Device UI 2026-12-20 voice safety pass: **verified** on the RMX5250
+  (Android 16): Live background pause/resume; with hands-free cloud sends ON a
+  pending Live camera-frame vision card did not auto-send and going Home
+  discarded it with “The pending image approval was discarded when Lucent went
+  to the background. Ask again.” and released the camera; Assistant background
+  during Listening showed “Live mode paused”, background during Speaking
+  cleared Speaking and showed “Live mode paused”, and tapping resume returned
+  to Listening; revoking `RECORD_AUDIO` through Android Settings killed the app
+  process and relaunch showed no active voice session (fail-closed; permission
+  restored via Settings afterward); temporarily disabling both TTS packages
+  (`app.marmalade.tts`, `com.google.android.tts`) made Live typed input end with
+  “Speech stopped unexpectedly. Start a new session when you're ready.” and
+  “Speech output is unavailable on this device.” Both packages were re-enabled
+  and `tts_default_synth` restored to `app.marmalade.tts`. Assistant
+  pending-vision discard and Assistant TTS-unavailable paths are instrumented
+  only. Accessibility was left disabled after reinstall.
 - Device UI 2026-12-20 vision upload pass: **verified** on the RMX5250
   (Android 16, SDK 36). Live camera frame: camera consent → Allow once →
   preview → **Ask what camera sees** → camera-frame vision card (**Send image

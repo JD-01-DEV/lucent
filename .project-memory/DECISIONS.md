@@ -896,3 +896,40 @@ date, status, context, decision and consequences.
   was closed, and the synthetic test file/gallery entry was deleted. Real relay
   upstream image forwarding remains unverified without a server-side
   `GEMINI_API_KEY`; do not treat this as relay verification.
+
+## D-051 — Voice safety is fail-closed across vision, lifecycle, microphone and TTS
+
+- Date: 2026-12-20
+- Status: accepted (unit and instrumented tests; Live/Assistant flows
+  device-verified on the RMX5250, Android 16)
+- Context: the hands-free review needed regression coverage for backgrounding,
+  microphone revocation, TTS failure and pending vision. Several edge cases were
+  unsafe or ambiguous: backgrounding the assistant during a spoken reply could
+  leave the sheet in Speaking; a pending in-memory vision card could survive a
+  background pause; a late TTS completion callback could reopen the microphone;
+  `SpeechPlayback` could act on stale errors or leave a partially started
+  utterance running; and the hands-free vision rule lived inline in multiple
+  screens.
+- Decision: add pure `VoiceConsentPolicy` in `core/voice/VoiceSafety.kt` as the
+  single rule for both surfaces — hands-free auto-approval covers non-vision
+  text only, and spoken transcripts/“yes” never approve a pending vision card.
+  Backgrounding or leaving Live/the assistant discards pending in-memory vision
+  (text consent stays for explicit tap); Live ignores late TTS completion after
+  pause; the assistant clears Speaking when backgrounded, suspends voice replies
+  and ignores late completion; microphone revocation on START/RESUME ends an
+  active voice session or dictation; TTS unavailable/error ends the voice
+  session with a visible notice; `SpeechPlayback` filters stale callbacks, stops
+  on partial speak failure and reports empty chunks as errors.
+- Why: explicit per-request vision consent and privacy guarantees must not
+  depend on lifecycle timing, stale callbacks or duplicate inline conditions.
+  Failing closed is preferable to a dormant approval card or a stuck voice
+  state.
+- Consequence: backgrounding never auto-approves or sends a pending image, voice
+  can never approve vision by speech, and voice failures release the session and
+  show a notice. The rules are locked in by 5 JVM policy tests and 9
+  instrumented voice-safety tests; device verification covered Live background
+  pause/resume and vision discard, Assistant backgrounding from Listening and
+  Speaking, OS microphone revocation (fail-closed process restart), and Live TTS
+  unavailability simulated by temporarily disabling both installed TTS packages
+  (restored afterward). The Assistant pending-vision and Assistant
+  TTS-unavailable paths remain instrumented-only.
