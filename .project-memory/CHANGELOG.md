@@ -710,3 +710,36 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   failure on this ROM). Assistant pending-vision discard and Assistant
   TTS-unavailable paths are instrumented-only. Accessibility was left disabled
   after the reinstall needed for the new APKs.
+
+## 2026-12-22 — Screen-context privacy device verification
+
+- Device-verified the over-app overlay and screen-context privacy guards on the
+  RMX5250 (Android 16) against a neutral third-party test activity (test content
+  not recorded; no source changes were required):
+  - The overlay opened above a non-Settings app (`Lucent assistant` focused while
+    the third-party activity stayed resumed) with “Over your app · nothing is
+    read unless you ask”.
+  - With cloud enabled, a screen query showed the per-request vision consent
+    card; **Keep local** reported “Cloud sharing was declined. Nothing was sent.
+    This request stayed on this device.”
+  - With cloud off, the local reply read 7 elements, showed the password field as
+    `[password field]`, omitted the typed secret entirely, and kept
+    non-password text; the footer notes redaction, own-UI exclusion and
+    raw-data discard.
+  - A 300-node test layout verified truncation: 171 elements returned plus “The
+    snapshot was truncated to protect memory and privacy.” Bounds are collected
+    in the ephemeral snapshot but not surfaced in UI.
+  - `screencap` with the overlay visible was black except the status bar
+    (`FLAG_SECURE`); a full-screen Lucent query read no other window (own-UI
+    exclusion).
+  - Investigated an apparent “Screen off” indicator during `uiautomator` dumps:
+    the dump command temporarily detaches the enabled accessibility service on
+    this ROM (~1.4 s); logs showed attach and UI state true, so the indicator is
+    accurate. Temporary debug logging was reverted.
+- Restored device state: cloud assistance on, Accessibility off/unbound,
+  temporary neutral test APK uninstalled, `adb reverse` and local test server
+  removed, wake word off, TTS unchanged. Build/test/lint counts remain the
+  prior verified run (see the December 20 entries above); a debug APK was
+  rebuilt from the clean tree.
+- Remaining gap: screen-context/overlay behavior above a secure keyguard
+  (requires a temporary lock credential).

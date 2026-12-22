@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-20
+Last updated: 2026-12-22
 
 ## Workspace
 
@@ -370,6 +370,19 @@ for normal development.
   audio/transcript files, and all 19 instrumented tests via `am instrument`.
   Live-call pause on device, successful on-device recognition and false-accept
   rate in noise remain pending; the wake feature was left off.)*
+  *(2026-12-22: the screen-context privacy pass verified over-app overlay above
+  a neutral third-party test activity, per-request vision consent **Keep
+  local** sending nothing, local password redaction (`[password field]`, secret
+  absent), 300-node snapshot truncation at 171 elements with the truncation
+  notice, `FLAG_SECURE` overlay screenshot failure (only status-bar pixels
+  non-black) and own-UI exclusion when Lucent is full-screen. The temporary
+  neutral test APK, `adb reverse` and local HTTP server were removed afterward;
+  cloud assistance restored to on, Accessibility off/unbound, wake word off,
+  TTS unchanged. Note: on this ROM an `uiautomator dump` temporarily detaches
+  the enabled accessibility service (~1.4 s), so Lucent's screen indicator can
+  read off during/just after a dump even though it is bound; verify with logs
+  or `dumpsys accessibility`, not a dump taken mid-capture. Keyguard behavior
+  remains unverified.)*
 - Relay runtime: **verified** on 2026-12-05 as listed above. The Android
   client-to-relay path was exercised in mock mode for general and sensitive
   requests; no real relay upstream key was configured.

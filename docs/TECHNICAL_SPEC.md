@@ -50,7 +50,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Live camera preview | Implemented, device-verified | CameraX front/rear viewfinder inside the Live sheet, gated by the camera consent ledger and Android runtime permission. The “Ask what camera sees” button captures one on-demand frame (`ImageCapture`), encodes an ephemeral JPEG in memory and pauses for a separate one-time cloud vision approval. Declining discards the frame; nothing is recorded, stored or uploaded without approval. Device-verified: preview controls, app consent → Allow once, capture → consent card → Keep local discard, ONCE re-prompt after closing the preview, and an approved one-frame send returning a real Gemini visual reply (2026-12-20) with no persisted frame markers. |
 | Live screen sharing | Implemented, device-verified | The share switch attaches a bounded Accessibility text snapshot plus one in-memory screenshot to the next turn. With cloud ready, the turn pauses for the same per-request vision consent card; otherwise it returns a local text reply with an honest screenshot note. No pixel stream. |
 | Image input | Implemented, device-verified | Photo-picker image is encrypted on device. On demand, an approved vision request decrypts/decodes it into one ephemeral JPEG in memory and sends it for that request only; with cloud off/unconfigured it stays unprocessed because there is no on-device vision model. Device-verified 2026-12-20: an approved neutral synthetic image returned a correct real Gemini answer while the original stayed encrypted and unmodified. |
-| Screen context | Implemented, device-verified | Accessibility snapshot (password redaction, bounded nodes/bytes/depth, own-package exclusion) plus one in-memory screenshot on Android 11+ (`canTakeScreenshot`, window-specific API on Android 14+). Screenshot failure or `FLAG_SECURE` fails closed to the local text reply with a note. Cloud vision is offered only through a separate one-time consent card. See §4.3 and §9. |
+| Screen context | Implemented, device-verified | Accessibility snapshot (password redaction, bounded nodes/bytes/depth, own-package exclusion) plus one in-memory screenshot on Android 11+ (`canTakeScreenshot`, window-specific API on Android 14+). Screenshot failure or `FLAG_SECURE` fails closed to the local text reply with a note. Cloud vision is offered only through a separate one-time consent card. Device-verified on the RMX5250 (Android 16) on 2026-12-22: overlay above a non-Settings third-party app, password field redacted (`[password field]`) with the typed secret absent, a 300-node layout truncated to 171 elements with the truncation notice, `FLAG_SECURE` blocking screencap, own-UI exclusion when Lucent is full-screen, and the per-request vision consent **Keep local** path sending nothing. Keyguard behavior remains unverified. See §4.3 and §9. |
 | Device controls | Implemented, device-verified | Torch is toggled through `CameraManager.setTorchMode` after the confirmation card (device-verified on/off). Wi-Fi and mobile data open the closest system panel; Bluetooth, hotspot, location and airplane mode open their Settings pages, with guidance that the user must tap the switch and nothing was changed automatically. Device-verified: Wi-Fi panel opened, `wifi_on` stayed 0. Apps cannot directly toggle those radios on modern Android. |
 | Digital Assistant | Implemented, device-verified | Full-screen assistant surface, deterministic on-device parser, Android assistant role, Quick Settings tile, app/Settings/camera/search launch, ambiguity chooser, confirmed reminders/alarms/timers/navigation/dialer, private reminder notifications with Done/Snooze. See §4.6. |
 | Gemini Nano | Adapter seam only | `GeminiNanoEngine.isAvailable()` is intentionally `false`; no preview SDK pinned. |
@@ -977,7 +977,9 @@ sends at most one ephemeral image for that turn.
    (`FLAG_SECURE`), timed-out or otherwise blocked captures fail closed to the
    local text reply with `screenshotNote`. Wait for the accessibility service to
    bind after enabling it, and re-enable it after reinstall on devices that
-   disable it.
+   disable it. Overlay over a non-Settings app, third-party password redaction,
+   truncation, own-UI exclusion and `FLAG_SECURE` were device-verified on
+   2026-12-22; keyguard behavior remains unverified.
 2. **No Nano model:** adapter is a seam only.
 3. **Vision is one-shot cloud vision only:** there is no on-device vision model,
    no continuous screen/camera analysis, no video, and no multi-image request
@@ -1053,6 +1055,23 @@ the Lucent window was drawn above it; typing and a Gemini reply, inline mic scop
 Live listening/stop, the photo picker round-trip, screen-context capture (28
 Settings elements, local-only) and back-to-Settings all passed. With the setting
 off, invocation reopened the in-Lucent sheet and started no overlay service.
+The 2026-12-22 screen-privacy pass verified the same build against a neutral
+third-party test activity on the RMX5250 (Android 16; test content not recorded):
+the overlay opened above a non-Settings app while it stayed the resumed activity;
+with cloud enabled the per-request vision consent card appeared and **Keep
+local** sent nothing; with cloud off the local reply read 7 elements with the
+password field shown as `[password field]` and the typed secret absent; a
+300-node test layout returned 171 elements plus “The snapshot was truncated to
+protect memory and privacy.”; `screencap` while the overlay was visible was
+black except the status bar (`FLAG_SECURE`); and a full-screen Lucent screen
+query read no other window (own-UI exclusion). Bounds are collected in the
+ephemeral snapshot but are not exposed in UI. The temporary test APK, `adb
+reverse` and local test server were removed afterward and cloud assistance was
+restored to on with Accessibility disabled. An apparent “Screen off” indicator
+during `uiautomator` dumps was an artifact of the dump command temporarily
+detaching the accessibility service on this ROM (~1.4 s); the UI state flow
+tracked attach/detach correctly.
+
 The 2026-12-12 Live pass device-verified the floating dark sheet, state-aware
 waveform (Ready, Listening, Speaking, Muted), consent-gated microphone start,
 mute/unmute, typed turns with spoken replies, tap-to-interrupt returning Speaking

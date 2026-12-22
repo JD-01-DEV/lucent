@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-20
+Last updated: 2026-12-22
 
 ## One-line status
 
@@ -84,6 +84,39 @@ temporarily disabling both installed TTS packages made Live end with “Speech
 stopped unexpectedly” / “Speech output is unavailable on this device.” (both
 packages and `app.marmalade.tts` restored afterward). Assistant pending-vision
 discard and the full voice safety matrix are also covered by instrumented tests.
+
+The 2026-12-22 screen-context privacy pass verified the overlay and capture
+guards on the RMX5250 (Android 16) against a neutral third-party test activity
+(no user credentials or real apps involved; test content not recorded):
+- The over-app overlay opened above the third-party app (`Lucent assistant`
+  focused while the third-party activity stayed resumed) with the header “Over
+  your app · nothing is read unless you ask”. With cloud enabled, the screen
+  query showed the per-request vision consent card; **Keep local** produced
+  “Cloud sharing was declined. Nothing was sent. This request stayed on this
+  device.” and nothing was sent.
+- With cloud off, the screen query read the third-party activity locally (7
+  elements), redacted its password field as `[password field]`, omitted the
+  typed secret entirely, and kept non-password visible text; the footer notes
+  password redaction, own-UI exclusion and raw-data discard.
+- A 300-node neutral test layout verified snapshot truncation: the reply
+  reported 171 visible interface elements and included “The snapshot was
+  truncated to protect memory and privacy.” (bounded by the 220-node / 32 KB
+  caps). Bounds are collected in the ephemeral snapshot via `getBoundsInScreen`
+  but are not displayed or acted on in this build, so no bounds UI is exposed.
+- With the overlay visible, `screencap` produced a black 720×1570 image except
+  the status bar (non-black bounds `(48,24)–(677,57)`), confirming `FLAG_SECURE`
+  on the overlay. While Lucent itself was full-screen, a screen query replied
+  “No other app window could be read…”, confirming Lucent never captures its
+  own UI.
+- A reported “Screen off” indicator during `uiautomator` dumps was traced to the
+  dump command temporarily detaching the accessibility service on this ROM
+  (~1.4 s); logs showed attach and the UI state flow both true, so Lucent's
+  indicator is accurate. Temporary logging was reverted; no source changes were
+  needed. Device state was restored afterward (cloud assistance on, Accessibility
+  off/unbound, temporary test app uninstalled, `adb reverse` and test server
+  removed, wake word off, TTS unchanged). Build/test/lint counts remain the
+  2026-12-20 verified run (185 JVM tests, 31 instrumented tests, lint 0 errors /
+  6 warnings); a debug APK was rebuilt from the clean tree for this pass.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
@@ -230,8 +263,9 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   bridge, power-button
   assistant invocation (OEM-reserved on the test device), Quick Settings tile
   behavior above a secure keyguard (the test device has no secure lock
-  credential), system camera capture/return, password redaction on a real
-  third-party screen, overlay over a non-Settings app or above a secure keyguard,
+  credential), system camera capture/return, overlay or screen-context behavior
+  above a secure keyguard (overlay over a non-Settings app and third-party
+  password redaction are now device-verified; 2026-12-22),
   relay auth/TLS/rate limiting, real Nano/on-device vision/OAuth/AISeal,
   localization, release signing, Wi-Fi/Bluetooth/hotspot/location/mobile-data/
   airplane-mode direct toggling (blocked by Android; app guides the user), and
@@ -989,9 +1023,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose
    recognizer service binds (the RMX5250 fails closed).
-3. Verify password redaction and bounds on a real third-party screen, and
-   exercise the overlay over a non-Settings app and above a secure keyguard if a
-   temporary credential is permitted.
+3. Verify screen-context/overlay behavior above a secure keyguard if a
+   temporary credential is permitted (overlay over a non-Settings app,
+   third-party password redaction, truncation, own-UI exclusion and
+   `FLAG_SECURE` were device-verified on 2026-12-22).
 4. System camera capture/return and torch failure guidance on
    camera-in-use/blocked OEM hardware (voice regression coverage for background
    pause/resume, microphone revocation and TTS failure was completed on

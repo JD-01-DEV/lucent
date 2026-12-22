@@ -225,8 +225,11 @@ from **Hands-free cloud sends**.
 - Over-app screen capture hides Lucent's overlay for the explicit read. A user may
   see a brief flash of the app underneath, and an OEM may gate or hide overlay
   windows differently. There is still no background capture, shortcut trigger or
-  area selection; password redaction on a real third-party screen and keyguard
-  behavior remain unverified. Screenshots require Android 11+; protected,
+  area selection; overlay over a non-Settings app and password redaction on a
+  third-party screen were device-verified on 2026-12-22 (redacted value,
+  truncated long snapshots, own-UI excluded, `FLAG_SECURE` verified), while
+  keyguard
+  behavior remains unverified. Screenshots require Android 11+; protected,
   timed-out or otherwise unavailable captures fail closed to the local text note.
 - Vision is one-shot cloud vision only: there is no on-device vision model, no
   continuous analysis, no video and no multi-image request from the app. An

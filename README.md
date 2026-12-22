@@ -10,11 +10,13 @@ explicit, revocable exception.
 
 > **Alpha status:** the debug APK builds, 185 JVM tests pass and 31 instrumented
 > tests pass on device, and a broad feature pass has run on a physical Android
-> 16 device as of 2026-12-20, including real Gemini and OpenRouter output through
+> 16 device as of 2026-12-22, including real Gemini and OpenRouter output through
 > optional direct API keys, real one-shot Gemini vision (screen screenshot,
 > on-demand Live camera frame and encrypted attachment) after explicit
 > per-request consent, voice safety checks (background pause/discard, microphone
-> revocation fail-closed and TTS-unavailable handling), flashlight/system
+> revocation fail-closed and TTS-unavailable handling), screen-context privacy
+> checks (overlay above a third-party app, password redaction, snapshot
+> truncation, own-UI exclusion and `FLAG_SECURE`), flashlight/system
 > control guidance, local Ollama models with an installed-model picker, unload on
 > switch, Reasoning Markdown and an opt-in local web-search tool, streaming
 > replies, Markdown-rendered replies, the curated model picker, the frosted-glass
@@ -189,7 +191,10 @@ capture, then restored. Raw window data is never persisted. If cloud is enabled,
 configured and online, a screen question stops for a separate one-time vision
 card: **Send image once** attaches one ephemeral in-memory screenshot to that
 final request only; **Keep local** sends nothing. A failed or protected
-screenshot falls back to the local text reply with a note.
+screenshot falls back to the local text reply with a note. Device-verified on a
+physical Android 16 device over a non-Settings app: the overlay stays above the
+app, the password field is redacted, long snapshots are truncated, Lucent never
+captures its own UI, and `FLAG_SECURE` keeps overlay pixels out of screenshots.
 
 ### Wake word (“Hey Lucent”)
 

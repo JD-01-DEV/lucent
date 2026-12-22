@@ -78,9 +78,20 @@ future. Keep this list ordered. Mark done with a date.
       by hiding the overlay only for that explicit capture. Device-verified over
       Settings (typing/Gemini reply, chips, mic scope, Live, photo picker, 28
       screen elements, back/close) and the in-app fallback; 96 tests, 0 lint errors.
-- [ ] Verify the overlay over a non-Settings app, password redaction on a real
-      third-party screen, and keyguard behavior if a temporary credential is
-      permitted.
+- [x] (2026-12-22) Verify screen-context privacy on the RMX5250 (Android 16)
+      against a neutral third-party test activity (test content not recorded):
+      the overlay opened over a non-Settings app with “Over your app · nothing
+      is read unless you ask”; cloud-enabled query showed the per-request vision
+      consent card and **Keep local** sent nothing; cloud-off query read 7
+      elements locally with the password field shown as `[password field]`, the
+      typed secret absent and non-password text intact; a 300-node test layout
+      returned 171 elements with the truncation notice; `screencap` while the
+      overlay was visible was black except the status bar (`FLAG_SECURE`); a
+      full-screen Lucent query read no other window (own-UI exclusion). Bounds
+      are captured via `getBoundsInScreen` but not exposed in UI. No source
+      changes were required; device state restored and the temporary test app,
+      reverse and local test server removed. Keyguard behavior remains
+      unverified (needs a temporary lock credential).
 - [x] (2026-12-09) Add Android-default STT/TTS and per-message Copy/Edit/Speak
       tools to Chat and the Digital Assistant. Voice uses the system
       `SpeechRecognizer`; speech uses the system `TextToSpeech` engine and stores

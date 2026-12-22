@@ -237,7 +237,12 @@
   per-app Display over other apps grant; without it, the in-Lucent sheet is the
   fallback. Keep `PendingIntent` BAL opt-in for bridge/picker/settings launches
   and do not add `startActivity` directly from the service. The overlay is
-  `FLAG_SECURE`; verify it with `uiautomator`, not screenshots.
+  `FLAG_SECURE`; verify it with `uiautomator`, not screenshots. Device-verified
+  on 2026-12-22 over a neutral third-party test activity: overlay above a
+  non-Settings app, per-request vision consent decline sends nothing, password
+  field redacted and typed secret absent, 300-node layout truncated (171
+  elements + notice), `FLAG_SECURE` blocks screencap, and own-UI exclusion when
+  Lucent is full-screen. Keyguard behavior remains unverified.
 - **Voice is turn-based, not Gemini Live:** the app uses Android STT/TTS and does
   not stream audio to the relay. Barge-in is a tap that stops speech; the
   recognizer stays off during TTS to avoid echo. The recognizer may be
