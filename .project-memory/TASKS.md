@@ -279,7 +279,28 @@ future. Keep this list ordered. Mark done with a date.
       relevance filtering for Google News results with a fallback, and fixed
       cancellation so Stop closes an in-flight search or follow-up HTTP call
       (two MockWebServer tests). 148 JVM tests pass.
-- [ ] Add per-message "delete this message"/"delete this conversation" actions.
+- [x] (2026-12-23) Add per-message and per-conversation deletion, conversation
+      rename/export, and permission-denial “Open settings” polish. Chat messages
+      have a confirmed **Delete** (Assistant’s shared row omits it); the history
+      sheet’s conversation overflow has **Rename**, **Export** and confirmed
+      **Delete**. Deleting cancels in-flight generation/streaming, clears pending
+      cloud consent/first-cloud disclosure, removes an emptied thread, resets the
+      active view/composer/pending attachment, and deletes encrypted attachments
+      no longer referenced anywhere. `ChatRepository` persists rename/delete/
+      message-delete; titles normalize to 80 chars. Export builds in memory via
+      `ChatExporter` in Markdown (`.md`), JSON (`.json`) and plain text (`.txt`),
+      excludes reasoning and streaming placeholders, includes attachment metadata
+      only, warns that the export is unencrypted, and hands it to Android’s share
+      sheet with no file/storage permission and no new network path. Permission
+      denials now show **Open settings** in Chat, Live, Assistant (in-app and
+      overlay), Settings wake-word notice and Privacy Hub, with permanent-denial
+      copy. Added `ChatExportTest` (6), `ChatMaintenanceTest` (3),
+      `PermissionNoticeTest` (2) — 208 JVM tests total — and
+      `ChatManagementInstrumentedTest` (4) — 43 instrumented tests across 7
+      classes. Offline build/AndroidTest assemble, tests and lint (0 errors,
+      6 existing warnings) pass; the RMX5250 UI check opened the conversation
+      menu and export/rename dialogs without modifying saved chats. Encrypted
+      export with a user passphrase remains the separate P2 item below.
 - [ ] Verify accessibility service is not used for automation and document the
       review.
 - [ ] Replace the privacy-policy outline placeholders and obtain legal review.
@@ -337,7 +358,10 @@ future. Keep this list ordered. Mark done with a date.
 ## P2 — scale and operations
 
 - [ ] Consider Room/SQLCipher if archives outgrow JSON.
-- [ ] Add encrypted export/portability with user-held passphrase.
+- [ ] Add encrypted export/portability with user-held passphrase. (Plain
+      unencrypted Markdown/JSON/plain-text share-sheet export shipped
+      2026-12-23 with an explicit warning; this item remains for
+      passphrase-encrypted export.)
 - [ ] Add a formal threat model review and third-party security assessment.
 - [ ] Add CI (build, tests, lint, secret scanning, memory validator).
 - [ ] Add Play Store data-safety draft and privacy-policy publication.

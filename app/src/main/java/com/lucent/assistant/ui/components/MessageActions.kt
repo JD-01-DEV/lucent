@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
@@ -55,8 +56,10 @@ fun MessageActions(
     onCopy: () -> Unit,
     onEdit: () -> Unit,
     onSpeak: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
     Row(
         modifier = modifier.heightIn(min = 28.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -84,6 +87,35 @@ fun MessageActions(
                 onClick = onSpeak
             )
         }
+        if (onDelete != null) {
+            MessageAction(
+                label = "Delete",
+                icon = Icons.Outlined.Delete,
+                highlighted = false,
+                onClick = { confirmDelete = true }
+            )
+        }
+    }
+    if (confirmDelete && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete message?") },
+            text = {
+                Text(
+                    "This removes the message from this device. If it had an encrypted attachment that " +
+                        "nothing else uses, that attachment is deleted too. This cannot be undone."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDelete()
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

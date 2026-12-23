@@ -42,6 +42,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.privacy.isPermissionPermanentlyDenied
+import com.lucent.assistant.core.privacy.openAppSettings
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.voice.VoicePhase
@@ -114,7 +116,15 @@ fun LiveScreen(
                 startSessionNow()
             }
         } else {
-            localNotice = "Microphone permission is required for a voice conversation."
+            val permanentlyDenied = isPermissionPermanentlyDenied(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            )
+            localNotice = if (permanentlyDenied) {
+                "Microphone permission is required for a voice conversation. Android will not ask again; enable it in settings."
+            } else {
+                "Microphone permission is required for a voice conversation."
+            }
         }
     }
 
@@ -332,7 +342,8 @@ fun LiveScreen(
         onDismissNotice = {
             localNotice = null
             viewModel.dismissNotice()
-        }
+        },
+        onOpenAppSettings = { openAppSettings(context) }
     )
 
     Box(

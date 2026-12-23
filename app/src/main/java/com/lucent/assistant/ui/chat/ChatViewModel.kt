@@ -24,6 +24,8 @@ import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.MessageRole
 import com.lucent.assistant.core.model.ProcessingKind
 import com.lucent.assistant.core.model.RouteInfo
+import com.lucent.assistant.core.model.normalizeThreadTitle
+import com.lucent.assistant.core.model.orphanAttachmentIds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,6 +132,146 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 historyOpen = false
             )
         }
+    }
+
+    /**
+     * Renames a conversation in place. The encrypted archive is updated too,
+     * even if history saving was switched off after the thread was created.
+     */
+    fun renameThread(threadId: String, newTitle: String) {
+        val title = normalizeThreadTitle(newTitle) ?: return
+        val current = _state.value
+        val target = current.threads.firstOrNull { it.id == threadId }
+            ?: current.activeThread?.takeIf { it.id == threadId }
+        _state.update { state ->
+            state.copy(
+                threads = state.threads.map { thread ->
+                    if (thread.id == threadId) thread.copy(title = title) else thread
+                },
+                activeThread = if (state.activeThread?.id == threadId) {
+                    state.activeThread.copy(title = title)
+                } else {
+                    state.activeThread
+                }
+            )
+        }
+        if (target != null) {
+            viewModelScope.launch { container.chatRepository.renameThread(threadId, title) }
+        }
+    }
+
+    /**
+     * Deletes one message from the active conversation. Any in-flight
+     * generation and pending cloud consent/disclosure for that turn are
+     * cancelled first. If the thread becomes empty it is removed like a
+     * deleted conversation, and attachments no longer referenced anywhere are
+     * removed from encrypted storage.
+     */
+    fun deleteMessage(messageId: String) {
+        val current = _state.value
+        val thread = current.activeThread ?: return
+        if (thread.messages.none { it.id == messageId }) return
+        generationJob?.cancel()
+        generationJob = null
+        streamingMessageId = null
+        val removedMessages = thread.messages.filter { it.id == messageId || it.streaming }
+        val remainingMessages = thread.messages.filterNot { it.id == messageId || it.streaming }
+        val clearsActiveThread = remainingMessages.isEmpty()
+        val otherThreads = current.threads.filterNot { it.id == thread.id }
+        val updatedThread = thread.copy(
+            messages = remainingMessages,
+            updatedAt = System.currentTimeMillis()
+        )
+        val remainingThreads = if (clearsActiveThread) {
+            otherThreads
+        } else {
+            (otherThreads + updatedThread).sortedByDescending { it.updatedAt }
+        }
+        val pendingToDelete = if (clearsActiveThread) current.pendingAttachment?.id else null
+        _state.update { state ->
+            state.copy(
+                threads = remainingThreads,
+                activeThread = if (clearsActiveThread) null else updatedThread,
+                composer = if (clearsActiveThread) "" else state.composer,
+                pendingAttachment = if (clearsActiveThread) null else state.pendingAttachment,
+                pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
+                actionToConfirm = null,
+                isGenerating = false
+            )
+        }
+        viewModelScope.launch {
+            if (clearsActiveThread) {
+                container.chatRepository.deleteThread(thread.id)
+            } else {
+                container.chatRepository.deleteMessage(thread.id, messageId)
+            }
+            if (clearsActiveThread) container.consentManager.endSession()
+            deleteOrphanAttachments(removedMessages, remainingThreads, pendingToDelete)
+        }
+    }
+
+    /**
+     * Deletes a conversation and its orphaned encrypted attachments. Deleting
+     * the active conversation cancels generation, clears pending state and
+     * resets the composer.
+     */
+    fun deleteThread(threadId: String) {
+        val current = _state.value
+        val thread = current.threads.firstOrNull { it.id == threadId }
+            ?: current.activeThread?.takeIf { it.id == threadId }
+            ?: return
+        val deletingActive = current.activeThread?.id == threadId
+        if (deletingActive) {
+            generationJob?.cancel()
+            generationJob = null
+            streamingMessageId = null
+        }
+        val remainingThreads = current.threads.filterNot { it.id == threadId }
+        val pendingToDelete = if (deletingActive) current.pendingAttachment?.id else null
+        _state.update { state ->
+            state.copy(
+                threads = remainingThreads,
+                activeThread = if (deletingActive) null else state.activeThread,
+                composer = if (deletingActive) "" else state.composer,
+                pendingAttachment = if (deletingActive) null else state.pendingAttachment,
+                pendingCloudConsent = if (deletingActive) null else state.pendingCloudConsent,
+                pendingFirstCloudDisclosure = if (deletingActive) {
+                    null
+                } else {
+                    state.pendingFirstCloudDisclosure
+                },
+                actionToConfirm = if (deletingActive) null else state.actionToConfirm,
+                isGenerating = if (deletingActive) false else state.isGenerating
+            )
+        }
+        viewModelScope.launch {
+            container.chatRepository.deleteThread(threadId)
+            if (deletingActive) container.consentManager.endSession()
+            deleteOrphanAttachments(thread.messages, remainingThreads, pendingToDelete)
+        }
+    }
+
+    /**
+     * Removes encrypted attachment blobs that are no longer referenced by any
+     * remaining thread. Runs only after the thread state was updated.
+     */
+    private suspend fun deleteOrphanAttachments(
+        removedMessages: List<ChatMessage>,
+        remainingThreads: List<ChatThread>,
+        pendingAttachmentId: String? = null
+    ) {
+        val kept = remainingThreads
+            .asSequence()
+            .flatMap { it.messages.asSequence() }
+            .mapNotNull { it.attachment?.id }
+            .toSet()
+        val orphans = buildSet {
+            addAll(orphanAttachmentIds(removedMessages, remainingThreads))
+            pendingAttachmentId?.let { add(it) }
+            removeAll(kept)
+        }
+        orphans.forEach { id -> container.attachmentManager.delete(id) }
     }
 
     fun attachImage(uri: Uri) {

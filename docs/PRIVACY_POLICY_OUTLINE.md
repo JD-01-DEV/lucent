@@ -29,7 +29,14 @@
   on this device.
 - We do not sell data, show ads, use an advertising ID, or train models on your
   content.
-- You can delete chats, activity metadata and attachments at any time.
+- You can delete individual Chat messages, whole conversations, chats, activity
+  metadata and attachments at any time; attachments no remaining conversation
+  uses are removed with their message/conversation.
+- You can export one conversation in Markdown, JSON or plain text through
+  Android’s share sheet. The export is built in memory, excludes provider
+  reasoning and image contents (attachments appear as name/type/size metadata
+  only), and the app warns that the shared copy is unencrypted and outside
+  Lucent’s encrypted storage. Passphrase-encrypted export is not available yet.
 
 ## 3. Data we process
 
@@ -141,6 +148,10 @@ local requirements.]`
   downloaded voice or network use.
 - Clipboard copies: not retained by Lucent; Android and the receiving app control
   the clipboard.
+- Conversation exports: created only when you choose Export/Share, held in memory
+  for the share-sheet handoff and not written to app storage; the unencrypted
+  copy is controlled by Android and the app or person you share it with.
+  Attachment bytes and provider reasoning are not included.
 - Relay logs: `[state actual retention]`; the reference relay is designed for zero
   prompt/image logging and short-lived operational metadata. `[Confirm with
   operator.]` An image approved for cloud vision is processed by the selected

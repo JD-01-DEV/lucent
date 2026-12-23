@@ -46,7 +46,14 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 - **UI** never decides routing. It displays `RouteInfo` and collects consent.
   Assistant text is rendered locally by `MarkdownText`; links open only for
   HTTPS and images are alt text, never remote fetches.
-- **ChatViewModel** owns thread state, persistence and consent-dialog state.
+- **ChatViewModel** owns thread state, persistence and consent-dialog state,
+  including conversation rename, conversation delete, per-message delete and
+  pending consent/disclosure cleanup. Pure helpers live in
+  `core/model/ChatMaintenance.kt` (`normalizeThreadTitle`,
+  `orphanAttachmentIds`); `core/export/ChatExport.kt` formats Markdown/JSON/plain
+  text entirely in memory; `core/privacy/PermissionDenial.kt` centralizes the
+  app-settings intent and permission-notice matching used by Chat, Live,
+  Assistant, Settings and Privacy Hub.
 - **AssistantViewModel** owns the assistant transcript, pending confirmation,
   ambiguity choices, cloud-consent handoff and reminder actions. The same sheet is
   hosted by `MainActivity` (in-app) or by `AssistantOverlayService` over another
@@ -191,7 +198,13 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   and retention.
 - Store reads/writes use a per-store `Mutex` and `Dispatchers.IO`.
 - `ChatViewModel` launches generation in `viewModelScope`; STOP cancels the job and
-  appends a local "stopped" message.
+  appends a local "stopped" message. Deleting a message or conversation cancels
+  generation/streaming, clears pending cloud consent and first-cloud disclosure,
+  updates state, persists through `ChatRepository`, and deletes encrypted
+  attachments only after confirming no remaining thread references their id.
+  Deleting the active conversation or its last message resets the active view,
+  composer and pending attachment. `ChatExporter` runs synchronously in memory;
+  the share sheet is the only handoff.
 - `LiveViewModel` owns the Live voice transcript in memory, calls the same
   `AssistantOrchestrator`, and persists turns only when both history and
   **Save voice conversations** are enabled. It also owns mute/screen-share state
@@ -221,8 +234,11 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 
 - `EncryptedJsonStore`: `"LCNT" | version | IV length | IV | AES-GCM ciphertext`,
   key alias per file, StrongBox when available, AtomicFile replace.
-- `EncryptedAttachmentStore`: one encrypted file per attachment, ID validated.
-- Files live in app-private `filesDir`; backup/device transfer disabled.
+- `EncryptedAttachmentStore`: one encrypted file per attachment, ID validated;
+  `AttachmentManager.delete` removes orphan ciphertext after message/conversation
+  deletion.
+- Files live in app-private `filesDir`; backup/device transfer disabled. Exports
+  are never written to files; they are passed as text to `ACTION_SEND`.
 - `DataLifecycleManager` loads archives before retention, coordinates
   chats/activity/attachment/reminder deletion, cancels reminder work, and performs
   the settings+consent wipe for “Delete all local data”.
@@ -324,11 +340,28 @@ with `speechText`, chunks long replies with `chunkForSpeech`, and only speaks af
 an explicit tap. It tracks the active utterance base id, ignores stale
 `onDone`/`onError` callbacks after stop, replacement or release, stops the engine
 and clears completion if a chunk's `speak` fails partway, and reports empty
-speech chunks as an error. `MessageActions` is shared by Chat and the Digital Assistant:
-Copy uses the system clipboard, Speak/Stop toggles TTS, and Edit truncates the
-thread at the selected user prompt before resubmitting through the existing
-router/streaming path. No audio, speech or clipboard content is written to app
-storage.
+speech chunks as an error. `MessageActions` is shared by Chat and the Digital
+Assistant: Copy uses the system clipboard, Speak/Stop toggles TTS, and Edit
+truncates the thread at the selected user prompt before resubmitting through the
+existing router/streaming path. Chat also passes `onDelete` for a confirmed
+per-message delete; Assistant leaves it unset. No audio, speech or clipboard
+content is written to app storage.
+
+## Conversation actions and export
+
+The Chat history sheet’s `ThreadRow` has an overflow menu for **Rename**,
+**Export** and confirmed **Delete**. Rename normalizes titles (trim/collapse/80
+char cap) and persists through `ChatRepository`. Delete and message delete cancel
+active generation, clear pending cloud consent/disclosure, remove empty threads,
+reset active view/composer/pending attachment and remove orphaned encrypted
+attachments. Export uses `ChatExporter` to build Markdown (`.md`,
+`text/markdown`), JSON (`.json`, versioned `lucent-chat-export` envelope) or plain
+text (`.txt`, `text/plain`) from non-streaming messages with reasoning stripped
+and attachment metadata only. The export dialog warns the copy is unencrypted;
+`ACTION_SEND` receives `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_TITLE` and no file,
+`FileProvider` or network path is added. Permission-denial notices route
+**Open settings** through `PermissionDenial.kt`; the overlay service launches the
+same intent via a PendingIntent (request code 13).
 
 ## Screen capture invocation
 

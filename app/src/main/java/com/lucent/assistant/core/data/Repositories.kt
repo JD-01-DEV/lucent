@@ -99,6 +99,59 @@ class ChatRepository(context: Context, root: File = context.filesDir) : Retentio
         store.delete()
     }
 
+    /**
+     * Renames a persisted thread. Returns false when the thread is absent or
+     * the title is blank; callers update in-memory state separately so this
+     * also works when history saving was switched off after the thread existed.
+     */
+    suspend fun renameThread(threadId: String, title: String): Boolean {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return false
+        val archived = _archive.value.threads.firstOrNull { it.id == threadId } ?: return false
+        if (archived.title == trimmed) return true
+        mutate { current ->
+            current.copy(
+                threads = current.threads.map { thread ->
+                    if (thread.id == threadId) thread.copy(title = trimmed) else thread
+                }
+            )
+        }
+        return true
+    }
+
+    /** Removes a persisted thread and clears it as the active thread if needed. */
+    suspend fun deleteThread(threadId: String): Boolean {
+        val archive = _archive.value
+        val present = archive.threads.any { it.id == threadId } ||
+            archive.activeThreadId == threadId
+        if (!present) return false
+        mutate { current ->
+            current.copy(
+                threads = current.threads.filterNot { it.id == threadId },
+                activeThreadId = current.activeThreadId?.takeIf { it != threadId }
+            )
+        }
+        return true
+    }
+
+    /** Removes one persisted message. Returns true when it existed. */
+    suspend fun deleteMessage(threadId: String, messageId: String): Boolean {
+        val thread = _archive.value.threads.firstOrNull { it.id == threadId } ?: return false
+        if (thread.messages.none { it.id == messageId }) return false
+        mutate { current ->
+            current.copy(
+                threads = current.threads.map { saved ->
+                    if (saved.id != threadId) {
+                        saved
+                    } else {
+                        saved.copy(messages = saved.messages.filterNot { it.id == messageId })
+                    }
+                }
+            )
+        }
+        return true
+    }
+
     override suspend fun purgeOlderThan(months: Int): Int {
         if (months <= 0) return 0
         val cutoff = retentionCutoffMillis(months)

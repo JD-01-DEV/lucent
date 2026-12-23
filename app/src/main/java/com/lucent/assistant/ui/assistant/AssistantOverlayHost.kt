@@ -12,5 +12,6 @@ interface AssistantOverlayHost {
     fun requestMicPermission(onResult: (Boolean) -> Unit)
     fun requestNotificationPermission(onResult: (Boolean) -> Unit)
     fun openScreenSettings()
+    fun openAppSettings()
     fun openLucent()
 }

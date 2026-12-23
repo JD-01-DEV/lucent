@@ -224,11 +224,14 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-23 after the first-cloud disclosure
-  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebug`: **passed** on 2026-12-23 after the chat
+  management/export/permission-denial changes (Gradle 8.10.2, JDK 17, SDK 35),
+  debug APK ~104 MiB (~109 MB).
 - `assembleDebugAndroidTest`: **passed** on 2026-12-23.
-- `testDebugUnitTest`: **passed** on 2026-12-23, **197 tests** across
-  router/vision-consent disclosure, first-cloud disclosure gates
+- `testDebugUnitTest`: **passed** on 2026-12-23, **208 tests** across chat
+  export formats/Markdown-JSON-plain-text sanitization/filenames, chat
+  maintenance title normalization/orphan attachment detection, permission-notice
+  matching, router/vision-consent disclosure, first-cloud disclosure gates
   (general/sensitive/vision/camera, direct-provider notes, cloud-off/offline and
   acknowledged-sensitive per-request consent), CloudGateway first-disclosure
   refusal, cloud providers/URL policy/image payload validation, MockWebServer
@@ -254,13 +257,18 @@ for normal development.
   (HTTP 400). No request bodies were logged. A real upstream image call was not
   made.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
-  local data. Instead, all **39 instrumented tests** passed on the RMX5250 via
-  `am instrument` on 2026-12-23 with wake word off:
+  local data. Instead, all **43 instrumented tests** passed on the RMX5250 via
+  explicit `am instrument` per class on 2026-12-23 with wake word off:
   `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (4),
   `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest` (5:
   cloud-consent decline/approve plus three vision tests — screen vision decline
   sends nothing, approve sends exactly one image and never persists it, blocked
-  screenshot fails closed to local text), `VoiceSafetyInstrumentedTest` (9:
+  screenshot fails closed to local text), `ChatManagementInstrumentedTest` (4:
+  rename persistence and blank rejection; message delete removes orphan
+  attachment and resets emptied active thread/composer/pending attachment;
+  conversation delete keeps shared attachment; deleting thread/message clears
+  pending first-cloud disclosure/cloud consent with zero requests),
+  `VoiceSafetyInstrumentedTest` (9:
   Live hands-free never auto-approves camera vision and spoken “yes” cannot
   approve; Live background discards pending vision, pauses and ignores late TTS;
   Live background stops speech and clears partial listening; TTS
@@ -274,7 +282,22 @@ for normal development.
   Live hands-free never acknowledges or auto-approves sensitive text; Live
   general request sends only after explicit acknowledgement). Isolated cache
   roots and Keystore aliases. Verify app storage after the run with `run-as`;
-  only encrypted app files and normal WorkManager databases remain.
+  only encrypted app files and normal WorkManager databases remain. A single
+  combined multi-class `am instrument` invocation hit a transient
+  `Failed to create directory ... activity.enc.new` crash in the chat-cloud test
+  on this ROM; each class passed when run individually, so use one `am
+  instrument` invocation per class as before.
+- Device UI 2026-12-23 chat management check: **verified** on the RMX5250
+  (Android 16) by installing the debug build and inspecting with `uiautomator`:
+  the conversation history sheet showed per-thread **Conversation actions** with
+  **Rename**, **Export** and **Delete**; the export dialog showed the
+  unencrypted-copy warning, Markdown/JSON/plain-text options with MIME types and
+  the thread title; the rename dialog showed the current title; Chat message
+  actions showed Copy/Edit/Delete and Copy/Speak/Delete. Both dialogs were
+  canceled without changing saved chats. The test APK was uninstalled; original
+  app data remains (cloud on, Gemini direct key preserved, Accessibility off,
+  wake word off, mic/camera granted, TTS unchanged). The permission-denial
+  **Open settings** action was not exercised on device.
 - Device UI 2026-12-23 first-cloud disclosure pass: **verified** on the RMX5250
   (Android 16) against a temporary local mock HTTP endpoint via `adb reverse`
   with neutral synthetic prompts (content not recorded): Chat showed “Before

@@ -974,3 +974,48 @@ date, status, context, decision and consequences.
   Assistant voice-cannot-acknowledge card; temporary provider/server/reverse/test
   APK were removed and original app data restored. Relay server-side testing
   remains deferred by the user.
+
+## D-053 — Chat delete/rename, unencrypted in-memory export and shared permission-denial action
+
+- Date: 2026-12-23
+- Status: accepted (JVM + instrumented tests; UI dialogs/menu checked on the
+  RMX5250, permission-denial button not exercised on device)
+- Context: the P1 list called for per-message and per-conversation delete
+  actions, product polish needed rename and export, and permission denials left
+  the user with no direct path to Android Settings. The P2 list separately asks
+  for encrypted export with a user-held passphrase.
+- Decision: implement all three together without weakening existing privacy
+  boundaries.
+  - **Delete:** Chat message Delete (not exposed in the shared Assistant row)
+    and conversation Delete from the history overflow both confirm first.
+    Deletion cancels generation/streaming, clears pending cloud consent and
+    first-cloud disclosure state, removes an emptied thread, resets active
+    view/composer/pending attachment where appropriate, persists through
+    `ChatRepository`, and deletes encrypted attachments only when no remaining
+    thread references their id. Rename trims/collapses/limits titles to 80
+    characters and rejects blank titles.
+  - **Export:** `ChatExporter` formats one thread in memory as Markdown
+    (`text/markdown`), JSON (`application/json`, versioned envelope) or plain
+    text (`text/plain`), excluding reasoning and streaming placeholders and
+    emitting attachment metadata only. The dialog warns the copy is unencrypted;
+    the app hands it to `ACTION_SEND` with text extras and no file write,
+    `FileProvider`, storage permission or network request. Encrypted
+    passphrase export stays the separate P2 task.
+  - **Permission denial:** a shared `PermissionDenial.kt` provides the
+    app-settings intent, `isPermissionPermanentlyDenied` advisory copy and
+    `permissionNoticeOffersSettings` keyword matching so existing plain-string
+    notices can show **Open settings** without restructuring every state. It is
+    wired into Chat, Live, Assistant (in-app and overlay service) Settings wake
+    notice and Privacy Hub.
+- Why: deletion should leave no orphaned ciphertext and must cancel any pending
+  cloud/vision state before removing the message that held it; export should
+  stay an explicit, warning-labeled action with no implicit persistence or new
+  permissions until passphrase encryption exists; a single settings intent keeps
+  every permission notice consistent.
+- Consequence: per-message/per-conversation cleanup and rename are covered by
+  `ChatExportTest` (6), `ChatMaintenanceTest` (3), `PermissionNoticeTest` (2)
+  and `ChatManagementInstrumentedTest` (4), bringing totals to 208 JVM and 43
+  instrumented tests. The device check verified the conversation menu and
+  export/rename dialogs on the RMX5250 without altering saved chats. Unencrypted
+  export is available now with a clear warning; the encrypted export requirement
+  remains open.

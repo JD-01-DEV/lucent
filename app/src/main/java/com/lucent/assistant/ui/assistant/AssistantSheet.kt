@@ -710,7 +710,8 @@ internal fun AssistantSheetStatus(
 @Composable
 internal fun AssistantInlineNotice(
     message: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     Surface(
         modifier = Modifier
@@ -730,6 +731,15 @@ internal fun AssistantInlineNotice(
                 color = Color(0xFFFFDAD6),
                 modifier = Modifier.weight(1f)
             )
+            if (onOpenSettings != null) {
+                androidx.compose.material3.TextButton(onClick = onOpenSettings) {
+                    Text(
+                        "Open settings",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFFFDAD6)
+                    )
+                }
+            }
             IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp)) {
                 Icon(
                     Icons.Outlined.Close,

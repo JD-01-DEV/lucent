@@ -38,11 +38,14 @@
    placed in a URL, and is cleared when the provider changes.
 9. **No training pipeline.** `trainingOptIn` is reserved and always false.
 10. **Deletion means deletion.** Content deletion removes encrypted chats,
-    activity and attachment ciphertext and refreshes in-memory UI. “Delete all
-    local data” also cancels reminder work, removes `reminders.enc`, deletes the
-    encrypted settings file and consent grants, and returns to onboarding. Fired
-    reminders are the exception only for 24 hours, so notification actions can
-    find them; they are then purged.
+    activity and attachment ciphertext and refreshes in-memory UI. In Chat,
+    deleting a message or conversation cancels in-flight generation/streaming,
+    clears pending cloud consent and first-cloud disclosure state, removes an
+    emptied thread and deletes encrypted attachments only when no remaining
+    message references them. “Delete all local data” also cancels reminder work,
+    removes `reminders.enc`, deletes the encrypted settings file and consent
+    grants, and returns to onboarding. Fired reminders are the exception only for
+    24 hours, so notification actions can find them; they are then purged.
 11. **Assistant commands stay local.** `AssistantCommandParser` runs on-device;
     command text is never sent to a model unless the parser returns
     `AskAssistant`, which then follows the normal router/consent rules. Reminder
@@ -116,6 +119,16 @@
     = false`). Declining sends nothing and keeps the flag false; after
     acknowledgement, sensitive categories and vision still require their own
     per-request consent cards with payloads preserved.
+20. **Export is explicit, in-memory and unencrypted with a warning.** A
+    conversation export runs only when the user chooses **Export** and confirms
+    **Share**. It is formatted in memory (Markdown/JSON/plain text), excludes
+    provider reasoning and streaming placeholders, and includes attachment
+    metadata only — never image bytes. The dialog states that the copy is not
+    encrypted and leaves Lucent’s encrypted storage; the app then hands text to
+    Android’s share sheet without writing a file, requesting a storage
+    permission, using a `FileProvider`, or making a network request itself. The
+    receiving app/person controls the shared plaintext copy. Passphrase-encrypted
+    export remains a separate P2 task.
 
 ## Data categories
 
@@ -133,6 +146,7 @@
 | General | public/how-to questions | Local demo or opt-in cloud after the one-time first-cloud disclosure |
 | Voice transcript | recognized speech, spoken reply text | Memory only by default; encrypted Chat only with history + save-voice enabled; no audio stored |
 | Wake-word audio | 16 kHz PCM16 microphone buffer for “Hey Lucent” detection | Memory only; never stored, logged or uploaded; processed by the bundled on-device model while the opt-in foreground service is listening |
+| Exported conversation | user-chosen Markdown/JSON/plain-text copy of one thread plus attachment metadata | Created in memory only on explicit Export/Share after an unencrypted-copy warning; never written to app storage, never includes reasoning, streaming placeholders or attachment bytes; the share-sheet recipient controls the copy |
 
 ## Consent scopes
 
@@ -164,6 +178,9 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 - Screenshots and camera frames — memory only for one pending request/consent.
   No file, log, activity or chat-history write. `EncodedImage.toString()` redacts
   the base64 payload.
+- Exported conversations — memory only for the in-memory share-sheet handoff;
+  `ChatExporter` writes no file and includes no attachment bytes. Android and the
+  app/person the user shares to control the unencrypted copy.
 - `reminders.enc` — reminder text, trigger time and fired state; encrypted. Only
   an opaque id goes to WorkManager. Fired records are retained for 24 hours so
   notification Done/Snooze survive a process restart, then purged.
@@ -216,6 +233,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 - Privacy Hub: active indicators, permission scopes, revoke, screen access,
   history toggle, training status (locked off), auto-delete, clear activity,
   delete chats, delete all (including reminders), cloud toggle/disclosure.
+- Chat history: per-message confirmed Delete; per-conversation Rename, Export
+  (Markdown/JSON/plain text, unencrypted-copy warning) and confirmed Delete with
+  orphaned encrypted attachments removed. Permission-denial notices across Chat,
+  Live, Assistant, Settings wake word and Privacy Hub offer **Open settings**.
 - Settings: relay origin or direct provider, encrypted key entry/clear, curated
   model dropdown (manual model/base URL for custom endpoints), assistant role
   status/request, open assistant, end session, build/status disclosure.
@@ -277,6 +298,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   training-data provenance is not separately documented (see
   `THIRD_PARTY_NOTICES.md`). Only arm64-v8a devices are supported by the bundled
   runtime.
+- Exported conversations are intentionally unencrypted and leave Lucent’s
+  encrypted storage once the user confirms Share; the share-sheet recipient and
+  Android clipboard/recents may retain or expose the plaintext copy. Encrypted
+  export with a user-held passphrase is not implemented yet (P2).
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
 - Reminder notifications are private on the lock screen, but there is no
@@ -307,6 +332,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
       disk, logs, activity and chat history, discard on decline/leave, and fail
       closed when capture is unavailable? If not, reject.
 - [ ] Does it log prompt/output/screen/audio? If yes, reject.
+- [ ] Does deletion remove orphaned attachment ciphertext only after checking
+      remaining threads, and clear pending consent/disclosure state? Does export
+      stay in memory (no file/network/storage permission), warn that it is
+      unencrypted, and exclude reasoning, streaming placeholders and image bytes?
 - [ ] Does wake-word code stay off by default, memory-only, paused on
       calls/other recording/assistant visibility/locked device, and on-device
       only after wake? If not, reject.

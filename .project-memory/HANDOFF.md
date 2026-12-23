@@ -15,7 +15,10 @@
 
 ## Where things live
 
-- Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`.
+- Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`; pure
+  maintenance helpers in `core/model/ChatMaintenance.kt`; in-memory
+  Markdown/JSON/plain-text export in `core/export/ChatExport.kt`; permission
+  app-settings intent/notice matching in `core/privacy/PermissionDenial.kt`.
 - Digital Assistant: `core/assistant/AssistantCommandParser.kt`,
   `AssistantActionExecutor.kt`, `AppMatcher.kt`, `Reminders.kt`,
   `AssistantInvocation.kt`, `ui/assistant/AssistantScreen.kt`,
@@ -90,6 +93,11 @@
   for hands-free vision rules), `ui/components/SpeechPlayback.kt`.
   Voice tests: `core/voice/VoiceConsentPolicyTest.kt` (JVM),
   `ui/voice/VoiceSafetyInstrumentedTest.kt` (device, 9 tests).
+- Chat management tests: `app/src/test/.../core/export/ChatExportTest.kt`,
+  `core/model/ChatMaintenanceTest.kt`, `core/privacy/PermissionNoticeTest.kt`
+  and `app/src/androidTest/.../ui/chat/ChatManagementInstrumentedTest.kt` (4
+  tests: rename, message delete/orphan cleanup, conversation delete with shared
+  attachment, pending disclosure/consent clearing).
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
 - Relay: `relay/server.mjs`, `relay/README.md`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
@@ -97,6 +105,25 @@
 
 ## Current risks / must-know
 
+- **2026-12-23 chat management/export/permission denial pass:**
+  `assembleDebug`, `assembleDebugAndroidTest`, **208 JVM tests**, **43
+  instrumented tests** via explicit `am instrument` with wake word off (7
+  classes: 6 crypto + 4 lifecycle + 7 consent + 5 chat + 4 chat-management + 9
+  voice + 8 first-cloud) and `lintDebug` (0 errors, 6 warnings) pass. Chat adds a
+  confirmed per-message Delete; the history overflow has Rename, Export and
+  confirmed Delete. Deletion cancels in-flight/pending cloud state, removes
+  empty threads, resets active state and deletes orphaned encrypted attachments;
+  rename normalizes to 80 chars. Export builds Markdown/JSON/plain text in memory
+  (no reasoning, streaming placeholders or attachment bytes), warns that it is
+  unencrypted, and hands text to `ACTION_SEND` with no file/storage
+  permission/network path; encrypted passphrase export remains P2. Permission
+  denials offer **Open settings** across Chat, Live, Assistant (in-app +
+  overlay), Settings wake and Privacy Hub. Device UI check on the RMX5250 opened
+  the conversation menu and export/rename dialogs and canceled them without
+  altering saved chats; permission-denial Open settings was not exercised on
+  device. Keep the rule: exports stay in memory/unencrypted-with-warning until
+  a passphrase design is reviewed, and deletion must check all remaining threads
+  before removing attachment ciphertext.
 - **2026-12-23 first-cloud disclosure gate verified on RMX5250 (Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 197 JVM tests, 39 instrumented
   tests via explicit `am instrument` with wake word off (6 classes: 6 crypto + 4
@@ -369,8 +396,9 @@
 6. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.
 7. Deferred product/policy work: on-device vision, localization, AISeal/Nano
-   SDKs, legal policy review, screen touch/scroll/pinch automation, and whether
-   every general cloud turn needs per-request consent.
+   SDKs, legal policy review, screen touch/scroll/pinch automation, encrypted
+   passphrase export/portability (P2; plain share-sheet export shipped
+   2026-12-23), and whether every general cloud turn needs per-request consent.
 8. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette

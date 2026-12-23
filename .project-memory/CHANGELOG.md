@@ -800,3 +800,51 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   test APK removed; original app data restored from backup (cloud on, Gemini
   direct key preserved, Accessibility off/unbound, wake word off, TTS
   unchanged). Relay server-side testing remains deferred.
+
+## 2026-12-23 — Chat management, export and permission-denial polish
+
+- Chat message actions now include a confirmed **Delete** in Chat (the shared
+  Assistant row omits it). The conversation history sheet adds an overflow menu
+  per thread with **Rename**, **Export** and a confirmed **Delete**.
+- Deleting a message or conversation cancels in-flight generation/streaming,
+  clears pending cloud consent and first-cloud disclosure state, removes an
+  emptied thread, resets the active view/composer/pending attachment when needed,
+  persists through `ChatRepository` (`renameThread`, `deleteThread`,
+  `deleteMessage`) and deletes encrypted attachments that are no longer
+  referenced by any remaining thread (`AttachmentManager.delete`). Titles are
+  trimmed, whitespace-collapsed and bounded to 80 characters; blank titles are
+  rejected.
+- Added in-memory export in `core/export/ChatExport.kt`: Markdown (`.md`,
+  `text/markdown`), JSON (`.json`, `application/json`, with `format`, `version`,
+  `exportedAt` and the thread) and plain text (`.txt`, `text/plain`). Exports
+  exclude provider reasoning and streaming placeholders, include attachment
+  metadata only (never image bytes), are built entirely in memory and are handed
+  to Android’s share sheet via `ACTION_SEND` text extras with no new storage
+  permission, `FileProvider`, file write or network path. The export dialog warns
+  that exports are unencrypted outside Lucent’s encrypted storage; encrypted
+  passphrase export remains the P2 item.
+- Added `core/privacy/PermissionDenial.kt` with a shared app-settings intent,
+  `openAppSettings`, `isPermissionPermanentlyDenied` and
+  `permissionNoticeOffersSettings`. Permission-denial notices now offer **Open
+  settings** from Chat’s composer notice, Live’s notice card (including its
+  callback), Assistant’s inline notice (in-app and through
+  `AssistantOverlayService` request code 13), Settings’ wake-word notice and
+  Privacy Hub; permanent denial explains that Android will not ask again.
+- Tests: added `ChatExportTest` (6), `ChatMaintenanceTest` (3) and
+  `PermissionNoticeTest` (2) — **208 JVM tests** — plus
+  `ChatManagementInstrumentedTest` (4: rename persistence/blank rejection,
+  message delete with orphan attachment removal and empty-thread reset,
+  shared-attachment retention on conversation delete, and pending
+  consent/disclosure clearing with zero network requests) for **43 instrumented
+  tests across 7 classes**. Offline `assembleDebug`,
+  `assembleDebugAndroidTest`, `testDebugUnitTest` (208) and `lintDebug` (0
+  errors, 6 existing warnings) pass.
+- Device UI check on the RMX5250 (Android 16): launched the debug build, opened
+  the conversation history sheet and its actions menu (Rename/Export/Delete),
+  inspected the export dialog (unencrypted-copy warning, Markdown/JSON/plain-text
+  options with MIME types and thread) and the rename dialog, and observed the
+  Chat per-message Delete action; dialogs were canceled without changing any
+  saved conversation. Test APK uninstalled afterward; Accessibility off, wake
+  word off and microphone/camera permissions left granted. The permission-denial
+  **Open settings** button was not exercised on device in this pass (unit-tested
+  and compiled). Relay server-side testing remains deferred.

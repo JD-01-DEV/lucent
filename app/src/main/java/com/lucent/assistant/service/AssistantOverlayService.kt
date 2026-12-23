@@ -167,6 +167,14 @@ class AssistantOverlayService :
             )
         }
 
+        override fun openAppSettings() {
+            dismissOverlay()
+            sendActivity(
+                com.lucent.assistant.core.privacy.appSettingsIntent(this@AssistantOverlayService),
+                requestCode = 13
+            )
+        }
+
         override fun openLucent() {
             dismissOverlay()
             sendActivity(

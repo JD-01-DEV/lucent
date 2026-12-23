@@ -103,6 +103,9 @@ import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.RichBlock
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.privacy.isPermissionPermanentlyDenied
+import com.lucent.assistant.core.privacy.openAppSettings
+import com.lucent.assistant.core.privacy.permissionNoticeOffersSettings
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.voice.VoiceConsentDecision
@@ -705,7 +708,7 @@ fun AssistantScreen(
                 voiceActive = false
                 voicePaused = false
                 voiceOnDeviceOnly = false
-                inlineNotice = "Microphone access is off. Enable it in Privacy Hub, then say “Hey Lucent” again. Nothing was captured."
+                inlineNotice = "Microphone access is off. Enable it in Privacy Hub or Android settings, then say “Hey Lucent” again. Nothing was captured."
             }
 
             WakeTurnStart.ON_DEVICE_STT_UNAVAILABLE -> {
@@ -785,7 +788,15 @@ fun AssistantScreen(
 
     fun completeMicPermission(granted: Boolean) {
         if (!granted) {
-            inlineNotice = "Microphone permission was not granted. Nothing was captured."
+            val permanentlyDenied = isPermissionPermanentlyDenied(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            )
+            inlineNotice = if (permanentlyDenied) {
+                "Microphone permission was not granted. Nothing was captured. Android will not ask again; enable it in settings."
+            } else {
+                "Microphone permission was not granted. Nothing was captured."
+            }
             return
         }
         scope.launch {
@@ -996,7 +1007,21 @@ fun AssistantScreen(
             },
             status = {
                 inlineNotice?.let { message ->
-                    AssistantInlineNotice(message = message, onDismiss = { inlineNotice = null })
+                    AssistantInlineNotice(
+                        message = message,
+                        onDismiss = { inlineNotice = null },
+                        onOpenSettings = if (permissionNoticeOffersSettings(message)) {
+                            {
+                                if (inOverlay) {
+                                    overlayHost?.openAppSettings()
+                                } else {
+                                    openAppSettings(context)
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    )
                 }
                 if (inOverlay) {
                     state.pendingFirstCloudDisclosure?.let { pending ->

@@ -39,11 +39,13 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 
 | Area | Alpha status | Notes |
 |---|---|---|
-| Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
+| Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. History-sheet conversation actions rename, export (Markdown/JSON/plain text, unencrypted-copy warning, in-memory share sheet) and delete; per-message Delete in Chat removes orphaned encrypted attachments. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
 | Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
-| Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
+| Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies; Chat adds a confirmed **Delete** (Assistant omits it). Editing a prompt truncates later turns and resubmits. |
+| Conversation management | Implemented, instrumented-tested; dialogs checked on device | History-sheet overflow: Rename (normalized, 80-char cap, blank rejected), Export and confirmed Delete. Delete cancels generation/pending consent/disclosure, removes empty threads, resets active state and deletes orphaned encrypted attachments. Export formats Markdown/JSON/plain text in memory (no reasoning/streaming placeholders, attachment metadata only), warns the copy is unencrypted, and uses `ACTION_SEND` with no file, `FileProvider`, storage permission or network path. Encrypted passphrase export remains P2. |
+| Permission-denial polish | Implemented, unit-tested | Shared `PermissionDenial.kt` app-settings intent/notice matcher; **Open settings** on permission-denial notices in Chat, Live, Assistant (in-app + overlay service), Settings wake word and Privacy Hub; permanent denials add “Android will not ask again” copy. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
 | Voice safety | Implemented, device-verified + instrumented | `VoiceConsentPolicy` (`core/voice/VoiceSafety.kt`) is shared by Live and the assistant: hands-free cloud auto-approval covers only non-vision text, and spoken “yes”/transcripts never approve a pending vision card. Backgrounding or leaving discards pending in-memory vision; backgrounding Live pauses and ignores late TTS completion; backgrounding the assistant clears Speaking, stops TTS and suspends spoken replies. Microphone revocation on START/RESUME ends an active voice session/dictation, and TTS unavailable/error ends the session with a visible notice. `SpeechPlayback` ignores stale callbacks, stops on partial `speak` failure and reports empty chunks as errors. Device-verified on the RMX5250 (Android 16) on 2026-12-20: Live background pause/resume and pending camera-frame vision discard with notice/camera release; Assistant background from Listening/Speaking showing “Live mode paused” and resuming to Listening; OS `RECORD_AUDIO` revocation fail-closed via process restart (permission restored); Live TTS unavailability by temporarily disabling both TTS packages then restoring them (visible “Speech stopped unexpectedly”/“Speech output is unavailable” notices). Assistant pending-vision discard and Assistant TTS-unavailable paths are instrumented-tested. |
 | Wake word (“Hey Lucent”) | Implemented, device-verified | Off by default. Settings disclosure + microphone (Allow always) and notification permission; `WakeWordService` microphone FGS with persistent notification/Turn off, bundled sherpa-onnx zh-en KWS model in `assets/wake/`, 16 kHz in-memory audio, pauses for calls/other recordings/assistant/missing consent, locked “Unlock to continue” with no command capture, on-device-only STT after wake with fail-closed notice. Model/runtime licenses in `THIRD_PARTY_NOTICES.md`. Device-verified on the RMX5250 (Android 16) on 2026-12-18: screen-on/off “Hey Lucent” detection, locked “Unlock to continue” with no capture, unlocked overlay wake-listen, on-device-STT fail-closed notice, other-app-mic and open-assistant pausing, Privacy Hub mic revoke stopping the service, and no audio/transcript files. Successful on-device recognition, live-call pausing and false-accept rate in noise remain unverified. |
@@ -504,7 +506,29 @@ sequenceDiagram
   assistant replies; user prompts already show their text, so they keep **Copy**
   and **Edit** only. **Edit** appears only on user prompts; saving truncates that
   turn and every later turn, then resubmits the edited text through the normal
-  router and streaming path. Editing is disabled while a reply is in flight.
+  router and streaming path. Editing is disabled while a reply is in flight. In
+  Chat only, a confirmed **Delete** action removes one message.
+- **Conversation actions and export:** `ThreadRow` in the history sheet has an
+  overflow menu with **Rename**, **Export** and confirmed **Delete**. Rename
+  normalizes titles (trim, collapse whitespace, max 80 chars) and persists via
+  `ChatRepository`; blank titles are ignored. Deleting a message or conversation
+  cancels the generation job/streaming placeholder, clears pending cloud consent
+  and first-cloud disclosure, resets the active view/composer/pending attachment
+  when the active thread is removed or emptied, persists through
+  `ChatRepository`, and deletes encrypted attachments only when no remaining
+  thread references their id. Export uses pure `ChatExporter` (Markdown `.md`
+  `text/markdown`, JSON `.json` `application/json` with a versioned envelope and
+  ISO timestamps, plain text `.txt` `text/plain`), filters streaming placeholders,
+  strips provider reasoning and emits attachment metadata only. The dialog warns
+  that the copy is unencrypted; `ACTION_SEND` receives text extras through the
+  system chooser with no new permission, file write, `FileProvider` or network
+  path. Encrypted export with a user passphrase remains the P2 task.
+- **Permission-denial action:** `PermissionDenial.kt` centralizes the app-details
+  Settings intent, permanent-denial advisory check and keyword matching for
+  plain-string notices. Chat’s composer notice, Live’s notice cards, Assistant’s
+  in-app inline notice and overlay service (PendingIntent request code 13),
+  Settings’ wake-word notice and Privacy Hub show **Open settings** when a notice
+  is about an Android permission.
 
 ### 4.8 Wake word (“Hey Lucent”)
 
@@ -1262,6 +1286,26 @@ and **Keep local** sent nothing. Temporary test provider/mock server/reverse/tes
 APK were removed and original app data restored (Accessibility off/unbound, wake
 word off, TTS unchanged). Assistant acknowledge and Live first-cloud card paths
 remain instrumented-tested. Relay server-side testing remains deferred.
+
+The 2026-12-23 chat-management/export/permission-denial pass added a confirmed
+Chat message **Delete**, conversation **Rename/Export/Delete** in the history
+overflow, and **Open settings** on permission-denial notices across Chat, Live,
+Assistant (in-app and overlay), Settings wake notice and Privacy Hub. Deletion
+cancels in-flight generation, clears pending consent/disclosure state, removes
+empty threads, resets active composer/attachment state and removes only
+unreferenced encrypted attachments. `ChatExporter` formats Markdown, JSON or
+plain text in memory without provider reasoning, streaming placeholders or
+image bytes, and the dialog warns that the share-sheet copy is unencrypted; no
+file, storage permission, `FileProvider` or network path is added. `ChatExportTest`
+(6), `ChatMaintenanceTest` (3) and `PermissionNoticeTest` (2) bring the suite to
+208 JVM tests; `ChatManagementInstrumentedTest` (4) brings it to 43 instrumented
+tests across 7 classes. Offline `assembleDebug`, `assembleDebugAndroidTest`,
+`testDebugUnitTest` (208) and `lintDebug` (0 errors, 6 warnings) pass. On the
+RMX5250 (Android 16), the conversation actions menu, export dialog (warning,
+formats/MIME types) and rename dialog were opened and canceled without modifying
+saved chats, and Chat Delete actions were visible; the permission-denial Open
+settings action was not exercised on device. Encrypted passphrase export remains
+P2.
 
 ## 11. Acceptance criteria for the alpha
 

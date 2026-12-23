@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.ProcessingKind
+import com.lucent.assistant.core.privacy.permissionNoticeOffersSettings
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.ui.components.BrandMark
 import kotlinx.coroutines.delay
@@ -130,7 +131,8 @@ internal data class LiveSheetCallbacks(
     val onDeclineFirstDisclosure: () -> Unit,
     val onRunAction: () -> Unit,
     val onCancelAction: () -> Unit,
-    val onDismissNotice: () -> Unit
+    val onDismissNotice: () -> Unit,
+    val onOpenAppSettings: () -> Unit
 )
 
 /**
@@ -556,7 +558,12 @@ private fun ActiveLiveContent(
             Spacer(Modifier.height(9.dp))
             NoticeCard(
                 text = notice,
-                onDismiss = callbacks.onDismissNotice
+                onDismiss = callbacks.onDismissNotice,
+                onOpenSettings = if (localNotice != null && permissionNoticeOffersSettings(localNotice)) {
+                    callbacks.onOpenAppSettings
+                } else {
+                    null
+                }
             )
         }
 
@@ -680,7 +687,15 @@ private fun IdleLiveContent(
         val notice = localNotice ?: state.notice
         if (!notice.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
-            NoticeCard(text = notice, onDismiss = callbacks.onDismissNotice)
+            NoticeCard(
+                text = notice,
+                onDismiss = callbacks.onDismissNotice,
+                onOpenSettings = if (localNotice != null && permissionNoticeOffersSettings(localNotice)) {
+                    callbacks.onOpenAppSettings
+                } else {
+                    null
+                }
+            )
         }
 
         TextButton(
@@ -808,7 +823,15 @@ private fun LiveTranscript(
         val notice = localNotice ?: state.notice
         if (!notice.isNullOrBlank()) {
             item("notice") {
-                NoticeCard(text = notice, onDismiss = callbacks.onDismissNotice)
+                NoticeCard(
+                    text = notice,
+                    onDismiss = callbacks.onDismissNotice,
+                    onOpenSettings = if (localNotice != null && permissionNoticeOffersSettings(localNotice)) {
+                        callbacks.onOpenAppSettings
+                    } else {
+                        null
+                    }
+                )
             }
         }
         item("privacy") {
@@ -1105,7 +1128,8 @@ private fun ActionConfirmCard(
 @Composable
 private fun NoticeCard(
     text: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     Surface(
         color = LivePalette.Red.copy(alpha = 0.12f),
@@ -1122,6 +1146,15 @@ private fun NoticeCard(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.weight(1f)
             )
+            if (onOpenSettings != null) {
+                TextButton(onClick = onOpenSettings) {
+                    Text(
+                        "Open settings",
+                        color = LivePalette.Text,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
             TextButton(onClick = onDismiss) {
                 Text("Dismiss", color = LivePalette.Muted, style = MaterialTheme.typography.labelMedium)
             }

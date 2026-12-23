@@ -66,6 +66,8 @@ import com.lucent.assistant.AppContainer
 import com.lucent.assistant.BuildConfig
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.privacy.openAppSettings
+import com.lucent.assistant.core.privacy.permissionNoticeOffersSettings
 import com.lucent.assistant.core.voice.VoicePhase
 import com.lucent.assistant.core.voice.VoiceSessionBus
 import com.lucent.assistant.core.wake.WakePauseReason
@@ -128,11 +130,11 @@ fun SettingsScreen(
             WakeWordService.stop(context)
             notice = when {
                 !micGranted && !notificationsGranted ->
-                    "Wake word needs microphone and notification permission. Nothing is listening."
+                    "Wake word needs microphone and notification permission. Nothing is listening. Enable them in Android settings or try again."
                 !micGranted ->
-                    "Microphone permission was not granted. Wake word stays off and nothing is listening."
+                    "Microphone permission was not granted. Wake word stays off and nothing is listening. Enable it in Android settings or try again."
                 else ->
-                    "Notification permission is needed for the persistent listening indicator. Wake word stays off."
+                    "Notification permission is needed for the persistent listening indicator. Wake word stays off. Enable it in Android settings or try again."
             }
         }
     }
@@ -203,7 +205,21 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f),
                     shape = MaterialTheme.shapes.medium
                 ) {
-                    Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+                    Row(
+                        Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (permissionNoticeOffersSettings(it)) {
+                            TextButton(onClick = { openAppSettings(context) }) {
+                                Text("Open settings")
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
             }

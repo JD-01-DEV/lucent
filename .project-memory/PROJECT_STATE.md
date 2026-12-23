@@ -10,7 +10,9 @@ relay or optional direct provider), streaming Markdown-rendered replies with
 provider-supplied reasoning, a curated model picker, an on-device Digital
 Assistant presented as a dark frosted-glass bottom sheet with an optional
 permission-gated over-app overlay, Android-default voice dictation and spoken
-replies, per-message Copy/Edit/Speak tools, a persistent Auto-speak toggle,
+replies, per-message Copy/Edit/Speak tools plus Chat message delete, conversation
+rename/delete and unencrypted share-sheet export (Markdown/JSON/plain text), and
+permission-denial **Open settings** actions, a persistent Auto-speak toggle,
 hands-free STT/TTS voice conversation on Live and in the assistant, an opt-in
 on-device “Hey Lucent” wake word, and now real one-shot cloud vision on explicit
 per-request approval: an Accessibility screen snapshot plus optional in-memory
@@ -18,7 +20,7 @@ screenshot, an on-demand CameraX camera frame, or an encrypted image attachment.
 Flashlight is toggled directly via Android's camera torch; Wi-Fi, mobile data,
 Bluetooth, hotspot, location and airplane mode open system panels/Settings pages
 with honest “tap the switch” guidance.
-The debug app builds, 197 JVM tests pass, 39 instrumented tests pass on device,
+The debug app builds, 208 JVM tests pass, 43 instrumented tests pass on device,
 lint has 0 errors (6 warnings), and a broad feature pass has run on a physical
 Android 16 device, including real Gemini and OpenRouter output through
 encrypted direct API keys, an explicit one-time first-cloud disclosure gate for
@@ -146,8 +148,22 @@ Voice cannot acknowledge it.” and **Keep local** sent nothing. Assistant
 acknowledge and Live first-cloud card paths are instrumented-tested. Temporary
 test provider, mock server, `adb reverse`, test APK and backups were removed and
 original app data restored (cloud on, Accessibility off/unbound, wake word off,
-TTS unchanged). Counts are now 197 JVM tests, 39 instrumented tests across 6
-classes, lint 0 errors / 6 warnings. Relay server-side testing remains deferred.
+TTS unchanged).
+
+The 2026-12-23 chat-management/permission-denial pass added Chat message delete;
+conversation rename, export and delete from the history overflow; in-memory
+Markdown/JSON/plain-text export with an unencrypted-copy warning via Android’s
+share sheet; orphan encrypted-attachment cleanup on delete; and shared **Open
+settings** actions for permission-denial notices across Chat, Live, Assistant
+(in-app and overlay), Settings wake notice and Privacy Hub. On the RMX5250
+(Android 16) the history actions menu, export dialog (formats, MIME types,
+warning) and rename dialog were opened and canceled without changing saved
+chats, and the Chat per-message Delete action was visible; the permission-denied
+Open settings path was not exercised on device. The temporary test APK was
+uninstalled, Accessibility stays off, wake word off and mic/camera permissions
+remain granted. Counts are now 208 JVM tests, 43 instrumented tests across 7
+classes, lint 0 errors / 6 warnings. Relay server-side testing remains deferred;
+encrypted passphrase export remains open as a P2 item.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
@@ -157,12 +173,15 @@ the RMX5250 and fixed a gate/teardown race found during that pass.
 Verified on 2026-12-23 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed** on 2026-12-23 after the first-cloud
-  disclosure changes; debug APK ~104 MiB (~109 MB) at
+- `./gradlew assembleDebug` — **passed** on 2026-12-23 after the chat
+  management/export/permission-denial changes; debug APK ~104 MiB (~109 MB) at
   `app/build/outputs/apk/debug/app-debug.apk` (bundles the arm64-v8a
   sherpa-onnx runtime and zh-en KWS model: ~14 MB AAR, ~5.3 MB assets).
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-23, **197 tests**,
-  including router/vision-consent disclosure, first-cloud disclosure gates
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-23, **208 tests**,
+  including chat export formatting (Markdown/JSON/plain text, reasoning/streaming
+  exclusion, attachment metadata only, filenames), chat maintenance (title
+  normalization, orphan attachment detection) and permission-notice matching,
+  plus router/vision-consent disclosure, first-cloud disclosure gates
   (general/sensitive/vision/camera, direct-provider notes, cloud-off/offline and
   acknowledged-sensitive per-request consent), CloudGateway first-disclosure
   refusal, cloud-provider/URL policy/image payload validation, MockWebServer
@@ -180,12 +199,15 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   warnings (see `ENVIRONMENT.md`), keeping `canTakeScreenshot` with
   `tools:ignore="UnusedAttribute"` in the accessibility config. Re-run after UI
   changes.
-- **Instrumented suite — 39 passed** on 2026-12-23 via `am instrument` with wake
+- **Instrumented suite — 43 passed** on 2026-12-23 via `am instrument` with wake
   word off: `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest`
   (4), `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest`
-  (5), `VoiceSafetyInstrumentedTest` (9) and
-  `FirstCloudDisclosureInstrumentedTest` (8), using isolated cache roots and
-  Keystore aliases. Includes the two wake assertions and the vision checks
+  (5), `ChatManagementInstrumentedTest` (4: rename persistence/blank rejection;
+  message delete clears orphan attachment and resets an emptied thread;
+  shared-attachment retention when deleting a conversation; pending
+  consent/disclosure clearing with zero requests), `VoiceSafetyInstrumentedTest`
+  (9) and `FirstCloudDisclosureInstrumentedTest` (8), using isolated cache roots
+  and Keystore aliases. Includes the two wake assertions and the vision checks
   (declining screen vision sends nothing, approving sends exactly one image and
   never persists it, a failed/blocked screenshot fails closed to local text
   without a consent card or cloud request), 9 voice safety tests (Live
@@ -201,7 +223,9 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   sensitive request; Live hands-free never acknowledges/auto-approves sensitive
   text; Live general request sends only after explicit acknowledgement).
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
-  2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12 and 2026-12-23 on a physical Android 16 (SDK 36),
+  2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12 and 2026-12-23 (including the
+  conversation actions menu, export dialog and rename dialog opened and canceled
+  without modifying saved chats) on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
   Onboarding,
   local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
@@ -457,6 +481,17 @@ green JVM build.
   until acknowledged and voice cannot acknowledge; `CloudGateway.complete`/
   `stream` also refuse while false. Pending state preserves vision image/context;
   sensitive/vision requests still stop at their per-request consent afterward.
+- Chat management and export: `ChatViewModel`/`ChatRepository` support
+  per-message delete, conversation rename and conversation delete; deleting
+  cancels generation/streaming, clears pending consent/disclosure, removes empty
+  threads, resets active state and deletes orphaned encrypted attachments.
+  `ChatExporter` formats Markdown/JSON/plain text in memory without reasoning,
+  streaming placeholders or attachment bytes, warning that the share-sheet copy
+  is unencrypted (encrypted passphrase export remains P2).
+- Permission-denial polish: shared `PermissionDenial.kt` app-settings intent,
+  permanent-denial advisory copy and notice matching; **Open settings** actions in
+  Chat, Live, Assistant (in-app + overlay service), Settings wake notice and
+  Privacy Hub.
 - One-shot cloud vision consent: `InferenceRouter` returns a vision-specific
   `CloudConsentRequired` only with cloud enabled/configured/online, otherwise a
   local explanation. Explicit on-screen **Send image once** vs **Keep local** for
@@ -1105,8 +1140,10 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 7. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent; keep the sensitive-only model unless deliberately changed.
 8. Deferred: localization/45+ languages, on-device vision, AISeal/Nano SDKs,
-   legal policy review, screen touch/scroll/pinch automation, and removing or
-   documenting the legacy `/v1/live` relay endpoint.
+   legal policy review, screen touch/scroll/pinch automation, encrypted
+   passphrase export/portability (P2; plain unencrypted Markdown/JSON/plain-text
+   share-sheet export shipped 2026-12-23), and removing or documenting the legacy
+   `/v1/live` relay endpoint.
 9. If the user permits a temporary secure lock credential, verify the Quick
    Settings tile’s `unlockAndRun` behavior above a secure keyguard and the overlay
    not appearing above the keyguard; otherwise keep the limitation documented.

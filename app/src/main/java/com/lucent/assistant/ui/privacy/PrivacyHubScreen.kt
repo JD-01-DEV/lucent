@@ -1,8 +1,5 @@
 package com.lucent.assistant.ui.privacy
 
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -74,6 +71,8 @@ import com.lucent.assistant.core.model.ActivityEventType
 import com.lucent.assistant.core.model.RetentionOptions
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.privacy.openAppSettings
+import com.lucent.assistant.core.privacy.permissionNoticeOffersSettings
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.core.wake.WakePauseReason
@@ -201,6 +200,11 @@ fun PrivacyHubScreen(
                 ) {
                     Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        if (permissionNoticeOffersSettings(it)) {
+                            TextButton(onClick = { openAppSettings(context) }) {
+                                Text("Open settings")
+                            }
+                        }
                         TextButton(onClick = { notice = null }) { Text("Dismiss") }
                     }
                 }
@@ -328,13 +332,7 @@ fun PrivacyHubScreen(
                 }
                 Spacer(Modifier.height(6.dp))
                 TextButton(
-                    onClick = {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(intent)
-                    }
+                    onClick = { openAppSettings(context) }
                 ) {
                     Text("Open Android app permissions")
                 }

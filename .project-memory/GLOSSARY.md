@@ -54,7 +54,10 @@
 | **Screen sharing (Live)** | Switch that sets `includeScreen` on the next turn and shows a pill; the turn captures an in-memory Accessibility snapshot plus optional screenshot and asks for one-time vision consent if cloud is ready, otherwise returns a local text reply. |
 | **Hands-free cloud sends** | Voice setting that lets sensitive voice *text* turns use cloud without a per-turn prompt; still requires the global cloud opt-in and the one-time first-cloud acknowledgement, and never auto-approves the first-cloud disclosure, screenshots, camera frames or attachments. |
 | **VoiceSessionBus** | In-memory phase/source/partial state used for microphone and TTS indicators; no audio or transcript storage. |
-| **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Edit truncates later turns and resubmits the prompt. |
+| **Message actions** | Copy/Edit under user prompts and Copy/Speak/Stop under assistant replies; Chat adds a confirmed Delete, while Assistant omits it. Edit truncates later turns and resubmits the prompt. |
+| **Conversation actions** | History-sheet overflow with Rename, Export and confirmed Delete; delete cancels in-flight/pending cloud state, removes empty threads and deletes orphaned encrypted attachments. |
+| **Chat export** | In-memory Markdown/JSON/plain-text copy of one thread via `ChatExporter`, excluding reasoning/streaming placeholders and image bytes, shared with `ACTION_SEND` after an unencrypted-copy warning; no file, storage permission or network path is added. Encrypted passphrase export remains P2. |
+| **Permission-denial action** | Shared `PermissionDenial.kt` helper that opens this app’s Android app-details Settings page and decides which notice strings offer **Open settings**; `isPermissionPermanentlyDenied` adds advisory copy when Android will not show the runtime prompt again. |
 | **Auto-speak** | Persistent, off-by-default setting that reads each newly finished assistant reply; enabling it or opening a conversation baselines existing history. |
 | **Wake word (“Hey Lucent”)** | Opt-in, off-by-default on-device keyword detection using the bundled sherpa-onnx zh-en KWS model; audio is memory-only. |
 | **WakeWordPolicy** | Pure gating function returning `Listening`, a named pause reason, or the locked/unlocked wake-turn decision. |

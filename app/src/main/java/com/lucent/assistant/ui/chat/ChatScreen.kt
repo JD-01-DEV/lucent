@@ -1,5 +1,7 @@
 package com.lucent.assistant.ui.chat
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.widget.Toast
@@ -37,12 +39,16 @@ import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Send
@@ -51,6 +57,8 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -60,6 +68,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,6 +99,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucent.assistant.AppContainer
+import com.lucent.assistant.core.export.ChatExportFormat
+import com.lucent.assistant.core.export.ChatExporter
+import com.lucent.assistant.core.export.ExportedChat
 import com.lucent.assistant.core.model.ActionKind
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.Attachment
@@ -102,6 +114,9 @@ import com.lucent.assistant.core.model.RichBlockKind
 import com.lucent.assistant.core.model.RichItem
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
+import com.lucent.assistant.core.privacy.isPermissionPermanentlyDenied
+import com.lucent.assistant.core.privacy.openAppSettings
+import com.lucent.assistant.core.privacy.permissionNoticeOffersSettings
 import com.lucent.assistant.core.screen.ScreenAccess
 import com.lucent.assistant.core.screen.ScreenContextProvider
 import com.lucent.assistant.ui.components.AutoSpeakEffect
@@ -148,6 +163,9 @@ fun ChatScreen(
     val speech = rememberSpeechPlayback()
     var copiedMessageId by remember { mutableStateOf<String?>(null) }
     var editingMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var renamingThread by remember { mutableStateOf<ChatThread?>(null) }
+    var deletingThread by remember { mutableStateOf<ChatThread?>(null) }
+    var exportingThread by remember { mutableStateOf<ChatThread?>(null) }
 
     LaunchedEffect(copiedMessageId) {
         if (copiedMessageId != null) {
@@ -221,7 +239,14 @@ fun ChatScreen(
         pendingCapability = null
         pendingPermissionFeature = null
         if (!granted) {
-            inlineNotice = "Permission was not granted. Nothing was captured."
+            val permission = capability?.permission
+            val permanentlyDenied = permission != null &&
+                isPermissionPermanentlyDenied(context, permission)
+            inlineNotice = if (permanentlyDenied) {
+                "Permission was not granted. Nothing was captured. Android will not ask again; enable it in settings."
+            } else {
+                "Permission was not granted. Nothing was captured."
+            }
         } else if (capability != null && feature != null) {
             scope.launch {
                 container.consentManager.grant(capability, grantScope)
@@ -323,7 +348,8 @@ fun ChatScreen(
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
-                            }
+                            },
+                            onDelete = { viewModel.deleteMessage(message.id) }
                         )
                     }
                     if (state.isGenerating && messages.none { it.streaming }) {
@@ -391,7 +417,12 @@ fun ChatScreen(
             onScreenQuestion = {
                 if (screenAvailable) viewModel.sendScreenContextQuestion() else showScreenInfo = true
             },
-            onDismissNotice = { inlineNotice = null }
+            onDismissNotice = { inlineNotice = null },
+            onOpenSettings = if (permissionNoticeOffersSettings(inlineNotice)) {
+                { openAppSettings(context) }
+            } else {
+                null
+            }
         )
     }
 
@@ -527,7 +558,10 @@ fun ChatScreen(
                             ThreadRow(
                                 thread = thread,
                                 selected = thread.id == state.activeThread?.id,
-                                onClick = { viewModel.selectThread(thread.id) }
+                                onClick = { viewModel.selectThread(thread.id) },
+                                onRename = { renamingThread = thread },
+                                onExport = { exportingThread = thread },
+                                onDelete = { deletingThread = thread }
                             )
                         }
                     }
@@ -539,6 +573,39 @@ fun ChatScreen(
                 }
             }
         }
+    }
+
+    renamingThread?.let { thread ->
+        RenameConversationDialog(
+            initialTitle = thread.title,
+            onDismiss = { renamingThread = null },
+            onSave = { title ->
+                renamingThread = null
+                viewModel.renameThread(thread.id, title)
+            }
+        )
+    }
+
+    deletingThread?.let { thread ->
+        DeleteConversationDialog(
+            thread = thread,
+            onDismiss = { deletingThread = null },
+            onConfirm = {
+                deletingThread = null
+                viewModel.deleteThread(thread.id)
+            }
+        )
+    }
+
+    exportingThread?.let { thread ->
+        ExportConversationDialog(
+            thread = thread,
+            onDismiss = { exportingThread = null },
+            onShare = { format ->
+                exportingThread = null
+                shareExportedChat(context, ChatExporter.export(thread, format))
+            }
+        )
     }
 }
 
@@ -722,7 +789,8 @@ private fun MessageBubble(
     canEdit: Boolean,
     onCopy: () -> Unit,
     onEdit: () -> Unit,
-    onSpeak: () -> Unit
+    onSpeak: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val isUser = message.role == MessageRole.USER
     Column(
@@ -766,7 +834,8 @@ private fun MessageBubble(
                         canSpeak = false,
                         onCopy = onCopy,
                         onEdit = onEdit,
-                        onSpeak = onSpeak
+                        onSpeak = onSpeak,
+                        onDelete = onDelete
                     )
                     Spacer(Modifier.width(6.dp))
                 }
@@ -863,7 +932,8 @@ private fun MessageBubble(
                                 canSpeak = true,
                                 onCopy = onCopy,
                                 onEdit = onEdit,
-                                onSpeak = onSpeak
+                                onSpeak = onSpeak,
+                                onDelete = onDelete
                             )
                             Spacer(Modifier.width(6.dp))
                         }
@@ -1173,7 +1243,8 @@ private fun ComposerBar(
     onMic: () -> Unit,
     onRemoveAttachment: () -> Unit,
     onScreenQuestion: () -> Unit,
-    onDismissNotice: () -> Unit
+    onDismissNotice: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     Surface(
         color = MaterialTheme.colorScheme.background,
@@ -1201,6 +1272,11 @@ private fun ComposerBar(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f)
                     )
+                    if (onOpenSettings != null) {
+                        TextButton(onClick = onOpenSettings) {
+                            Text("Open settings", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                     IconButton(onClick = onDismissNotice, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
                     }
@@ -1383,8 +1459,12 @@ private fun decodeSampledBitmap(bytes: ByteArray, maxDimension: Int): Bitmap? {
 private fun ThreadRow(
     thread: ChatThread,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRename: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -1394,27 +1474,223 @@ private fun ThreadRow(
         color = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.09f) else Color.Transparent,
         shape = MaterialTheme.shapes.medium
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(
-                thread.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                thread.preview(),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                relativeTime(thread.updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Row(
+            Modifier.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    thread.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    thread.preview(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    relativeTime(thread.updatedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Box {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.MoreVert,
+                        contentDescription = "Conversation actions",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Rename") },
+                        leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onRename()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Export") },
+                        leadingIcon = { Icon(Icons.Outlined.FileDownload, contentDescription = null) },
+                        onClick = {
+                            menuOpen = false
+                            onExport()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Outlined.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        }
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun RenameConversationDialog(
+    initialTitle: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit
+) {
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename conversation") },
+        text = {
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Title") }
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(title) },
+                enabled = title.isNotBlank()
+            ) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun DeleteConversationDialog(
+    thread: ChatThread,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Delete conversation?") },
+        text = {
+            Text(
+                "This permanently removes “${thread.title}” and any encrypted attachments used only by it " +
+                    "from this device. This cannot be undone."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Delete", color = PrivacyRed)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ExportConversationDialog(
+    thread: ChatThread,
+    onDismiss: () -> Unit,
+    onShare: (ChatExportFormat) -> Unit
+) {
+    var selected by remember { mutableStateOf(ChatExportFormat.MARKDOWN) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Export conversation") },
+        text = {
+            Column {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                ) {
+                    Text(
+                        "Exports are not encrypted. Sharing hands an unencrypted copy to the app or person " +
+                            "you choose, outside Lucent's encrypted storage. Attachments are not included — " +
+                            "only their names and sizes. Encrypted export with a passphrase is not available yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text("Format", style = MaterialTheme.typography.labelLarge)
+                ChatExporter.supportedFormats.forEach { format ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable { selected = format }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selected == format,
+                            onClick = { selected = format }
+                        )
+                        Column {
+                            Text(format.label, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "lucent-….${format.extension} · ${format.mimeType}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Thread: ${thread.title}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onShare(selected) }) { Text("Share") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+private fun shareExportedChat(context: Context, exported: ExportedChat) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = exported.mimeType
+        putExtra(Intent.EXTRA_SUBJECT, exported.filename)
+        putExtra(Intent.EXTRA_TITLE, exported.filename)
+        putExtra(Intent.EXTRA_TEXT, exported.content)
+    }
+    val chooser = Intent.createChooser(send, "Export conversation").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching { context.startActivity(chooser) }.onFailure {
+        Toast.makeText(
+            context,
+            "No app is available to share the export.",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 }
 
