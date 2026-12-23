@@ -638,8 +638,10 @@ fun PrivacyHubScreen(
             text = {
                 Column {
                     Text(
-                        "General requests can then leave this device over TLS through your relay or a direct provider. Sensitive requests and every screenshot, camera frame or image still require a " +
-                            "separate per-request approval. Visual payloads are never part of future context.",
+                        "General requests can then leave this device over TLS through your relay or a direct provider after you acknowledge a " +
+                            "separate first-cloud disclosure on your first cloud request. Enabling cloud sends nothing by itself. " +
+                            "Sensitive requests and every screenshot, camera frame or image still require a separate per-request approval. " +
+                            "Visual payloads are never part of future context.",
                         style = MaterialTheme.typography.bodyMedium
                     )
                     Spacer(Modifier.height(10.dp))
@@ -663,12 +665,9 @@ fun PrivacyHubScreen(
                     showCloudDisclosure = false
                     scope.launch {
                         container.settingsRepository.update {
-                            it.copy(
-                                cloudAssistantEnabled = true,
-                                cloudDisclosureAcknowledged = true
-                            )
+                            it.copy(cloudAssistantEnabled = true)
                         }
-                        notice = "Cloud assistance is on. Sensitive requests will still ask each time."
+                        notice = "Cloud assistance is on. Nothing has been sent yet; your first cloud request will show a disclosure to acknowledge. Sensitive requests still ask each time."
                     }
                 }) { Text("Turn on cloud") }
             },

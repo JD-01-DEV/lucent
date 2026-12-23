@@ -235,7 +235,13 @@ data class PrivacySettings(
      */
     val assistantOverOtherApps: Boolean = false,
     val cloudAssistantEnabled: Boolean = false,
-    val cloudDisclosureAcknowledged: Boolean = false,
+    /**
+     * Set only when the user taps the explicit acknowledge action on the
+     * first-request cloud disclosure screen. Enabling cloud, finishing
+     * onboarding, voice auto-approval and per-request consent taps must never
+     * set this flag.
+     */
+    val firstCloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */
     val relayBaseUrl: String = "",
     /** Which transport the cloud router should use. Relay remains the default. */

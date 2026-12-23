@@ -8,13 +8,16 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 185 JVM tests pass and 31 instrumented
+> **Alpha status:** the debug APK builds, 197 JVM tests pass and 39 instrumented
 > tests pass on device, and a broad feature pass has run on a physical Android
-> 16 device as of 2026-12-22, including real Gemini and OpenRouter output through
+> 16 device as of 2026-12-23, including real Gemini and OpenRouter output through
 > optional direct API keys, real one-shot Gemini vision (screen screenshot,
 > on-demand Live camera frame and encrypted attachment) after explicit
-> per-request consent, voice safety checks (background pause/discard, microphone
-> revocation fail-closed and TTS-unavailable handling), screen-context privacy
+> per-request consent, an explicit one-time first-cloud disclosure gate across
+> Chat, Digital Assistant and Live (naming destination, payload and retention;
+> device-verified against a local mock endpoint), voice safety checks
+> (background pause/discard, microphone revocation fail-closed and
+> TTS-unavailable handling), screen-context privacy
 > checks (overlay above a third-party app, password redaction, snapshot
 > truncation, own-UI exclusion and `FLAG_SECURE`), flashlight/system
 > control guidance, local Ollama models with an installed-model picker, unload on
@@ -49,12 +52,19 @@ explicit, revocable exception.
   falls back inside Lucent.
 - Cloud answers through a self-hosted relay or an optional direct provider
   (OpenRouter, Google Gemini, OpenAI, Anthropic, custom OpenAI-compatible and
-  custom Claude-compatible endpoints), off by default, with per-request consent
-  for sensitive categories. Built-in providers offer a curated model list;
+  custom Claude-compatible endpoints), off by default, with an explicit one-time
+  first-cloud disclosure and per-request consent for sensitive categories.
+  Built-in providers offer a curated model list;
   custom endpoints keep manual model entry. Direct Gemini output, the model
   picker, Markdown rendering and real approved vision (screen screenshot, Live
   camera frame and encrypted attachment) are device-verified; the reference
   relay is mock-only upstream until a server-side API key is configured.
+- Before the first optional cloud request in Chat, the Digital Assistant or
+  Live, a one-time disclosure card names the active destination (relay host or
+  direct provider), what is sent and retention. Only an explicit on-screen
+  **Acknowledge & send** sets the acknowledgement; enabling cloud, onboarding
+  and hands-free voice never do. Declining sends nothing, and sensitive/vision
+  requests still stop at their own per-request consent cards afterward.
 - Real one-shot cloud vision for **screen screenshots**, **on-demand Live camera
   frames** and **attached images**, always behind its own explicit one-time
   consent card (**Send image once** vs **Keep local**). All three were

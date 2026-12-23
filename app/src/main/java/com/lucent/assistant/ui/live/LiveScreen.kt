@@ -325,6 +325,8 @@ fun LiveScreen(
         onSendTyped = viewModel::submitTyped,
         onApproveConsent = viewModel::approveCloudConsent,
         onDeclineConsent = viewModel::declineCloudConsent,
+        onAcknowledgeFirstDisclosure = viewModel::acknowledgeFirstCloudDisclosure,
+        onDeclineFirstDisclosure = viewModel::declineFirstCloudDisclosure,
         onRunAction = viewModel::confirmAction,
         onCancelAction = viewModel::cancelAction,
         onDismissNotice = {

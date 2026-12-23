@@ -126,6 +126,8 @@ internal data class LiveSheetCallbacks(
     val onSendTyped: (String) -> Unit,
     val onApproveConsent: () -> Unit,
     val onDeclineConsent: () -> Unit,
+    val onAcknowledgeFirstDisclosure: () -> Unit,
+    val onDeclineFirstDisclosure: () -> Unit,
     val onRunAction: () -> Unit,
     val onCancelAction: () -> Unit,
     val onDismissNotice: () -> Unit
@@ -312,8 +314,11 @@ internal fun LiveSessionSheet(
         }
     }
 
-    LaunchedEffect(state.pendingConsent, state.pendingAction) {
-        if (state.pendingConsent != null || state.pendingAction != null) {
+    LaunchedEffect(state.pendingConsent, state.pendingFirstDisclosure, state.pendingAction) {
+        if (state.pendingConsent != null ||
+            state.pendingFirstDisclosure != null ||
+            state.pendingAction != null
+        ) {
             onExpandedChange(true)
         }
     }
@@ -770,6 +775,16 @@ private fun LiveTranscript(
                 )
             }
         }
+        state.pendingFirstDisclosure?.let { pending ->
+            item("first-disclosure") {
+                LiveFirstCloudDisclosureCard(
+                    disclosure = pending.disclosure,
+                    categories = pending.categories.map { it.label },
+                    onAcknowledge = callbacks.onAcknowledgeFirstDisclosure,
+                    onDecline = callbacks.onDeclineFirstDisclosure
+                )
+            }
+        }
         state.pendingConsent?.let { pending ->
             item("consent") {
                 CloudConsentCard(
@@ -876,6 +891,115 @@ private fun LiveTurnRow(
                         color = LivePalette.Faint,
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveFirstCloudDisclosureCard(
+    disclosure: com.lucent.assistant.core.inference.CloudFirstUseDisclosure,
+    categories: List<String>,
+    onAcknowledge: () -> Unit,
+    onDecline: () -> Unit
+) {
+    Surface(
+        color = LivePalette.PanelStrong.copy(alpha = 0.9f),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, LivePalette.Amber.copy(alpha = 0.28f))
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                "Before your first cloud request",
+                color = LivePalette.Text,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Cloud assistance is on, but nothing has been sent yet. Acknowledge this one-time disclosure to continue.",
+                color = LivePalette.Muted,
+                style = MaterialTheme.typography.labelSmall
+            )
+            Spacer(Modifier.height(7.dp))
+            Text(
+                "Destination",
+                color = LivePalette.Text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "${disclosure.destination} ${disclosure.transport}.",
+                color = LivePalette.Text.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "What is sent",
+                color = LivePalette.Text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                disclosure.whatIsSent,
+                color = LivePalette.Text.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Retention",
+                color = LivePalette.Text,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                disclosure.retention,
+                color = LivePalette.Text.copy(alpha = 0.86f),
+                style = MaterialTheme.typography.bodySmall
+            )
+            if (disclosure.destinationNote.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    disclosure.destinationNote,
+                    color = LivePalette.Muted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            if (categories.isNotEmpty()) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "This request includes: ${categories.joinToString()}",
+                    color = LivePalette.Muted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            if (disclosure.requiresPerRequestConsent) {
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "A separate one-time approval card still follows. Acknowledging sends nothing yet.",
+                    color = LivePalette.Muted,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
+            Spacer(Modifier.height(9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onAcknowledge,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = LivePalette.Blue,
+                        contentColor = Color(0xFF07121A)
+                    )
+                ) {
+                    Text(
+                        if (disclosure.requiresPerRequestConsent) {
+                            "Acknowledge & continue"
+                        } else {
+                            "Acknowledge & send"
+                        }
+                    )
+                }
+                TextButton(onClick = onDecline) {
+                    Text("Keep local", color = LivePalette.Muted)
                 }
             }
         }

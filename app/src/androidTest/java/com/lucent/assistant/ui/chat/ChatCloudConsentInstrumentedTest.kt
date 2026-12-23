@@ -66,7 +66,8 @@ class ChatCloudConsentInstrumentedTest {
                 apiBaseUrl = server.url("/v1").toString().trimEnd('/'),
                 allowInsecureHttp = true,
                 apiKey = Secret(),
-                localWebSearch = false
+                localWebSearch = false,
+                firstCloudDisclosureAcknowledged = true
             )
         }
         viewModel = ChatViewModel(container)
@@ -155,7 +156,7 @@ class ChatCloudConsentInstrumentedTest {
         val pendingState = awaitState { it.pendingCloudConsent != null }
         val pending = pendingState.pendingCloudConsent!!
         assertEquals(0, server.requestCount)
-        assertFalse(container.settingsRepository.settings.value.cloudDisclosureAcknowledged)
+        assertTrue(container.settingsRepository.settings.value.firstCloudDisclosureAcknowledged)
 
         viewModel.approveCloudConsent()
 
@@ -170,9 +171,7 @@ class ChatCloudConsentInstrumentedTest {
                 archive.entries.any { it.routeKind == ProcessingKind.CLOUD }
             }
         }
-        withTimeout(5_000) {
-            container.settingsRepository.settings.first { it.cloudDisclosureAcknowledged }
-        }
+        assertTrue(container.settingsRepository.settings.value.firstCloudDisclosureAcknowledged)
 
         val recorded = server.takeRequest(1, TimeUnit.SECONDS)
         assertNotNull(recorded)
@@ -236,7 +235,7 @@ class ChatCloudConsentInstrumentedTest {
 
         val pending = awaitState { it.pendingCloudConsent != null }.pendingCloudConsent!!
         assertEquals(0, server.requestCount)
-        assertFalse(container.settingsRepository.settings.value.cloudDisclosureAcknowledged)
+        assertTrue(container.settingsRepository.settings.value.firstCloudDisclosureAcknowledged)
 
         viewModel.approveCloudConsent()
         awaitState { state ->

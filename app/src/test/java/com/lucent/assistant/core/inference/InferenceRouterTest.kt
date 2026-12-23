@@ -5,6 +5,9 @@ import com.lucent.assistant.core.model.DataCategory
 import com.lucent.assistant.core.model.PrivacySettings
 import com.lucent.assistant.core.model.Secret
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -12,22 +15,169 @@ class InferenceRouterTest {
 
     private fun settings(
         cloud: Boolean = true,
-        relay: String = "https://relay.example.com"
+        relay: String = "https://relay.example.com",
+        acknowledged: Boolean = true
     ) = PrivacySettings(
         cloudAssistantEnabled = cloud,
-        relayBaseUrl = relay
+        relayBaseUrl = relay,
+        firstCloudDisclosureAcknowledged = acknowledged
     )
 
     private fun router(
         cloud: Boolean = true,
         relay: String = "https://relay.example.com",
         nano: Boolean = false,
-        online: Boolean = true
+        online: Boolean = true,
+        acknowledged: Boolean = true
     ) = InferenceRouter(
-        settingsProvider = { settings(cloud, relay) },
+        settingsProvider = { settings(cloud, relay, acknowledged) },
         onDeviceGenerativeAvailable = { nano },
         networkOnline = { online }
     )
+
+    @Test
+    fun `first cloud disclosure is unacknowledged by default`() {
+        assertFalse(PrivacySettings().firstCloudDisclosureAcknowledged)
+    }
+
+    @Test
+    fun `first general cloud request stops for destination payload and retention disclosure`() {
+        val decision = router(cloud = true, acknowledged = false).decide(
+            prompt = "Explain photosynthesis",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.CloudDisclosureRequired)
+        val disclosure = (decision as RoutingDecision.CloudDisclosureRequired).disclosure
+        assertTrue(disclosure.destination.contains("your relay at relay.example.com"))
+        assertTrue(disclosure.transport.contains("over TLS"))
+        assertTrue(disclosure.whatIsSent.contains("prompt"))
+        assertTrue(disclosure.whatIsSent.contains("cloud-safe chat context"))
+        assertTrue(disclosure.retention.contains("Lucent does not train"))
+        assertTrue(disclosure.retention.contains("Server-side retention"))
+        assertFalse(disclosure.requiresPerRequestConsent)
+        assertNull((decision as RoutingDecision.CloudDisclosureRequired).perRequestDisclosure)
+    }
+
+    @Test
+    fun `first cloud disclosure names a direct provider host over unencrypted http`() {
+        val settings = PrivacySettings(
+            cloudAssistantEnabled = true,
+            cloudProvider = CloudProvider.CUSTOM_OPENAI,
+            apiKey = Secret(),
+            apiModel = "llama3.2",
+            apiBaseUrl = "http://192.168.1.20:11434/v1",
+            allowInsecureHttp = true,
+            localWebSearch = true
+        )
+        val router = InferenceRouter(
+            settingsProvider = { settings },
+            onDeviceGenerativeAvailable = { false },
+            networkOnline = { true }
+        )
+        val decision = router.decide(
+            prompt = "Write a haiku",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        val pending = decision as RoutingDecision.CloudDisclosureRequired
+        assertTrue(pending.disclosure.destination.contains("Custom OpenAI-compatible at 192.168.1.20"))
+        assertTrue(pending.disclosure.transport.contains("unencrypted HTTP"))
+        assertTrue(pending.disclosure.destinationNote.contains("No API key"))
+        assertTrue(pending.disclosure.destinationNote.contains("Wikipedia and Google News"))
+    }
+
+    @Test
+    fun `first sensitive request still requires separate per-request consent after disclosure`() {
+        val decision = router(cloud = true, acknowledged = false).decide(
+            prompt = "Summarize my medical results",
+            categories = setOf(DataCategory.HEALTH),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        val pending = decision as RoutingDecision.CloudDisclosureRequired
+        assertTrue(pending.disclosure.requiresPerRequestConsent)
+        assertTrue(pending.disclosure.whatIsSent.contains("separate one-time approval card"))
+        assertNotNull(pending.perRequestDisclosure)
+        assertTrue(pending.perRequestDisclosure!!.contains("You can decline and nothing will be sent."))
+        assertNotNull(pending.perRequestDisclosure!!.contains("This request (Health)"))
+    }
+
+    @Test
+    fun `first vision request still requires separate image consent after disclosure`() {
+        val decision = router(cloud = true, acknowledged = false).decide(
+            prompt = "What is on my screen?",
+            categories = setOf(DataCategory.SCREEN_CONTENT),
+            includeScreen = true,
+            hasAttachment = false,
+            localTask = null
+        )
+        val pending = decision as RoutingDecision.CloudDisclosureRequired
+        assertTrue(pending.disclosure.requiresPerRequestConsent)
+        assertTrue(pending.disclosure.whatIsSent.contains("one screenshot"))
+        assertTrue(pending.disclosure.whatIsSent.contains("no image or screen data is sent"))
+        assertNotNull(pending.perRequestDisclosure)
+        assertTrue(pending.perRequestDisclosure!!.contains("screenshot"))
+    }
+
+    @Test
+    fun `first camera frame disclosure names the frame and still requires per-request image consent`() {
+        val decision = router(cloud = true, acknowledged = false).decide(
+            prompt = "What is this?",
+            categories = setOf(DataCategory.IMAGE),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null,
+            visionKind = VisionPayloadKind.CAMERA_FRAME
+        )
+        val pending = decision as RoutingDecision.CloudDisclosureRequired
+        assertTrue(pending.disclosure.requiresPerRequestConsent)
+        assertTrue(pending.disclosure.whatIsSent.contains("one camera frame"))
+        assertTrue(pending.disclosure.whatIsSent.contains("separate one-time visual approval card"))
+        assertNotNull(pending.perRequestDisclosure)
+        assertTrue(pending.perRequestDisclosure!!.contains("camera frame"))
+    }
+
+    @Test
+    fun `first unacknowledged cloud request still stays local when cloud is off`() {
+        val decision = router(cloud = false, acknowledged = false).decide(
+            prompt = "Explain photosynthesis",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.Local)
+    }
+
+    @Test
+    fun `first unacknowledged cloud request is not queued while offline`() {
+        val decision = router(cloud = true, online = false, acknowledged = false).decide(
+            prompt = "Explain photosynthesis",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.Blocked)
+    }
+
+    @Test
+    fun `acknowledged sensitive request still requires per-request consent`() {
+        val decision = router(cloud = true, acknowledged = true).decide(
+            prompt = "Summarize my medical results",
+            categories = setOf(DataCategory.HEALTH),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.CloudConsentRequired)
+    }
 
     @Test
     fun `screen context with cloud ready asks for per-request vision consent`() {
@@ -214,7 +364,8 @@ class InferenceRouterTest {
             apiKey = Secret("local-key"),
             apiModel = "llama3.2",
             apiBaseUrl = "http://192.168.1.20:11434/v1",
-            allowInsecureHttp = true
+            allowInsecureHttp = true,
+            firstCloudDisclosureAcknowledged = true
         )
         val router = InferenceRouter(
             settingsProvider = { settings },
@@ -241,7 +392,8 @@ class InferenceRouterTest {
             apiModel = "qwen3.5:4b",
             apiBaseUrl = "http://192.168.1.20:11434/v1",
             allowInsecureHttp = true,
-            localWebSearch = true
+            localWebSearch = true,
+            firstCloudDisclosureAcknowledged = true
         )
         val router = InferenceRouter(
             settingsProvider = { settings },

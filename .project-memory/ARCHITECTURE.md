@@ -61,15 +61,21 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   all pass through the confirmation card; radio controls open the closest official
   system panel/Settings page and state that the user must tap the switch.
 - **AssistantOrchestrator** is the only class that calls engines. It enforces the
-  per-request vision-consent flow (screenshot, camera frame or attached image),
-  action proposals and cloud consent. Vision requests never silently reach cloud;
-  local-only replies stay `cloudSafe = false` and are excluded from context.
+  first-cloud disclosure gate (preserving any pending image/context with
+  `PendingFirstCloudDisclosure`), the per-request vision-consent flow (screenshot,
+  camera frame or attached image), action proposals and cloud consent. Vision
+  requests never silently reach cloud; local-only replies stay `cloudSafe =
+  false` and are excluded from context.
 - **EncodedImage / ImageEncoder** (in `core/media/ImageEncoding.kt`) is a
   memory-only JPEG wrapper with redacted `toString()`. It is created on demand for
   a pending vision request, never written to disk and discarded on decline/finish.
 - **InferenceRouter** is pure and unit-tested. It receives settings, on-device
   availability and network state; it returns Local / Cloud / CloudConsentRequired
-  / Blocked. It never performs I/O.
+  / CloudDisclosureRequired / Blocked. Before `firstCloudDisclosureAcknowledged`
+  is true, every optional cloud path returns `CloudDisclosureRequired` carrying a
+  structured `CloudFirstUseDisclosure` (destination, transport, what is sent,
+  retention, direct-endpoint/search note) regardless of surface. It never
+  performs I/O.
 - **ConsentManager** intersects the app ledger with Android runtime permissions.
 - **AssistantOverlayService** is the optional over-app host: a special-use
   foreground service owning a `TYPE_APPLICATION_OVERLAY` `ComposeView`, with its
@@ -82,7 +88,8 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   plus one optional in-memory screenshot on API 30+, then restores the sheet.
 - **CloudGateway** is the only network client. It chooses the relay or a direct
   provider from `PrivacySettings`, builds provider-specific requests, parses
-  responses, redacts errors and refuses to run when cloud is off. On an approved
+  responses, redacts errors and refuses to run when cloud is off or the
+  first-cloud disclosure has not been acknowledged. On an approved
   vision request it attaches the single ephemeral image to the final user message
   only (OpenAI `image_url` data URL, Anthropic base64 source or Gemini
   `inline_data`) and revalidates MIME/size/base64 counts. Images never enter
@@ -170,6 +177,12 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
     the session with a visible notice and releases audio state; `SpeechPlayback`
     ignores stale callbacks, stops on partial speak failure and reports empty
     chunks as errors.
+17. The first optional cloud request on any surface requires an explicit one-time
+    on-screen disclosure naming the active destination, transport, what is sent
+    and retention. Only that action sets `firstCloudDisclosureAcknowledged` (the
+    legacy JSON key is ignored); enabling cloud, onboarding, voice and hands-free
+    paths cannot; `CloudGateway` also refuses until acknowledged. Sensitive and
+    vision requests still require their own per-request consent afterward.
 
 ## State and threading
 

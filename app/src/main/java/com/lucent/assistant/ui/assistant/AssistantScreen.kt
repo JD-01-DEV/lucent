@@ -117,6 +117,8 @@ import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.EditMessageDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
+import com.lucent.assistant.ui.components.FirstCloudDisclosureDialog
+import com.lucent.assistant.ui.components.FirstCloudDisclosureSections
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
 import com.lucent.assistant.ui.components.MessageActions
@@ -183,6 +185,7 @@ fun AssistantScreen(
         state.isWorking ||
         state.pendingAction != null ||
         state.pendingCloudConsent != null ||
+        state.pendingFirstCloudDisclosure != null ||
         state.pendingClarification != null ||
         state.appChoices.isNotEmpty()
 
@@ -205,9 +208,16 @@ fun AssistantScreen(
             stop = AssistantSheetStop.HALF
         }
     }
-    LaunchedEffect(showMicConsent, showScreenInfo, state.pendingCloudConsent) {
+    LaunchedEffect(
+        showMicConsent,
+        showScreenInfo,
+        state.pendingCloudConsent,
+        state.pendingFirstCloudDisclosure
+    ) {
         if (inOverlay &&
-            (showMicConsent || showScreenInfo || state.pendingCloudConsent != null) &&
+            (showMicConsent || showScreenInfo ||
+                state.pendingCloudConsent != null ||
+                state.pendingFirstCloudDisclosure != null) &&
             stop == AssistantSheetStop.PEEK
         ) {
             stop = AssistantSheetStop.HALF
@@ -244,12 +254,18 @@ fun AssistantScreen(
                 voiceNonce++
                 return
             }
+            if (state.pendingFirstCloudDisclosure != null) {
+                voicePaused = true
+                inlineNotice = VoiceConsentPolicy.FIRST_CLOUD_EXPLICIT_TAP_NOTICE
+                return
+            }
             val pending = state.pendingCloudConsent
             if (pending != null) {
                 voicePaused = true
                 when (VoiceConsentPolicy.voiceTranscriptConsentDecision(
                     handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
-                    pendingVisionKind = pending.visionKind
+                    pendingVisionKind = pending.visionKind,
+                    firstCloudDisclosureAcknowledged = settings.firstCloudDisclosureAcknowledged
                 )) {
                     VoiceConsentDecision.AutoApproveText -> viewModel.approveCloudConsent()
                     VoiceConsentDecision.RequireExplicitTap -> inlineNotice = if (pending.visionKind != null) {
@@ -382,6 +398,7 @@ fun AssistantScreen(
         !state.isWorking &&
         speech.speakingId == null &&
         state.pendingCloudConsent == null &&
+        state.pendingFirstCloudDisclosure == null &&
         state.pendingAction == null &&
         state.appChoices.isEmpty()
     LaunchedEffect(canListen, voiceNonce, voiceActive, voiceOnDeviceOnly) {
@@ -404,14 +421,23 @@ fun AssistantScreen(
     }
 
     // Hands-free cloud: sensitive voice turns are approved automatically when
-    // the global voice setting allows it. The base cloud opt-in still applies,
-    // and hands-free auto-approval never covers a vision payload.
-    LaunchedEffect(state.pendingCloudConsent, voiceActive, settings.voiceCloudAutoApprove) {
+    // the global voice setting allows it. The base cloud opt-in, the one-time
+    // first-cloud acknowledgement and non-vision status all still apply;
+    // hands-free voice can never acknowledge the first-cloud disclosure itself.
+    LaunchedEffect(
+        state.pendingCloudConsent,
+        state.pendingFirstCloudDisclosure,
+        voiceActive,
+        settings.voiceCloudAutoApprove,
+        settings.firstCloudDisclosureAcknowledged
+    ) {
         val pending = state.pendingCloudConsent
         if (voiceActive && pending != null &&
+            state.pendingFirstCloudDisclosure == null &&
             VoiceConsentPolicy.canAutoApprovePendingCloud(
                 handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
-                pendingVisionKind = pending.visionKind
+                pendingVisionKind = pending.visionKind,
+                firstCloudDisclosureAcknowledged = settings.firstCloudDisclosureAcknowledged
             )
         ) {
             voicePaused = true
@@ -424,20 +450,31 @@ fun AssistantScreen(
     LaunchedEffect(state.isWorking, state.turns.size, voiceActive) {
         val last = state.turns.lastOrNull()
         if (voiceActive && !state.isWorking && voicePaused && last?.isError == true &&
-            state.pendingCloudConsent == null && state.pendingAction == null
+            state.pendingCloudConsent == null &&
+            state.pendingFirstCloudDisclosure == null &&
+            state.pendingAction == null
         ) {
             voicePaused = false
             voiceNonce++
         }
     }
 
-    LaunchedEffect(voiceActive, voicePaused, voiceSpeaking, state.isWorking, state.pendingCloudConsent, state.pendingAction) {
+    LaunchedEffect(
+        voiceActive,
+        voicePaused,
+        voiceSpeaking,
+        state.isWorking,
+        state.pendingCloudConsent,
+        state.pendingFirstCloudDisclosure,
+        state.pendingAction
+    ) {
         if (!voiceActive) {
             VoiceSessionBus.clear("assistant")
             return@LaunchedEffect
         }
         val phase = when {
-            state.pendingCloudConsent != null -> VoicePhase.AWAITING_CONSENT
+            state.pendingCloudConsent != null ||
+                state.pendingFirstCloudDisclosure != null -> VoicePhase.AWAITING_CONSENT
             state.pendingAction != null -> VoicePhase.AWAITING_ACTION
             state.appChoices.isNotEmpty() -> VoicePhase.AWAITING_ACTION
             voiceSpeaking -> VoicePhase.SPEAKING
@@ -962,6 +999,14 @@ fun AssistantScreen(
                     AssistantInlineNotice(message = message, onDismiss = { inlineNotice = null })
                 }
                 if (inOverlay) {
+                    state.pendingFirstCloudDisclosure?.let { pending ->
+                        OverlayFirstCloudDisclosureCard(
+                            disclosure = pending.disclosure,
+                            categoryLabels = pending.categories.map { it.label },
+                            onAcknowledge = viewModel::acknowledgeFirstCloudDisclosure,
+                            onDecline = viewModel::declineFirstCloudDisclosure
+                        )
+                    }
                     state.pendingCloudConsent?.let { pending ->
                         OverlayCloudConsentCard(
                             disclosure = pending.disclosure,
@@ -1006,6 +1051,7 @@ fun AssistantScreen(
                 if (voiceActive) {
                     AssistantSheetStatus(
                         title = when {
+                            state.pendingFirstCloudDisclosure != null -> "Cloud disclosure needed"
                             state.pendingCloudConsent != null -> "Cloud approval needed"
                             state.pendingAction != null -> "Confirmation needed"
                             state.appChoices.isNotEmpty() -> "Choose an app on screen"
@@ -1015,6 +1061,8 @@ fun AssistantScreen(
                             else -> "Listening"
                         },
                         detail = when {
+                            state.pendingFirstCloudDisclosure != null ->
+                                "Review the first-cloud disclosure on screen. Voice cannot acknowledge it."
                             state.pendingCloudConsent != null -> "Review the cloud disclosure on screen."
                             state.pendingAction != null -> "Side-effecting actions always need an on-screen check."
                             state.appChoices.isNotEmpty() -> "Pick one of the apps above to continue."
@@ -1131,6 +1179,14 @@ fun AssistantScreen(
         }
 
         if (!inOverlay) {
+            state.pendingFirstCloudDisclosure?.let { pending ->
+                FirstCloudDisclosureDialog(
+                    disclosure = pending.disclosure,
+                    categoryLabels = pending.categories.map { it.label },
+                    onDecline = viewModel::declineFirstCloudDisclosure,
+                    onAcknowledge = viewModel::acknowledgeFirstCloudDisclosure
+                )
+            }
             state.pendingCloudConsent?.let { pending ->
                 ExplicitCloudDialog(
                     disclosure = pending.disclosure,
@@ -1139,6 +1195,59 @@ fun AssistantScreen(
                     onApprove = viewModel::approveCloudConsent,
                     isVision = pending.visionKind != null
                 )
+            }
+        }
+    }
+}
+
+/** Inline first-cloud disclosure used in the overlay, where platform dialogs need an Activity token. */
+@Composable
+private fun OverlayFirstCloudDisclosureCard(
+    disclosure: com.lucent.assistant.core.inference.CloudFirstUseDisclosure,
+    categoryLabels: List<String>,
+    onAcknowledge: () -> Unit,
+    onDecline: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Text("Before your first cloud request", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "Cloud assistance is on, but nothing has been sent yet. Acknowledge this one-time disclosure to continue.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier
+                    .heightIn(max = 190.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                FirstCloudDisclosureSections(
+                    disclosure = disclosure,
+                    categoryLabels = categoryLabels
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                TextButton(onClick = onDecline) { Text("Keep local") }
+                TextButton(onClick = onAcknowledge) {
+                    Text(
+                        if (disclosure.requiresPerRequestConsent) {
+                            "Acknowledge & continue"
+                        } else {
+                            "Acknowledge & send"
+                        }
+                    )
+                }
             }
         }
     }

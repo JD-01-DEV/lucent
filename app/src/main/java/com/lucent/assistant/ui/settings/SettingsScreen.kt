@@ -376,9 +376,9 @@ fun SettingsScreen(
                         !settings.cloudAssistantEnabled ->
                             "Cloud is off. Voice turns answer locally only."
                         settings.voiceCloudAutoApprove ->
-                            "Text voice requests may go to the cloud without a per-turn prompt. Screenshots, camera frames and attached images still pause for an on-screen approval every time."
+                            "After an explicit on-screen acknowledgement of the first-cloud disclosure, text voice requests may go to the cloud without a per-turn prompt. Screenshots, camera frames and attached images still pause for an on-screen approval every time."
                         else ->
-                            "Sensitive text requests and every visual request pause for an on-screen approval."
+                            "The first cloud request shows a disclosure to acknowledge on screen. After that, sensitive text requests and every visual request pause for an on-screen approval."
                     },
                     icon = Icons.Outlined.Cloud
                 ) {

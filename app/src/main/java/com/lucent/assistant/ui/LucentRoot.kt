@@ -73,7 +73,6 @@ fun LucentRoot(
                         it.copy(
                             onboardingComplete = true,
                             cloudAssistantEnabled = cloudEnabled,
-                            cloudDisclosureAcknowledged = it.cloudDisclosureAcknowledged || cloudEnabled,
                             historyEnabled = historyEnabled
                         )
                     }

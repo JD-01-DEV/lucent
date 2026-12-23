@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## Workspace
 
@@ -208,6 +208,11 @@ Device-testing notes:
   and `tts_default_synth=app.marmalade.tts`; microphone and camera advanced
   permissions granted; wake word off; Accessibility disabled (re-enable before
   screenshot/screen tests).
+- Device state after the 2026-12-23 first-cloud pass: original app data restored
+  (Google Gemini direct provider with saved encrypted key, cloud on, original
+  chats/activity); temporary custom test endpoint, local mock server, `adb
+  reverse` and test APK removed; Accessibility off/unbound; wake word off; TTS
+  unchanged.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -219,48 +224,76 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-20 after the voice safety changes
-  (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
-- `assembleDebugAndroidTest`: **passed** on 2026-12-20.
-- `testDebugUnitTest`: **passed** on 2026-12-20, **185 tests** across
-  router/vision-consent disclosure, cloud providers/URL policy/image payload
-  validation, MockWebServer direct SSE and tool loop (including cancellation),
-  streaming parsing/requests, local engine and classifier, relay URL policy,
-  retention, Markdown, speech text/chunking, Digital Assistant/app
+- `assembleDebug`: **passed** on 2026-12-23 after the first-cloud disclosure
+  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebugAndroidTest`: **passed** on 2026-12-23.
+- `testDebugUnitTest`: **passed** on 2026-12-23, **197 tests** across
+  router/vision-consent disclosure, first-cloud disclosure gates
+  (general/sensitive/vision/camera, direct-provider notes, cloud-off/offline and
+  acknowledged-sensitive per-request consent), CloudGateway first-disclosure
+  refusal, cloud providers/URL policy/image payload validation, MockWebServer
+  direct SSE and tool loop (including cancellation), streaming
+  parsing/requests, local engine and classifier, relay URL policy, retention,
+  Markdown, speech text/chunking, Digital Assistant/app
   matcher/reminders/flashlight/system controls, Live visual state, web-search
-  parsing and relevance filtering, Ollama `/api/tags` parsing, 5
-  `VoiceConsentPolicy` tests (hands-free auto-approval is text-only, vision
-  always requires an explicit tap, notice copy) and 20 wake tests (gate/pause
+  parsing and relevance filtering, Ollama `/api/tags` parsing, 8
+  `VoiceConsentPolicy` tests (hands-free auto-approval is text-only and requires
+  the first-cloud acknowledgement, vision always requires an explicit tap, voice
+  cannot acknowledge the disclosure, notice copy) and 20 wake tests (gate/pause
   precedence, locked/unlocked wake turns, on-device fail-closed decisions,
   runtime visibility/acks, default-off setting, bundled keyword/token
   consistency).
-- `lintDebug`: **passed** on 2026-12-20 with 0 errors and 6 warnings
-  (dependency-version suggestions; see the HTML/XML report). The accessibility
-  config now has `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"`
-  for minSdk 29; no new warning. `ChromeOsAbiSupport` is intentionally disabled
-  in `lint` because the bundled wake runtime is arm64-v8a only.
+- `lintDebug`: **passed** on 2026-12-23 with 0 errors and 6 existing warnings
+  (see the HTML/XML report). The accessibility config keeps
+  `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"` for minSdk 29;
+  no new warning. `ChromeOsAbiSupport` is intentionally disabled in `lint`
+  because the bundled wake runtime is arm64-v8a only.
 - Relay runtime (2026-12-19): `node --check relay/server.mjs` passed; mock-mode
   `POST /v1/chat` accepted a valid base64 image (HTTP 200 mock), and rejected a
   bad MIME type, invalid base64, an image on a non-user role and an empty message
   (HTTP 400). No request bodies were logged. A real upstream image call was not
   made.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
-  local data. Instead, all **31 instrumented tests** passed on the RMX5250 via
-  `am instrument` on 2026-12-20 with wake word off:
+  local data. Instead, all **39 instrumented tests** passed on the RMX5250 via
+  `am instrument` on 2026-12-23 with wake word off:
   `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (4),
   `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest` (5:
   cloud-consent decline/approve plus three vision tests — screen vision decline
   sends nothing, approve sends exactly one image and never persists it, blocked
-  screenshot fails closed to local text) and `VoiceSafetyInstrumentedTest` (9:
+  screenshot fails closed to local text), `VoiceSafetyInstrumentedTest` (9:
   Live hands-free never auto-approves camera vision and spoken “yes” cannot
   approve; Live background discards pending vision, pauses and ignores late TTS;
   Live background stops speech and clears partial listening; TTS
   unavailable/error ends the session with a visible notice; microphone
   permission error ends the session; hands-free text consent still
   auto-approves; Assistant pending vision discarded without sending; Assistant
-  text consent left for explicit tap). Isolated cache roots and Keystore
-  aliases. Verify app storage after the run with `run-as`; only encrypted app
-  files and normal WorkManager databases remain.
+  text consent left for explicit tap) and `FirstCloudDisclosureInstrumentedTest`
+  (8: enabling cloud never acknowledges; Chat general decline/ack/one-time/
+  second request; sensitive and vision first-request paths keep per-request
+  consent and in-memory image after acknowledgement; Assistant sensitive request;
+  Live hands-free never acknowledges or auto-approves sensitive text; Live
+  general request sends only after explicit acknowledgement). Isolated cache
+  roots and Keystore aliases. Verify app storage after the run with `run-as`;
+  only encrypted app files and normal WorkManager databases remain.
+- Device UI 2026-12-23 first-cloud disclosure pass: **verified** on the RMX5250
+  (Android 16) against a temporary local mock HTTP endpoint via `adb reverse`
+  with neutral synthetic prompts (content not recorded): Chat showed “Before
+  your first cloud request” with destination, what-is-sent and retention copy
+  for the first general request; **Keep local** sent zero requests and recorded
+  a declined local turn; the next prompt showed the disclosure again and
+  **Acknowledge & send** sent exactly one mock request/reply; a third general
+  prompt skipped the disclosure and sent one additional request; after
+  acknowledgement a synthetic sensitive-category prompt still showed the
+  per-request consent card and declining sent nothing; a Live camera frame still
+  showed **Send image once** after acknowledgement and **Keep local** sent
+  nothing; after restoring pre-acknowledgement data, the over-app Assistant
+  showed the inline disclosure with “Cloud disclosure needed” / “Review the
+  first-cloud disclosure on screen. Voice cannot acknowledge it.” and **Keep
+  local** sent nothing. Assistant acknowledge and Live first-cloud card paths
+  remain instrumented-tested. Temporary test provider, mock server, `adb
+  reverse` and test APK were removed; original app data was restored from backup
+  (cloud on, Gemini direct key preserved, Accessibility off/unbound, wake word
+  off, TTS unchanged).
 - Device UI 2026-12-20 voice safety pass: **verified** on the RMX5250
   (Android 16): Live background pause/resume; with hands-free cloud sends ON a
   pending Live camera-frame vision card did not auto-send and going Home

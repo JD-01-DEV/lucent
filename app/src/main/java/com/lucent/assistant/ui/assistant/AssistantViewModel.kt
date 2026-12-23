@@ -20,6 +20,7 @@ import com.lucent.assistant.core.inference.AssistantRequest
 import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
+import com.lucent.assistant.core.inference.PendingFirstCloudDisclosure
 import com.lucent.assistant.core.model.ActivityEntry
 import com.lucent.assistant.core.model.Attachment
 import com.lucent.assistant.core.model.ActivityEventType
@@ -75,6 +76,7 @@ data class AssistantUiState(
     val isWorking: Boolean = false,
     val pendingAction: AssistantAction? = null,
     val pendingCloudConsent: PendingCloudConsent? = null,
+    val pendingFirstCloudDisclosure: PendingFirstCloudDisclosure? = null,
     val pendingClarification: Clarification? = null,
     val appChoices: List<LaunchableApp> = emptyList(),
     val notice: String? = null
@@ -125,7 +127,9 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
         val pendingAttachment = _state.value.pendingAttachment
         // An image alone is a valid turn; everything else needs text.
         if ((prompt.isBlank() && pendingAttachment == null) || _state.value.isWorking) return
-        if (_state.value.pendingCloudConsent != null) return
+        if (_state.value.pendingCloudConsent != null ||
+            _state.value.pendingFirstCloudDisclosure != null
+        ) return
         if (prompt.isBlank() && (includeScreen || _state.value.pendingClarification != null)) return
 
         if (_state.value.appChoices.isNotEmpty() &&
@@ -274,6 +278,7 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 pendingAction = null,
                 pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
                 pendingClarification = null,
                 appChoices = emptyList()
             )
@@ -326,7 +331,6 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
                 if (reply.cloudSafe && !reply.isError) markTurnInCloud(turnId)
                 addReply(reply, streamingTurnId)
                 recordCloudActivity(reply, pending)
-                container.settingsRepository.update { it.copy(cloudDisclosureAcknowledged = true) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -364,11 +368,102 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Discards a pending cloud vision card when the assistant leaves the screen
-     * or goes to the background. The in-memory image is released without being
-     * approved; text-only consent cards are left to the explicit tap flow.
+     * Explicit on-screen acknowledgement of the one-time first-cloud
+     * disclosure. Hands-free voice, onboarding and the cloud toggle never call
+     * this. General requests continue to cloud; sensitive/vision requests still
+     * stop at the existing per-request consent card.
+     */
+    fun acknowledgeFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstCloudDisclosure ?: return
+        val turnId = pendingCloudTurnId
+        _state.update { it.copy(pendingFirstCloudDisclosure = null, isWorking = true) }
+        streamingTurnId = null
+        requestJob = viewModelScope.launch {
+            try {
+                container.settingsRepository.update {
+                    it.copy(firstCloudDisclosureAcknowledged = true)
+                }
+                when (val result = container.orchestrator.continueAfterFirstCloudDisclosure(
+                    pending,
+                    onDelta = { delta -> onStreamDelta(delta) }
+                )) {
+                    is OrchestrationResult.Complete -> {
+                        pendingCloudTurnId = null
+                        if (result.reply.cloudSafe && !result.reply.isError) {
+                            markTurnInCloud(turnId)
+                        }
+                        addReply(result.reply, streamingTurnId)
+                    }
+
+                    is OrchestrationResult.NeedsCloudConsent -> {
+                        streamingTurnId = null
+                        pendingCloudTurnId = turnId
+                        _state.update {
+                            it.copy(isWorking = false, pendingCloudConsent = result.pending)
+                        }
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        streamingTurnId = null
+                        pendingCloudTurnId = turnId
+                        _state.update {
+                            it.copy(
+                                isWorking = false,
+                                pendingFirstCloudDisclosure = result.pending
+                            )
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                val id = streamingTurnId
+                if (id != null) {
+                    addReply(
+                        AssistantReply(
+                            text = "The cloud request could not be completed. Nothing was retried.",
+                            route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • not completed"),
+                            isError = true,
+                            cloudSafe = false
+                        ),
+                        id
+                    )
+                } else {
+                    _state.update {
+                        it.copy(notice = "The cloud request could not be completed. Nothing was retried.")
+                    }
+                }
+            } finally {
+                _state.update { it.copy(isWorking = false) }
+            }
+        }
+    }
+
+    fun declineFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstCloudDisclosure ?: return
+        pendingCloudTurnId = null
+        _state.update { it.copy(pendingFirstCloudDisclosure = null, isWorking = false) }
+        addLucent(
+            "Cloud sharing was declined.",
+            "Nothing was sent. This request stayed on this device.",
+            isError = true
+        )
+    }
+
+    /**
+     * Discards a pending cloud vision card (including a visual request waiting
+     * on the first-cloud disclosure) when the assistant leaves the screen or
+     * goes to the background. The in-memory image is released without being
+     * approved; text-only cards are left to the explicit tap flow.
      */
     fun discardPendingVision(): Boolean {
+        val first = _state.value.pendingFirstCloudDisclosure
+        if (first != null) {
+            if (first.visionKind == null) return false
+            pendingCloudTurnId = null
+            _state.update { it.copy(pendingFirstCloudDisclosure = null) }
+            return true
+        }
         val pending = _state.value.pendingCloudConsent ?: return false
         if (pending.visionKind == null) return false
         pendingCloudTurnId = null
@@ -499,6 +594,17 @@ class AssistantViewModel(private val container: AppContainer) : ViewModel() {
                         pendingCloudTurnId = userTurnId
                         _state.update {
                             it.copy(isWorking = false, pendingCloudConsent = result.pending)
+                        }
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        streamingTurnId = null
+                        pendingCloudTurnId = userTurnId
+                        _state.update {
+                            it.copy(
+                                isWorking = false,
+                                pendingFirstCloudDisclosure = result.pending
+                            )
                         }
                     }
                 }

@@ -40,7 +40,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Area | Alpha status | Notes |
 |---|---|---|
 | Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
-| Cloud answers | Implemented via relay or direct provider | Requires user opt-in and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies. Editing a prompt truncates later turns and resubmits. |
@@ -190,6 +190,27 @@ sequenceDiagram
     end
 ```
 
+**First-cloud disclosure gate.** Before any optional cloud request can leave the
+device, `InferenceRouter.decide` checks
+`PrivacySettings.firstCloudDisclosureAcknowledged` (default `false`; the legacy
+`cloudDisclosureAcknowledged` JSON key is ignored so existing installs see the
+disclosure once). While false, every cloud-eligible request on Chat, the Digital
+Assistant and Live returns `RoutingDecision.CloudDisclosureRequired` carrying a
+structured `CloudFirstUseDisclosure(destination, transport, whatIsSent,
+retention, destinationNote, requiresPerRequestConsent)`. The on-screen card shows
+the active destination (relay host or direct provider), transport (TLS or
+explicit HTTP), what is sent, retention and the direct-endpoint/search note, with
+**Keep local** and **Acknowledge & send**. Only that explicit on-screen action
+sets the flag; enabling cloud, onboarding and hands-free voice cannot, and
+`VoiceConsentPolicy.canVoiceAcknowledgeFirstCloudDisclosure()` is `false`.
+Declining sends nothing and leaves the flag `false`. After acknowledgement,
+general requests proceed; sensitive and vision requests still stop at their own
+per-request consent cards with the original disclosure, image and context
+preserved. `CloudGateway.complete`/`stream` also refuse while the flag is false
+(defense in depth). Chat, Assistant and Live keep pending state and clear it on
+decline, background or leave; a Live acknowledgement never auto-approves a
+sensitive or vision request, even when **Hands-free cloud sends** is on.
+
 **Invariant:** screen text, screenshots, camera frames and image attachments
 never enter a cloud request implicitly. Each visual payload needs its own
 per-request consent card (never auto-approved by Hands-free cloud sends), and
@@ -244,7 +265,10 @@ otherwise the result is a local reply naming the reason. When ready it returns
 `CloudConsentRequired` with a disclosure naming the payload (screenshot plus
 bounded text snapshot; camera frame; or attached image), destination, transport
 (TLS or explicit HTTP), one-time memory retention and the fact that the payload
-is not added to future cloud context. The app-level consent UI (`ExplicitCloud
+is not added to future cloud context. If the one-time first-cloud disclosure has
+not yet been acknowledged, the request stops there first while keeping the image
+in memory; after acknowledgement it proceeds to this separate vision consent
+card (never merged, never auto-approved). The app-level consent UI (`ExplicitCloud
 Dialog`, the overlay/assistant card and the Live card) shows “Send image once”
 vs “Keep local”. Voice auto-approval (`voiceCloudAutoApprove`) is gated to
 non-vision turns, and voice “yes”/hands-free loops cannot approve a pending
@@ -327,6 +351,13 @@ Voice safety is owned by the screens and a single pure policy:
   kills the app process, so relaunch starts with no active session.
 - TTS unavailable/error ends the session with a visible notice instead of leaving
   the sheet stuck in Speaking.
+- While `firstCloudDisclosureAcknowledged` is false, voice auto-approval is
+  blocked and a spoken transcript or “yes” cannot acknowledge the disclosure;
+  `VoiceConsentPolicy` exposes `FIRST_CLOUD_EXPLICIT_TAP_NOTICE` (“Review the
+  first-cloud disclosure on screen. Voice cannot acknowledge it.”). The explicit
+  on-screen first-cloud acknowledgement never replaces per-request sensitive or
+  vision consent, and a Live acknowledgement still shows the sensitive/vision
+  consent card instead of auto-sending.
 
 **Alpha limitations:** Android's speech service may use the network and may vary
 by device. There is no bidirectional Gemini Live audio bridge or 45+ language
@@ -1163,8 +1194,9 @@ guidance. On the RMX5250 (Android 16), `assembleDebug`,
 `assembleDebugAndroidTest`, then-current 180 JVM tests, 22 instrumented tests via
 `am instrument` (including decline/approve/no-persistence and blocked-screenshot
 vision tests) and `lintDebug` (0 errors, 6 warnings) passed; the later
-2026-12-20 voice safety pass brought these to 185 JVM and 31 instrumented tests.
-Device-verified: a
+2026-12-20 voice safety pass brought these to 185 JVM and 31 instrumented tests;
+the 2026-12-23 first-cloud pass brought them to 197 JVM and 39 instrumented
+tests. Device-verified: a
 real Gemini `gemini-3.5-flash-lite` screen screenshot was sent after **Send image
 once** and produced a screen description; camera capture → vision consent → **Keep
 local** discarded the frame and ONCE re-prompted; torch toggled on/off; the Wi-Fi
@@ -1198,6 +1230,39 @@ unavailable on this device.” (both packages and `app.marmalade.tts` restored).
 Assistant pending-vision discard and Assistant TTS-unavailable paths are covered
 by instrumented tests rather than device simulation.
 
+The 2026-12-23 first-cloud disclosure pass added an explicit one-time disclosure
+gate for every optional cloud path. `InferenceRouter` returns
+`CloudDisclosureRequired` with destination, transport, payload, retention and
+search notes while `firstCloudDisclosureAcknowledged` is false;
+`CloudGateway.complete`/`stream` reject calls until it is acknowledged;
+`AssistantOrchestrator` carries `PendingFirstCloudDisclosure` with any pending
+image/context preserved; Chat, Digital Assistant and Live render explicit
+acknowledge/decline cards; enabling cloud, onboarding and voice/hands-free paths
+cannot set the flag. `VoiceConsentPolicy` blocks hands-free auto-approval until
+the flag is true. 12 new JVM tests (router gates for general/sensitive/vision/
+camera, direct-provider notes, cloud-off/offline and acknowledged-sensitive
+per-request consent, gateway refusal, voice policy) bring the suite to 197;
+`FirstCloudDisclosureInstrumentedTest` adds 8 instrumented tests (39 total
+across 6 classes). On the RMX5250 (Android 16), `assembleDebug`,
+`assembleDebugAndroidTest`, `testDebugUnitTest` (197), `lintDebug` (0 errors,
+6 warnings) and all 39 instrumented tests via explicit `am instrument` with wake
+word off passed. Device-verified against a temporary local mock HTTP endpoint
+via `adb reverse` with neutral synthetic prompts (content not recorded): the
+first general Chat prompt showed “Before your first cloud request” with
+destination, what-is-sent and retention copy, and **Keep local** sent zero
+requests; the next prompt showed the disclosure again and **Acknowledge & send**
+produced exactly one mock request and reply; a third general prompt skipped the
+disclosure and produced one additional request; a synthetic sensitive-category
+prompt still showed the per-request consent card and declining sent nothing; a
+Live camera frame still showed **Send image once** after acknowledgement and
+**Keep local** sent nothing; after restoring pre-acknowledgement data, the
+over-app Assistant showed the inline disclosure with “Cloud disclosure needed”
+and “Review the first-cloud disclosure on screen. Voice cannot acknowledge it.”
+and **Keep local** sent nothing. Temporary test provider/mock server/reverse/test
+APK were removed and original app data restored (Accessibility off/unbound, wake
+word off, TTS unchanged). Assistant acknowledge and Live first-cloud card paths
+remain instrumented-tested. Relay server-side testing remains deferred.
+
 ## 11. Acceptance criteria for the alpha
 
 - No prompt, screen text, caption, image bytes or model output is written to logs.
@@ -1209,6 +1274,12 @@ by instrumented tests rather than device simulation.
 - An approved image is attached only to that final user message, is never written
   to disk/chat history/activity and is never added to future cloud context;
   pending images are discarded on decline or leaving the surface.
+- Before the first optional cloud request on any surface, an explicit one-time
+  on-screen disclosure names the active destination, transport, what is sent and
+  retention. Only the explicit acknowledge action sets
+  `firstCloudDisclosureAcknowledged`; enabling cloud, onboarding and
+  voice/hands-free paths cannot, and sensitive/vision per-request consent is
+  unchanged afterward.
 - Sensitive categories require a fresh confirmation each time; declining sends
   nothing.
 - Cloud is off by default; no key is bundled in the APK or committed. Optional

@@ -74,7 +74,7 @@ fun OnboardingScreen(
             OnboardingPage(
                 eyebrow = "TWO PATHS",
                 title = "On-device by default.\nCloud on purpose.",
-                body = "Screen text, attachments and sensitive summaries have a local-only path by default. General cloud answers are opt-in, sent over TLS through your relay or directly to a provider you configure; a screenshot, camera frame or image is sent only after a separate one-time approval. Every reply says where it came from."
+                body = "Screen text, attachments and sensitive summaries have a local-only path by default. General cloud answers are opt-in and sent only after an explicit first-cloud disclosure names the destination, what is sent and retention; a screenshot, camera frame or image is sent only after a separate one-time approval. Every reply says where it came from."
             ),
             OnboardingPage(
                 eyebrow = "GRANULAR CONSENT",
@@ -204,7 +204,7 @@ fun OnboardingScreen(
                             Spacer(Modifier.height(12.dp))
                             SettingToggle(
                                 title = "Cloud assistance",
-                                detail = "Off by default. Sensitive requests ask every time.",
+                                detail = "Off by default. Your first cloud request shows a disclosure before anything leaves the device.",
                                 checked = cloudEnabled,
                                 onCheckedChange = { cloudEnabled = it }
                             )

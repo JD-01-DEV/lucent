@@ -50,9 +50,19 @@
   suite with `am instrument` (see README); never `connectedDebugAndroidTest`,
   which uninstalls the app and wipes local data.
 - CI: `.github/workflows/android-ci.yml` runs JVM tests, lint and debug assemble.
-- Routing: `core/inference/InferenceRouter.kt` (pure, tested).
+- Routing: `core/inference/InferenceRouter.kt` (pure, tested; includes the
+  one-time `CloudDisclosureRequired`/`CloudFirstUseDisclosure` gate).
 - Provider specs/URL policy: `core/inference/CloudProviders.kt`.
-- Cloud transport: `core/inference/CloudGateway.kt` (relay + direct providers).
+- Cloud transport: `core/inference/CloudGateway.kt` (relay + direct providers;
+  also refuses until the first-cloud disclosure is acknowledged).
+- First-cloud disclosure UI/state: `ui/components/PrivacyDialogs.kt`
+  (`FirstCloudDisclosureDialog`/`FirstCloudDisclosureSections`) plus
+  `AssistantOrchestrator.kt` (`PendingFirstCloudDisclosure`), and pending
+  state/cards in `ChatViewModel.kt`/`ChatScreen.kt`,
+  `AssistantViewModel.kt`/`AssistantScreen.kt`,
+  `LiveViewModel.kt`/`LiveSessionSheet.kt`/`LiveScreen.kt`. Instrumented test:
+  `app/src/androidTest/java/com/lucent/assistant/ui/cloud/
+  FirstCloudDisclosureInstrumentedTest.kt` (8 tests).
 - Provider/key UI: `ui/settings/CloudProviderCard.kt`.
 - Local models: `core/inference/OllamaAdmin.kt` (unload + `/api/tags` listing)
   and `core/inference/WebSearch.kt` (keyless Wikipedia/Google News search and
@@ -87,6 +97,35 @@
 
 ## Current risks / must-know
 
+- **2026-12-23 first-cloud disclosure gate verified on RMX5250 (Android 16):**
+  `assembleDebug`, `assembleDebugAndroidTest`, 197 JVM tests, 39 instrumented
+  tests via explicit `am instrument` with wake word off (6 classes: 6 crypto + 4
+  lifecycle + 7 consent + 5 chat + 9 voice + 8 first-cloud) and `lintDebug`
+  (0 errors, 6 warnings) pass. Code: `firstCloudDisclosureAcknowledged` defaults
+  false (old `cloudDisclosureAcknowledged` ignored so existing installs see the
+  one-time disclosure once); `InferenceRouter` returns `CloudDisclosureRequired`
+  for every optional cloud path until explicit on-screen **Acknowledge & send**;
+  `CloudGateway.complete`/`stream` also refuse while false; enabling cloud,
+  onboarding and voice/hands-free paths cannot set it; `VoiceConsentPolicy`
+  blocks auto-approval until acknowledged and never lets voice acknowledge;
+  sensitive/vision requests still stop at their own per-request cards with
+  pending image/context preserved. Device-verified against a temporary local mock
+  HTTP endpoint via `adb reverse` with neutral synthetic prompts (content not
+  recorded): Chat first general request disclosure + **Keep local** sent zero
+  requests, second prompt acknowledgement produced exactly one request/reply, a
+  third general prompt skipped the disclosure; after acknowledgement a synthetic
+  sensitive-category prompt and a Live camera frame still showed their
+  per-request cards and declines sent nothing; after restoring pre-acknowledgement
+  data the over-app Assistant inline disclosure showed “Cloud disclosure needed”
+  / “Review the first-cloud disclosure on screen. Voice cannot acknowledge it.”
+  and **Keep local** sent nothing. Assistant acknowledge and Live first-cloud
+  card paths are instrumented-only. Temporary test provider, mock server,
+  `adb reverse` and test APK were removed; original app data restored (cloud on,
+  Gemini direct key preserved, Accessibility off/unbound, wake word off, TTS
+  unchanged). Relay server-side testing remains deferred. Keep the rule: only
+  the explicit on-screen acknowledgement sets the flag; never set it from
+  onboarding, enabling cloud, voice or hands-free, and keep sensitive/vision
+  per-request consent separate afterward.
 - **2026-12-20 voice safety pass verified on RMX5250 (Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 185 JVM tests, 31 instrumented
   tests via `am instrument` with wake word off (5 classes: 6 crypto + 4
@@ -254,8 +293,15 @@
   optional screenshot via the same consent gate; an ONCE camera grant is consumed
   on preview close/session end/ON_STOP, not before preview starts. Approved
   camera-frame and attachment cloud vision were device-verified on 2026-12-20;
-  the camera frame is held only in memory for the pending consent/request.
-- **Cloud path:** relay requests are still mock-only without a server key. Direct
+  the camera frame is held only in memory for the pending consent/request. Voice
+  can never acknowledge the first-cloud disclosure, and hands-free auto-approval
+  stays blocked until it is acknowledged.
+- **Cloud path:** the first optional cloud request on any surface must pass the
+  one-time on-screen disclosure gate (only explicit acknowledge sets
+  `firstCloudDisclosureAcknowledged`; `CloudGateway` also refuses while false).
+  Never set that flag from onboarding, enabling cloud, voice or hands-free, and
+  keep sensitive/vision per-request consent separate afterward. Relay requests
+  are still mock-only without a server key. Direct
   Gemini (`gemini-3.5-flash-lite`) and OpenRouter (`openrouter/free`, plus a
   curated free model) are device-verified with real keys, including SSE
   streaming, provider reasoning and model attribution; OpenAI and Anthropic are
@@ -289,7 +335,8 @@
   request). Vision consent is always separate from voice auto-approve. “remember
   to …”/“don’t forget to …” reminder phrasing stays local after the 2026-12-09
   audit; general non-sensitive prompts still use cloud after the one-time
-  disclosure (sensitive-only per-request consent is the intended policy).
+  first-cloud disclosure (implemented and device-verified 2026-12-23;
+  sensitive/vision per-request consent remains the intended policy).
 - **Third-party integrations are not connected:** the assistant executes a reviewed
   local command set, but Gmail/Calendar/Photos actions have no connector.
 - **Relay is not production-ready:** no auth, rate limiting or TLS termination.

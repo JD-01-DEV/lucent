@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-22
+Last updated: 2026-12-23
 
 ## One-line status
 
@@ -18,10 +18,11 @@ screenshot, an on-demand CameraX camera frame, or an encrypted image attachment.
 Flashlight is toggled directly via Android's camera torch; Wi-Fi, mobile data,
 Bluetooth, hotspot, location and airplane mode open system panels/Settings pages
 with honest “tap the switch” guidance.
-The debug app builds, 185 JVM tests pass, 31 instrumented tests pass on device,
+The debug app builds, 197 JVM tests pass, 39 instrumented tests pass on device,
 lint has 0 errors (6 warnings), and a broad feature pass has run on a physical
 Android 16 device, including real Gemini and OpenRouter output through
-encrypted direct API keys, local Ollama models (no key, installed-model picker,
+encrypted direct API keys, an explicit one-time first-cloud disclosure gate for
+Chat, Digital Assistant and Live, local Ollama models (no key, installed-model picker,
 unload on switch, Reasoning Markdown, local web search with sources),
 incremental streaming, the collapsible Reasoning section, Stop mid-stream,
 Markdown rendering, the curated model dropdown, consent scopes, encrypted
@@ -118,49 +119,89 @@ guards on the RMX5250 (Android 16) against a neutral third-party test activity
   2026-12-20 verified run (185 JVM tests, 31 instrumented tests, lint 0 errors /
   6 warnings); a debug APK was rebuilt from the clean tree for this pass.
 
+The 2026-12-23 first-cloud-request disclosure pass added an explicit one-time gate
+in `InferenceRouter` for every optional cloud path (Chat, Digital Assistant and
+Live). Before the first cloud request leaves the device,
+`PrivacySettings.firstCloudDisclosureAcknowledged` (default false; the old
+`cloudDisclosureAcknowledged` JSON key is ignored so existing installs see the
+disclosure once) must be true; the router returns `CloudDisclosureRequired`
+carrying the active destination, transport, what is sent, retention and search
+note, and `CloudGateway` also refuses while false. Only the explicit on-screen
+**Acknowledge & send** action sets the flag; enabling cloud, onboarding and
+hands-free voice cannot, and `VoiceConsentPolicy` never lets voice acknowledge it
+or auto-approve while unacknowledged. After acknowledgement, sensitive and vision
+requests still stop at their own per-request consent cards with the original
+payload preserved. Device-verified on the RMX5250 (Android 16) against a
+temporary local mock endpoint via `adb reverse` with neutral synthetic prompts
+(content not recorded): the first general Chat request showed the disclosure and
+**Keep local** sent zero requests; the next prompt showed it again and
+**Acknowledge & send** produced exactly one mock request/reply; a third general
+prompt skipped the disclosure and produced one additional request; a synthetic
+sensitive-category prompt still showed its per-request consent card and declining
+sent nothing; a Live camera frame still showed its per-request **Send image
+once** card after acknowledgement and **Keep local** sent nothing; after restoring
+pre-acknowledgement data, the over-app Assistant showed the inline disclosure
+with “Cloud disclosure needed” and “Review the first-cloud disclosure on screen.
+Voice cannot acknowledge it.” and **Keep local** sent nothing. Assistant
+acknowledge and Live first-cloud card paths are instrumented-tested. Temporary
+test provider, mock server, `adb reverse`, test APK and backups were removed and
+original app data restored (cloud on, Accessibility off/unbound, wake word off,
+TTS unchanged). Counts are now 197 JVM tests, 39 instrumented tests across 6
+classes, lint 0 errors / 6 warnings. Relay server-side testing remains deferred.
+
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
 
 ## Build and test verification
 
-Verified on 2026-12-20 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-23 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed** on 2026-12-20 after the voice safety
-  changes; debug APK ~104 MiB (~109 MB) at
+- `./gradlew assembleDebug` — **passed** on 2026-12-23 after the first-cloud
+  disclosure changes; debug APK ~104 MiB (~109 MB) at
   `app/build/outputs/apk/debug/app-debug.apk` (bundles the arm64-v8a
   sherpa-onnx runtime and zh-en KWS model: ~14 MB AAR, ~5.3 MB assets).
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-20, **185 tests**,
-  including router/vision-consent disclosure, cloud-provider/URL policy/image
-  payload validation, MockWebServer direct SSE and tool-loop cancellation,
-  streaming parser/request, local engine/classifier, Markdown, speech, Digital
-  Assistant/app matcher/reminders/flashlight and system controls, Live
-  visual-state, web-search parsing/relevance filtering, Ollama tag listing,
-  VoiceConsentPolicy (5 tests: hands-free auto-approval covers non-vision text
-  only; voice transcripts cannot approve vision; notice copy), and 20 wake tests
-  (gate precedence, pause reasons, locked/unlocked wake triggers, fail-closed
-  wake-turn decisions, runtime visibility reference counting and start-ack
-  waiting, default-off setting, and bundled keyword/token asset consistency).
-- `./gradlew lintDebug` — **passed** on 2026-12-20 with 0 errors and 6 warnings
-  (dependency-version suggestions; see `ENVIRONMENT.md`), keeping
-  `canTakeScreenshot` with `tools:ignore="UnusedAttribute"` in the accessibility
-  config. Re-run after UI changes.
-- **Instrumented suite — 31 passed** on 2026-12-20 via `am instrument` with wake
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-23, **197 tests**,
+  including router/vision-consent disclosure, first-cloud disclosure gates
+  (general/sensitive/vision/camera, direct-provider notes, cloud-off/offline and
+  acknowledged-sensitive per-request consent), CloudGateway first-disclosure
+  refusal, cloud-provider/URL policy/image payload validation, MockWebServer
+  direct SSE and tool-loop cancellation, streaming parser/request, local
+  engine/classifier, Markdown, speech, Digital Assistant/app
+  matcher/reminders/flashlight and system controls, Live visual-state, web-search
+  parsing/relevance filtering, Ollama tag listing, VoiceConsentPolicy (8 tests:
+  hands-free auto-approval covers non-vision text only and requires the
+  first-cloud acknowledgement; voice transcripts cannot approve vision or
+  acknowledge the disclosure; notice copy), and 20 wake tests (gate precedence,
+  pause reasons, locked/unlocked wake triggers, fail-closed wake-turn decisions,
+  runtime visibility reference counting and start-ack waiting, default-off
+  setting, and bundled keyword/token asset consistency).
+- `./gradlew lintDebug` — **passed** on 2026-12-23 with 0 errors and 6 existing
+  warnings (see `ENVIRONMENT.md`), keeping `canTakeScreenshot` with
+  `tools:ignore="UnusedAttribute"` in the accessibility config. Re-run after UI
+  changes.
+- **Instrumented suite — 39 passed** on 2026-12-23 via `am instrument` with wake
   word off: `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest`
   (4), `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest`
-  (5) and `VoiceSafetyInstrumentedTest` (9), using isolated cache roots and
+  (5), `VoiceSafetyInstrumentedTest` (9) and
+  `FirstCloudDisclosureInstrumentedTest` (8), using isolated cache roots and
   Keystore aliases. Includes the two wake assertions and the vision checks
   (declining screen vision sends nothing, approving sends exactly one image and
   never persists it, a failed/blocked screenshot fails closed to local text
-  without a consent card or cloud request) plus 9 voice safety tests: Live
+  without a consent card or cloud request), 9 voice safety tests (Live
   hands-free never auto-approves camera vision and spoken “yes” cannot approve;
   Live background discards pending vision, pauses and ignores late TTS; Live
   background stops speech and clears partial listening; TTS unavailable/error
   ends the session with a visible notice; microphone permission error ends the
   session; hands-free text consent still auto-approves; Assistant pending vision
-  is discarded without sending; Assistant text consent is left for explicit tap.
+  is discarded without sending; Assistant text consent is left for explicit tap)
+  and 8 first-cloud tests (enabling cloud never acknowledges; Chat general
+  decline/ack/one-time/second-request; sensitive and vision first-request paths
+  keep per-request consent and in-memory image after acknowledgement; Assistant
+  sensitive request; Live hands-free never acknowledges/auto-approves sensitive
+  text; Live general request sends only after explicit acknowledgement).
 - **Device UI — verified** on 2026-12-05, 2026-12-06, 2026-12-07, 2026-12-08,
-  2026-12-09, 2026-12-10, 2026-12-11 and 2026-12-12 on a physical Android 16 (SDK 36),
+  2026-12-09, 2026-12-10, 2026-12-11, 2026-12-12 and 2026-12-23 on a physical Android 16 (SDK 36),
   arm64-v8a device over ADB Wi-Fi.
   Onboarding,
   local chat, local summary/quiz, cloud disclosure, general and sensitive cloud
@@ -224,6 +265,20 @@ toolchain and the checked-in Gradle 8.10.2 wrapper:
   appeared under `files/` or `cache/`. The pass found and fixed a teardown
   race: `WakeWordService` now evaluates the gate/trigger in the capture loop
   while the detecting `AudioRecord` (and its session id) is still active.
+- **2026-12-23 first-cloud disclosure pass — verified** on the physical RMX5250
+  (Android 16): against a temporary local mock HTTP endpoint via `adb reverse`
+  with neutral synthetic prompts (content not recorded), Chat showed the
+  one-time disclosure for the first general request (decline: zero requests),
+  showed it again on the next request, then sent exactly one mock request and
+  reply on **Acknowledge & send**, and skipped it on a third general request;
+  after acknowledgement a synthetic sensitive-category prompt and a Live camera
+  frame still showed their per-request consent cards and declines sent nothing;
+  after restoring pre-acknowledgement data, the over-app Assistant showed the
+  inline disclosure with the voice-cannot-acknowledge notice and **Keep local**
+  sent nothing. Assistant acknowledge and Live first-cloud card paths are
+  instrumented-tested. Temporary test provider/mock server/reverse/test APK were
+  removed and original app data restored (cloud on, Accessibility off/unbound,
+  wake word off, TTS unchanged).
 - **2026-12-19 vision/system-controls pass — verified** on the physical RMX5250
   (Android 16):
   - Added real one-shot cloud vision for screenshots, camera frames and image
@@ -391,6 +446,17 @@ green JVM build.
   Fail-closed local text plus `screenshotNote` if capture is unavailable. In
   over-app mode the overlay is hidden only for the explicit capture, then
   restored. No background capture, area selection or automation.
+- First-cloud-request disclosure: `PrivacySettings.firstCloudDisclosureAcknowledged`
+  defaults to false (legacy `cloudDisclosureAcknowledged` JSON ignored so existing
+  installs see it once); `InferenceRouter` returns `CloudDisclosureRequired`
+  with a structured `CloudFirstUseDisclosure` (destination, transport, what is
+  sent, retention, direct-endpoint/search note) for every optional cloud path on
+  Chat, Digital Assistant and Live until acknowledged. Explicit on-screen
+  **Acknowledge & send** or **Keep local**; enabling cloud, onboarding and
+  hands-free voice never acknowledge; `VoiceConsentPolicy` blocks auto-approval
+  until acknowledged and voice cannot acknowledge; `CloudGateway.complete`/
+  `stream` also refuse while false. Pending state preserves vision image/context;
+  sensitive/vision requests still stop at their per-request consent afterward.
 - One-shot cloud vision consent: `InferenceRouter` returns a vision-specific
   `CloudConsentRequired` only with cloud enabled/configured/online, otherwise a
   local explanation. Explicit on-screen **Send image once** vs **Keep local** for
@@ -1047,12 +1113,17 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 
 ## Defaults
 
-- Cloud off, history on, auto-delete 3 months, training off, no telemetry.
+- Cloud off, history on, auto-delete 3 months, training off, no telemetry;
+  first-cloud disclosure starts unacknowledged. The first optional cloud request
+  on Chat, Digital Assistant or Live stops for explicit on-screen
+  acknowledgement; voice, onboarding and enabling cloud never acknowledge it.
+  After acknowledgement, sensitivity and vision consent still apply per request.
 - Voice-first assistant on; voice transcripts temporary unless the user enables
-  saving; hands-free cloud sends on, but only after the global cloud opt-in.
-  Sensitive text/typed cloud requests ask every time; a hands-free voice turn may
-  auto-send when **Hands-free cloud sends** is enabled, but screenshots, camera
-  frames and attachments always stop for their own one-time vision consent.
+  saving; hands-free cloud sends on, but only after the global cloud opt-in and
+  the one-time first-cloud acknowledgement. Sensitive text/typed cloud requests
+  ask every time; a hands-free voice turn may auto-send when **Hands-free cloud
+  sends** is enabled, but screenshots, camera frames and attachments always stop
+  for their own one-time vision consent.
   Ordinary cloud context never includes screen/image data; an approved image is
   attached only to that final request. With cloud off/unconfigured/offline,
   vision stays local with an honest explanation.

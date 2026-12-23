@@ -254,8 +254,20 @@ future. Keep this list ordered. Mark done with a date.
       assemble; instrumented tests stay device-only.
 - [ ] Add relay authentication (signed install token or attestation), rate
       limiting, HSTS/TLS deployment example, and health/readiness monitoring.
-- [ ] Add an explicit cloud disclosure screen before the first optional request,
-      with relay host and retention statement.
+- [x] (2026-12-23) Add an explicit cloud disclosure screen before the first
+      optional request, with relay host/provider, transport, what-is-sent and
+      retention statement. `InferenceRouter` gates every cloud path (Chat,
+      Digital Assistant, Live) with `CloudDisclosureRequired` until
+      `firstCloudDisclosureAcknowledged` is true; only explicit on-screen
+      **Acknowledge & send** sets it (enabling cloud, onboarding and voice never
+      do), `CloudGateway` also refuses while false, and sensitive/vision requests
+      still use their own per-request cards. Added
+      `FirstCloudDisclosureInstrumentedTest` (8 tests); 197 JVM and 39
+      instrumented tests pass, lint 0 errors/6 warnings; device-verified on the
+      RMX5250 (Android 16) against a local mock endpoint with neutral synthetic
+      prompts (Chat decline/ack/one-time, per-request sensitive/vision after ack,
+      Assistant voice-cannot-acknowledge card; no content recorded). Relay
+      server-side testing remains deferred.
 - [x] (2026-12-17) Add an instrumented cloud-consent test using the real
       `ChatViewModel` and `AppContainer` with an isolated storage root, injected
       online override and local MockWebServer endpoint: declining sends zero

@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.lucent.assistant.core.inference.CloudFirstUseDisclosure
 import com.lucent.assistant.core.privacy.Capability
 import com.lucent.assistant.core.privacy.GrantScope
 
@@ -147,6 +148,110 @@ fun ExplicitCloudDialog(
             TextButton(onClick = onDecline) { Text("Keep local") }
         }
     )
+}
+
+@Composable
+fun FirstCloudDisclosureDialog(
+    disclosure: CloudFirstUseDisclosure,
+    categoryLabels: List<String>,
+    onDecline: () -> Unit,
+    onAcknowledge: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDecline,
+        title = { Text("Before your first cloud request") },
+        text = {
+            Column(
+                Modifier
+                    .heightIn(max = 400.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    "Cloud assistance is on, but nothing has been sent yet. " +
+                        "Acknowledge this one-time disclosure to continue. Declining sends nothing.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                FirstCloudDisclosureSections(
+                    disclosure = disclosure,
+                    categoryLabels = categoryLabels
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onAcknowledge) {
+                Text(
+                    if (disclosure.requiresPerRequestConsent) {
+                        "Acknowledge & continue"
+                    } else {
+                        "Acknowledge & send"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDecline) { Text("Keep local") }
+        }
+    )
+}
+
+/** Shared first-cloud disclosure copy for dialogs and inline cards. */
+@Composable
+fun FirstCloudDisclosureSections(
+    disclosure: CloudFirstUseDisclosure,
+    categoryLabels: List<String>,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier) {
+        FirstCloudDisclosureSection(
+            label = "Destination",
+            text = "${disclosure.destination} ${disclosure.transport}."
+        )
+        Spacer(Modifier.height(10.dp))
+        FirstCloudDisclosureSection(label = "What is sent", text = disclosure.whatIsSent)
+        Spacer(Modifier.height(10.dp))
+        FirstCloudDisclosureSection(label = "Retention", text = disclosure.retention)
+        if (disclosure.destinationNote.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                disclosure.destinationNote,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (categoryLabels.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "This request includes: ${categoryLabels.joinToString()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (disclosure.requiresPerRequestConsent) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "A separate one-time approval card still follows. Acknowledging this screen sends nothing.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun FirstCloudDisclosureSection(label: String, text: String) {
+    Column {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium
+        )
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyMedium
+        )
+    }
 }
 
 @Composable

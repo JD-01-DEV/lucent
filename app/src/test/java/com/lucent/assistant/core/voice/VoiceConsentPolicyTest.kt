@@ -55,4 +55,30 @@ class VoiceConsentPolicyTest {
         assertTrue(VoiceConsentPolicy.VISION_EXPLICIT_TAP_NOTICE.contains("explicit tap"))
         assertTrue(VoiceConsentPolicy.VISION_EXPLICIT_TAP_NOTICE.contains("Voice cannot approve vision"))
     }
+
+    @Test
+    fun `hands-free voice cannot auto-approve before the first-cloud disclosure is acknowledged`() {
+        assertFalse(
+            VoiceConsentPolicy.canAutoApprovePendingCloud(
+                handsFreeCloudEnabled = true,
+                pendingVisionKind = null,
+                firstCloudDisclosureAcknowledged = false
+            )
+        )
+        assertEquals(
+            VoiceConsentDecision.RequireExplicitTap,
+            VoiceConsentPolicy.voiceTranscriptConsentDecision(
+                handsFreeCloudEnabled = true,
+                pendingVisionKind = null,
+                firstCloudDisclosureAcknowledged = false
+            )
+        )
+    }
+
+    @Test
+    fun `voice can never acknowledge the first-cloud disclosure`() {
+        assertFalse(VoiceConsentPolicy.canVoiceAcknowledgeFirstCloudDisclosure())
+        assertTrue(VoiceConsentPolicy.FIRST_CLOUD_EXPLICIT_TAP_NOTICE.contains("explicit on-screen tap"))
+        assertTrue(VoiceConsentPolicy.FIRST_CLOUD_EXPLICIT_TAP_NOTICE.contains("Voice cannot acknowledge it"))
+    }
 }

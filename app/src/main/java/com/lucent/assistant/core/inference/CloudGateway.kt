@@ -595,6 +595,11 @@ class CloudGateway(
                 "Cloud assistance is off. Nothing was sent; turn it on in Privacy Hub first."
             )
         }
+        if (!settings.firstCloudDisclosureAcknowledged) {
+            return CloudResult.Failure(
+                "The first-cloud disclosure has not been acknowledged. Nothing was sent."
+            )
+        }
         val target = resolveCloudTarget(settings)
             ?: return CloudResult.Failure(cloudTargetProblem(settings))
         return when (target) {
@@ -651,6 +656,11 @@ class CloudGateway(
         if (!settings.cloudAssistantEnabled) {
             return flowOfFailure(
                 "Cloud assistance is off. Nothing was sent; turn it on in Privacy Hub first."
+            )
+        }
+        if (!settings.firstCloudDisclosureAcknowledged) {
+            return flowOfFailure(
+                "The first-cloud disclosure has not been acknowledged. Nothing was sent."
             )
         }
         val target = resolveCloudTarget(settings)

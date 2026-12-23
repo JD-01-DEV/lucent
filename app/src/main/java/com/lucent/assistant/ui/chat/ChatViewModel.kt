@@ -11,6 +11,7 @@ import com.lucent.assistant.core.inference.AssistantRequest
 import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
+import com.lucent.assistant.core.inference.PendingFirstCloudDisclosure
 import com.lucent.assistant.core.inference.SensitivityClassifier
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.ActivityEntry
@@ -41,6 +42,7 @@ data class ChatUiState(
     val pendingAttachment: Attachment? = null,
     val attachmentBusy: Boolean = false,
     val pendingCloudConsent: PendingCloudConsent? = null,
+    val pendingFirstCloudDisclosure: PendingFirstCloudDisclosure? = null,
     val actionToConfirm: ActionProposal? = null,
     val historyOpen: Boolean = false,
     val notice: String? = null
@@ -77,6 +79,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         activeThread = null,
                         pendingAttachment = null,
                         pendingCloudConsent = null,
+                        pendingFirstCloudDisclosure = null,
                         isGenerating = false,
                         historyOpen = false
                     )
@@ -107,6 +110,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 composer = "",
                 pendingAttachment = null,
                 pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
                 isGenerating = false,
                 historyOpen = false
             )
@@ -121,6 +125,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 activeThread = thread,
                 pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
                 isGenerating = false,
                 historyOpen = false
             )
@@ -167,13 +172,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun sendPrompt(text: String) {
-        if (text.isBlank() || _state.value.isGenerating) return
+        if (text.isBlank() || _state.value.isGenerating ||
+            _state.value.pendingFirstCloudDisclosure != null
+        ) return
         onComposerChange(text)
         send()
     }
 
     fun send() {
-        if (_state.value.isGenerating || _state.value.attachmentBusy) return
+        if (_state.value.isGenerating || _state.value.attachmentBusy ||
+            _state.value.pendingFirstCloudDisclosure != null
+        ) return
         val state = _state.value
         val prompt = state.composer.trim()
         val attachment = state.pendingAttachment
@@ -235,7 +244,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * edited text through the same routing and streaming path as a normal send.
      */
     fun editAndResend(messageId: String, newText: String) {
-        if (_state.value.isGenerating || _state.value.attachmentBusy) return
+        if (_state.value.isGenerating || _state.value.attachmentBusy ||
+            _state.value.pendingFirstCloudDisclosure != null
+        ) return
         val text = newText.trim()
         if (text.isBlank()) return
         val state = _state.value
@@ -273,6 +284,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 composer = "",
                 pendingAttachment = null,
                 pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
                 isGenerating = true,
                 notice = null
             )
@@ -322,6 +334,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             )
                         }
                     }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        streamingMessageId = null
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingFirstCloudDisclosure = result.pending
+                            )
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -353,7 +375,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             send()
             return
         }
-        if (_state.value.isGenerating || _state.value.pendingCloudConsent != null) return
+        if (_state.value.isGenerating || _state.value.pendingCloudConsent != null ||
+            _state.value.pendingFirstCloudDisclosure != null
+        ) return
         val state = _state.value
         val prompt = state.composer.trim().ifBlank { "What is on my screen?" }
         val categories = SensitivityClassifier.classify(prompt) + DataCategory.SCREEN_CONTENT
@@ -395,22 +419,36 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         attachment = null
                     )
                 )
-                if (result is OrchestrationResult.Complete) {
-                    applyReply(thread.id, result.reply)
-                    recordActivity(
-                        type = ActivityEventType.SCREEN_CONTEXT,
-                        label = "Screen context request",
-                        route = result.reply.route.kind,
-                        categories = categories,
-                        disclosure = null
-                    )
-                } else if (result is OrchestrationResult.NeedsCloudConsent) {
-                    streamingMessageId = null
-                    _state.update {
-                        it.copy(
-                            isGenerating = false,
-                            pendingCloudConsent = result.pending
+                when (result) {
+                    is OrchestrationResult.Complete -> {
+                        applyReply(thread.id, result.reply)
+                        recordActivity(
+                            type = ActivityEventType.SCREEN_CONTEXT,
+                            label = "Screen context request",
+                            route = result.reply.route.kind,
+                            categories = categories,
+                            disclosure = null
                         )
+                    }
+
+                    is OrchestrationResult.NeedsCloudConsent -> {
+                        streamingMessageId = null
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingCloudConsent = result.pending
+                            )
+                        }
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        streamingMessageId = null
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingFirstCloudDisclosure = result.pending
+                            )
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -452,7 +490,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     categories = pending.categories,
                     disclosure = pending.disclosure
                 )
-                container.settingsRepository.update { it.copy(cloudDisclosureAcknowledged = true) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Throwable) {
@@ -461,6 +498,83 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { it.copy(isGenerating = false) }
             }
         }
+    }
+
+    /**
+     * Explicit on-screen acknowledgement of the one-time first-cloud
+     * disclosure. This is the only place the acknowledgement flag is set; the
+     * request then either goes to cloud (general) or stops at the existing
+     * per-request consent card (sensitive/vision).
+     */
+    fun acknowledgeFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstCloudDisclosure ?: return
+        val threadId = _state.value.activeThread?.id
+        streamingMessageId = null
+        _state.update { it.copy(pendingFirstCloudDisclosure = null, isGenerating = true) }
+        generationJob = viewModelScope.launch {
+            try {
+                container.settingsRepository.update {
+                    it.copy(firstCloudDisclosureAcknowledged = true)
+                }
+                val result = container.orchestrator.continueAfterFirstCloudDisclosure(
+                    pending,
+                    onDelta = { delta ->
+                        if (threadId != null) onStreamDelta(threadId, delta)
+                    }
+                )
+                when (result) {
+                    is OrchestrationResult.Complete -> {
+                        applyReply(threadId, result.reply, streamingMessageId)
+                        recordActivity(
+                            type = ActivityEventType.CHAT,
+                            label = "Cloud request (first-use disclosed)",
+                            route = result.reply.route.kind,
+                            categories = pending.categories,
+                            disclosure = pending.perRequestDisclosure
+                        )
+                    }
+
+                    is OrchestrationResult.NeedsCloudConsent -> {
+                        streamingMessageId = null
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingCloudConsent = result.pending
+                            )
+                        }
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        streamingMessageId = null
+                        _state.update {
+                            it.copy(
+                                isGenerating = false,
+                                pendingFirstCloudDisclosure = result.pending
+                            )
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                _state.update { it.copy(notice = "The cloud request could not be completed.") }
+            } finally {
+                _state.update { it.copy(isGenerating = false) }
+            }
+        }
+    }
+
+    fun declineFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstCloudDisclosure ?: return
+        streamingMessageId = null
+        _state.update { it.copy(pendingFirstCloudDisclosure = null, isGenerating = false) }
+        val reply = AssistantReply(
+            text = "Cloud sharing was declined. Nothing was sent. The request stays on this device.",
+            route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • declined by you"),
+            cloudSafe = false,
+            categories = pending.categories
+        )
+        applyReply(_state.value.activeThread?.id, reply)
     }
 
     fun declineCloudConsent() {
@@ -502,7 +616,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun stopGeneration() {
         generationJob?.cancel()
         generationJob = null
-        _state.update { it.copy(isGenerating = false, pendingCloudConsent = null) }
+        _state.update {
+            it.copy(
+                isGenerating = false,
+                pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null
+            )
+        }
         stopStreamingPlaceholder()
         val stopped = ChatMessage(
             role = MessageRole.ASSISTANT,

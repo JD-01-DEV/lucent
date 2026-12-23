@@ -69,7 +69,8 @@ class VoiceSafetyInstrumentedTest {
                 apiKey = Secret(),
                 localWebSearch = false,
                 voiceCloudAutoApprove = true,
-                historyEnabled = false
+                historyEnabled = false,
+                firstCloudDisclosureAcknowledged = true
             )
         }
         VoiceSessionBus.clear()

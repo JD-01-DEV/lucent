@@ -110,6 +110,7 @@ import com.lucent.assistant.ui.components.BrandMark
 import com.lucent.assistant.ui.components.ConsentScopeDialog
 import com.lucent.assistant.ui.components.EditMessageDialog
 import com.lucent.assistant.ui.components.ExplicitCloudDialog
+import com.lucent.assistant.ui.components.FirstCloudDisclosureDialog
 import com.lucent.assistant.ui.components.LucentGradient
 import com.lucent.assistant.ui.components.MarkdownText
 import com.lucent.assistant.ui.components.MessageActions
@@ -453,6 +454,15 @@ fun ChatScreen(
                 showScreenInfo = false
                 ScreenAccess.openSettings(context)
             }
+        )
+    }
+
+    state.pendingFirstCloudDisclosure?.let { pending ->
+        FirstCloudDisclosureDialog(
+            disclosure = pending.disclosure,
+            categoryLabels = pending.categories.map { it.label },
+            onDecline = viewModel::declineFirstCloudDisclosure,
+            onAcknowledge = viewModel::acknowledgeFirstCloudDisclosure
         )
     }
 

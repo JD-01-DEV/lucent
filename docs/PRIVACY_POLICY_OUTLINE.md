@@ -15,6 +15,10 @@
 
 - Lucent works on-device by default.
 - Cloud processing is off until you turn it on.
+- Before the first optional cloud request leaves the device, Lucent shows a
+  one-time disclosure naming the active destination, what is sent and retention,
+  and requires an explicit on-screen acknowledgement. Enabling cloud, onboarding
+  and hands-free voice never acknowledge it.
 - Sensitive requests ask for fresh permission before leaving the device.
 - Screen content, camera frames and image attachments are not sent to cloud
   implicitly. In this version, real one-shot cloud vision is available only when
@@ -103,6 +107,11 @@ local requirements.]`
   when the user enables **Hands-free cloud sends** in Settings; the global cloud
   opt-in still applies, and the setting is disclosed next to the control. It never
   auto-approves vision.
+- Before any optional cloud request in Chat, the Digital Assistant or Live, the
+  first cloud request requires an explicit one-time on-screen disclosure
+  acknowledgement naming the active relay host or direct provider, what is sent
+  and retention. Declining sends nothing. This acknowledgement is separate from,
+  and never replaces, per-request sensitive or vision consent.
 - Real cloud vision (one screenshot, on-demand camera frame or image attachment)
   always requires a separate on-screen one-time **Send image once** approval naming
   the payload, destination, transport, one-time memory-only use and exclusion from

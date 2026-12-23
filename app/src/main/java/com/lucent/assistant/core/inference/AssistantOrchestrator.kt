@@ -45,6 +45,27 @@ data class PendingCloudConsent(
         "PendingCloudConsent(categories=$categories, visionKind=$visionKind, hasImage=${image != null})"
 }
 
+/**
+ * A cloud-bound request stopped before sending because the user has not yet
+ * acknowledged the one-time first-cloud disclosure. Holds the request in
+ * memory so the UI can continue it after the explicit on-screen acknowledgement
+ * without recapturing a screenshot/camera frame.
+ */
+data class PendingFirstCloudDisclosure(
+    val request: AssistantRequest,
+    val categories: Set<DataCategory>,
+    val disclosure: CloudFirstUseDisclosure,
+    /** Non-null when a separate per-request approval card must still follow. */
+    val perRequestDisclosure: String? = null,
+    val visionKind: VisionPayloadKind? = null,
+    val image: EncodedImage? = null,
+    val visionContext: String? = null
+) {
+    override fun toString(): String =
+        "PendingFirstCloudDisclosure(destination=${disclosure.destination}, categories=$categories, " +
+            "visionKind=$visionKind, hasImage=${image != null}, requiresPerRequestConsent=${disclosure.requiresPerRequestConsent})"
+}
+
 data class AssistantReply(
     val text: String,
     val route: RouteInfo,
@@ -61,6 +82,9 @@ data class AssistantReply(
 sealed interface OrchestrationResult {
     data class Complete(val reply: AssistantReply) : OrchestrationResult
     data class NeedsCloudConsent(val pending: PendingCloudConsent) : OrchestrationResult
+    data class NeedsFirstCloudDisclosure(
+        val pending: PendingFirstCloudDisclosure
+    ) : OrchestrationResult
 }
 
 /**
@@ -124,6 +148,15 @@ class AssistantOrchestrator(
                     request = request,
                     categories = decision.categories,
                     disclosure = decision.disclosure
+                )
+            )
+
+            is RoutingDecision.CloudDisclosureRequired -> OrchestrationResult.NeedsFirstCloudDisclosure(
+                PendingFirstCloudDisclosure(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    perRequestDisclosure = decision.perRequestDisclosure
                 )
             )
 
@@ -202,6 +235,18 @@ class AssistantOrchestrator(
                 )
             )
 
+            is RoutingDecision.CloudDisclosureRequired -> OrchestrationResult.NeedsFirstCloudDisclosure(
+                PendingFirstCloudDisclosure(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    perRequestDisclosure = decision.perRequestDisclosure,
+                    visionKind = VisionPayloadKind.SCREENSHOT,
+                    image = screenshot,
+                    visionContext = screenContextText(snapshot)
+                )
+            )
+
             is RoutingDecision.Blocked -> OrchestrationResult.Complete(
                 blockedReply(decision.message, categories)
             )
@@ -242,6 +287,17 @@ class AssistantOrchestrator(
                     request = request,
                     categories = decision.categories,
                     disclosure = decision.disclosure,
+                    visionKind = VisionPayloadKind.CAMERA_FRAME,
+                    image = frame
+                )
+            )
+
+            is RoutingDecision.CloudDisclosureRequired -> OrchestrationResult.NeedsFirstCloudDisclosure(
+                PendingFirstCloudDisclosure(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    perRequestDisclosure = decision.perRequestDisclosure,
                     visionKind = VisionPayloadKind.CAMERA_FRAME,
                     image = frame
                 )
@@ -307,8 +363,71 @@ class AssistantOrchestrator(
                 )
             )
 
+            is RoutingDecision.CloudDisclosureRequired -> OrchestrationResult.NeedsFirstCloudDisclosure(
+                PendingFirstCloudDisclosure(
+                    request = request,
+                    categories = decision.categories,
+                    disclosure = decision.disclosure,
+                    perRequestDisclosure = decision.perRequestDisclosure,
+                    visionKind = VisionPayloadKind.IMAGE_ATTACHMENT,
+                    image = image
+                )
+            )
+
             else -> error("Unreachable decision: $decision")
         }
+    }
+
+    /**
+     * Continues a request after the UI has recorded the explicit on-screen
+     * first-cloud acknowledgement. General requests proceed to cloud; sensitive
+     * or visual requests still become a separate per-request consent card.
+     */
+    suspend fun continueAfterFirstCloudDisclosure(
+        pending: PendingFirstCloudDisclosure,
+        onDelta: (suspend (CloudStreamDelta) -> Unit)? = null
+    ): OrchestrationResult {
+        val perRequest = pending.perRequestDisclosure
+        if (perRequest != null) {
+            if (pending.visionKind != null && pending.image == null) {
+                return OrchestrationResult.Complete(
+                    blockedReply(
+                        "The visual data for this request is no longer available, so nothing was sent. Ask again.",
+                        pending.categories,
+                        title = "Vision not sent"
+                    )
+                )
+            }
+            return OrchestrationResult.NeedsCloudConsent(
+                PendingCloudConsent(
+                    request = pending.request,
+                    categories = pending.categories,
+                    disclosure = perRequest,
+                    visionKind = pending.visionKind,
+                    image = pending.image,
+                    visionContext = pending.visionContext
+                )
+            )
+        }
+        if (pending.visionKind != null && pending.image == null) {
+            return OrchestrationResult.Complete(
+                blockedReply(
+                    "The visual data for this request is no longer available, so nothing was sent. Ask again.",
+                    pending.categories,
+                    title = "Vision not sent"
+                )
+            )
+        }
+        return OrchestrationResult.Complete(
+            cloudReply(
+                request = pending.request,
+                categories = pending.categories,
+                onDelta = onDelta,
+                image = pending.image,
+                contextNote = pending.visionContext,
+                visionKind = pending.visionKind
+            )
+        )
     }
 
     suspend fun approveCloud(

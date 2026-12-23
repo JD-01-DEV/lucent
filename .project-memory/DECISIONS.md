@@ -933,3 +933,44 @@ date, status, context, decision and consequences.
   unavailability simulated by temporarily disabling both installed TTS packages
   (restored afterward). The Assistant pending-vision and Assistant
   TTS-unavailable paths remain instrumented-only.
+
+## D-052 — First optional cloud request requires explicit one-time on-screen disclosure
+
+- Date: 2026-12-23
+- Status: accepted (device-verified on the RMX5250, Android 16; JVM and
+  instrumented coverage; relay server-side testing deferred)
+- Context: cloud is opt-in, but a general non-sensitive request could leave the
+  device as soon as cloud was enabled and a target configured. The user asked for
+  an explicit disclosure screen before the first optional cloud request naming
+  the active destination, what is sent and retention, with no implicit
+  acknowledgement.
+- Decision: add `PrivacySettings.firstCloudDisclosureAcknowledged` (default
+  false; legacy `cloudDisclosureAcknowledged` JSON key ignored so existing
+  installs see it once). `InferenceRouter` gates every optional cloud path
+  (Chat, Digital Assistant, Live) with `CloudDisclosureRequired` carrying
+  `CloudFirstUseDisclosure` (destination, transport, what is sent, retention,
+  direct-endpoint/search note); `CloudGateway.complete`/`stream` also refuse while
+  false. Only the explicit on-screen **Acknowledge & send** action sets the flag;
+  enabling cloud, onboarding, hands-free voice and spoken “yes” cannot, and
+  `VoiceConsentPolicy` blocks auto-approval until acknowledged and exposes
+  `canVoiceAcknowledgeFirstCloudDisclosure() = false`. Declining sends nothing and
+  leaves the flag false. Pending state preserves vision image/context;
+  sensitive/vision requests still require their own per-request consent cards
+  after acknowledgement, and a Live acknowledgement never auto-approves sensitive
+  text even when `voiceCloudAutoApprove` is on.
+- Why: the user must see the active destination and retention before any
+  optional request leaves the device, and an explicit on-screen acknowledgement
+  is the only reliable record of that disclosure. Centralizing the gate in the
+  pure router and double-checking in the gateway prevents any surface from
+  bypassing it; ignoring the old preference key errs toward showing the
+  disclosure again.
+- Consequence: all three surfaces add an explicit first-cloud card/dialog; general
+  cloud turns proceed without a per-request dialog only after acknowledgement,
+  while sensitive and vision consent are untouched. The 12 new JVM tests and
+  8-test `FirstCloudDisclosureInstrumentedTest` lock the behavior in (197 JVM,
+  39 instrumented). Device verification used a temporary local mock endpoint and
+  neutral synthetic prompts (no content recorded): Chat decline/ack/one-time flow,
+  synthetic sensitive and Live camera per-request cards after acknowledgement, and
+  Assistant voice-cannot-acknowledge card; temporary provider/server/reverse/test
+  APK were removed and original app data restored. Relay server-side testing
+  remains deferred by the user.

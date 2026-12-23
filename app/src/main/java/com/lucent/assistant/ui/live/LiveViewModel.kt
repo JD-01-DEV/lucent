@@ -9,6 +9,7 @@ import com.lucent.assistant.core.inference.AssistantRequest
 import com.lucent.assistant.core.inference.CloudStreamDelta
 import com.lucent.assistant.core.inference.OrchestrationResult
 import com.lucent.assistant.core.inference.PendingCloudConsent
+import com.lucent.assistant.core.inference.PendingFirstCloudDisclosure
 import com.lucent.assistant.core.inference.SensitivityClassifier
 import com.lucent.assistant.core.media.EncodedImage
 import com.lucent.assistant.core.model.ActionProposal
@@ -56,6 +57,7 @@ data class LiveUiState(
     val turns: List<LiveTurn> = emptyList(),
     val partialTranscript: String = "",
     val pendingConsent: PendingCloudConsent? = null,
+    val pendingFirstDisclosure: PendingFirstCloudDisclosure? = null,
     val pendingAction: ActionProposal? = null,
     val speechRequest: LiveSpeechRequest? = null,
     val notice: String? = null,
@@ -133,6 +135,7 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 sessionActive = false,
                 partialTranscript = "",
                 pendingConsent = null,
+                pendingFirstDisclosure = null,
                 pendingAction = null,
                 speechRequest = null,
                 notice = null,
@@ -149,12 +152,14 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         requestJob?.cancel()
         requestJob = null
         streamingTurnId = null
-        val droppedVision = _state.value.pendingConsent?.visionKind != null
+        val droppedVision = _state.value.pendingConsent?.visionKind != null ||
+            _state.value.pendingFirstDisclosure?.visionKind != null
         _state.update {
             it.copy(
                 phase = VoicePhase.PAUSED,
                 // Drop any pending screenshot/camera frame when backgrounded.
                 pendingConsent = null,
+                pendingFirstDisclosure = null,
                 speechRequest = null,
                 partialTranscript = "",
                 notice = if (droppedVision) {
@@ -175,7 +180,8 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         val phase = when {
-            current.pendingConsent != null -> VoicePhase.AWAITING_CONSENT
+            current.pendingConsent != null ||
+                current.pendingFirstDisclosure != null -> VoicePhase.AWAITING_CONSENT
             current.pendingAction != null -> VoicePhase.AWAITING_ACTION
             else -> VoicePhase.LISTENING
         }
@@ -209,7 +215,8 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         val current = _state.value
         if (!current.sessionActive || !current.muted) return
         val phase = when {
-            current.pendingConsent != null -> VoicePhase.AWAITING_CONSENT
+            current.pendingConsent != null ||
+                current.pendingFirstDisclosure != null -> VoicePhase.AWAITING_CONSENT
             current.pendingAction != null -> VoicePhase.AWAITING_ACTION
             else -> VoicePhase.LISTENING
         }
@@ -250,7 +257,10 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
         val prompt = text.trim()
         if (prompt.isBlank()) return
         val current = _state.value
-        if (current.pendingConsent != null || current.pendingAction != null) return
+        if (current.pendingConsent != null ||
+            current.pendingFirstDisclosure != null ||
+            current.pendingAction != null
+        ) return
         if (current.sessionActive) {
             // Keep the live session: a typed turn replaces speech, cancels any
             // current utterance, and the microphone reopens after the reply.
@@ -298,7 +308,10 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
     fun submitCameraFrame(image: EncodedImage, prompt: String = "What do you see?") {
         val current = _state.value
         val question = prompt.trim().ifBlank { "What do you see?" }
-        if (current.pendingConsent != null || current.pendingAction != null) {
+        if (current.pendingConsent != null ||
+            current.pendingFirstDisclosure != null ||
+            current.pendingAction != null
+        ) {
             _state.update {
                 it.copy(notice = "Finish the open consent or confirmation card first. The camera frame was not sent.")
             }
@@ -402,6 +415,81 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
 
             else -> fail("Speech recognition stopped. End the session and try again.")
         }
+    }
+
+    /**
+     * Explicit on-screen acknowledgement of the one-time first-cloud
+     * disclosure. Hands-free voice cannot call this; after acknowledgement a
+     * general request proceeds and a sensitive/vision request still uses the
+     * existing per-request consent rules.
+     */
+    fun acknowledgeFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstDisclosure ?: return
+        _state.update {
+            it.copy(
+                pendingFirstDisclosure = null,
+                phase = VoicePhase.THINKING,
+                listenNonce = it.listenNonce + 1
+            )
+        }
+        publishBus()
+        requestJob = viewModelScope.launch {
+            try {
+                container.settingsRepository.update {
+                    it.copy(firstCloudDisclosureAcknowledged = true)
+                }
+                when (val result = container.orchestrator.continueAfterFirstCloudDisclosure(
+                    pending,
+                    onDelta = { onStreamDelta(it) }
+                )) {
+                    is OrchestrationResult.Complete ->
+                        finishReply(result.reply, pending.categories)
+
+                    is OrchestrationResult.NeedsCloudConsent -> {
+                        // A sensitive or visual request always shows its
+                        // per-request approval card after the first-use
+                        // acknowledgement, even with hands-free sends on.
+                        _state.update {
+                            it.copy(
+                                phase = VoicePhase.AWAITING_CONSENT,
+                                pendingConsent = result.pending,
+                                listenNonce = it.listenNonce + 1
+                            )
+                        }
+                        publishBus()
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        _state.update {
+                            it.copy(
+                                phase = VoicePhase.AWAITING_CONSENT,
+                                pendingFirstDisclosure = result.pending,
+                                listenNonce = it.listenNonce + 1
+                            )
+                        }
+                        publishBus()
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                finishReply(cloudFailure(), pending.categories)
+            }
+        }
+    }
+
+    fun declineFirstCloudDisclosure() {
+        val pending = _state.value.pendingFirstDisclosure ?: return
+        _state.update { it.copy(pendingFirstDisclosure = null) }
+        finishReply(
+            AssistantReply(
+                text = "Okay, I didn't send that to the cloud. Nothing left this device.",
+                route = RouteInfo(ProcessingKind.BLOCKED, "Cloud • declined by you"),
+                cloudSafe = false,
+                categories = pending.categories
+            ),
+            pending.categories
+        )
     }
 
     fun approveCloudConsent() {
@@ -553,10 +641,13 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                         val settings = container.settingsRepository.settings.value
                         // Hands-free auto-approval covers sensitive text only;
                         // a screenshot, camera frame or attachment always needs
-                        // an explicit on-screen approval.
+                        // an explicit on-screen approval, and the first-cloud
+                        // disclosure must already be acknowledged on screen.
                         if (VoiceConsentPolicy.canAutoApprovePendingCloud(
                                 handsFreeCloudEnabled = settings.voiceCloudAutoApprove,
-                                pendingVisionKind = result.pending.visionKind
+                                pendingVisionKind = result.pending.visionKind,
+                                firstCloudDisclosureAcknowledged =
+                                    settings.firstCloudDisclosureAcknowledged
                             )
                         ) {
                             val reply = container.orchestrator.approveCloud(
@@ -574,6 +665,17 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                             }
                             publishBus()
                         }
+                    }
+
+                    is OrchestrationResult.NeedsFirstCloudDisclosure -> {
+                        _state.update {
+                            it.copy(
+                                phase = VoicePhase.AWAITING_CONSENT,
+                                pendingFirstDisclosure = result.pending,
+                                listenNonce = it.listenNonce + 1
+                            )
+                        }
+                        publishBus()
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -687,6 +789,7 @@ class LiveViewModel(private val container: AppContainer) : ViewModel() {
                 sessionActive = false,
                 speechRequest = null,
                 pendingConsent = null,
+                pendingFirstDisclosure = null,
                 pendingAction = null,
                 muted = false,
                 screenShare = false,

@@ -743,3 +743,60 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   rebuilt from the clean tree.
 - Remaining gap: screen-context/overlay behavior above a secure keyguard
   (requires a temporary lock credential).
+
+## 2026-12-23 — Explicit first-cloud-request disclosure gate
+
+- Replaced `PrivacySettings.cloudDisclosureAcknowledged` with
+  `firstCloudDisclosureAcknowledged` (default `false`); the legacy JSON key is
+  ignored so existing installs see the disclosure once. Onboarding, the Privacy
+  Hub cloud-enable dialog and Settings copy no longer acknowledge it.
+- Added the gate in `InferenceRouter` for every optional cloud path (Chat,
+  Digital Assistant, Live): while unacknowledged, cloud-eligible requests return
+  `RoutingDecision.CloudDisclosureRequired` carrying
+  `CloudFirstUseDisclosure(destination, transport, whatIsSent, retention,
+  destinationNote, requiresPerRequestConsent)`. The disclosure names the active
+  relay host or direct provider, transport (TLS or explicit HTTP), what is sent,
+  retention and the direct-endpoint/search note.
+- `CloudGateway.complete`/`stream` now refuse when the first-cloud disclosure is
+  unacknowledged (defense in depth).
+- `AssistantOrchestrator` adds `PendingFirstCloudDisclosure` and
+  `OrchestrationResult.NeedsFirstCloudDisclosure`; all begin paths return it
+  preserving any pending vision image/context, and
+  `continueAfterFirstCloudDisclosure(pending, onDelta)` resumes only after the
+  explicit on-screen acknowledgement. Sensitive and vision requests still stop at
+  their existing per-request consent cards afterward.
+- Chat, Assistant and Live keep pending state with explicit acknowledge/decline
+  actions and inline/dialog cards; guards prevent sending while pending;
+  background/leave discards pending first-cloud state like pending vision. Live's
+  acknowledgement never auto-approves sensitive text even with
+  `voiceCloudAutoApprove` enabled, and always shows the per-request consent card
+  for sensitive/vision requests.
+- `VoiceConsentPolicy` takes `firstCloudDisclosureAcknowledged`, blocks
+  hands-free auto-approval while false, adds
+  `canVoiceAcknowledgeFirstCloudDisclosure() = false` and
+  `FIRST_CLOUD_EXPLICIT_TAP_NOTICE`.
+- Tests: 12 new JVM tests (router first-cloud gates for general/sensitive/vision/
+  camera, direct-provider HTTP/search note, cloud-off/offline unacknowledged,
+  acknowledged sensitive still per-request, gateway refusal, VoiceConsentPolicy
+  first-disclosure blocking; 197 JVM total) and new
+  `FirstCloudDisclosureInstrumentedTest` (8 tests; 39 instrumented total across
+  6 classes). Offline `assembleDebug`, `assembleDebugAndroidTest`,
+  `testDebugUnitTest` (197) and `lintDebug` (0 errors, 6 warnings) pass.
+- Device-verified on the RMX5250 (Android 16) against a temporary local mock HTTP
+  endpoint via `adb reverse` with neutral synthetic prompts (content not
+  recorded): Chat showed “Before your first cloud request” with destination,
+  what-is-sent and retention copy; **Keep local** sent zero requests and recorded
+  the declined local turn; the next prompt showed the disclosure again and
+  **Acknowledge & send** produced exactly one mock request and reply; a third
+  general prompt skipped the disclosure and produced one additional request;
+  after acknowledgement a synthetic sensitive-category prompt still showed the
+  per-request consent card and declining sent nothing; a Live camera frame still
+  showed **Send image once** and **Keep local** sent nothing; after restoring
+  pre-acknowledgement data, the over-app Assistant showed the inline disclosure
+  with “Cloud disclosure needed” / “Review the first-cloud disclosure on screen.
+  Voice cannot acknowledge it.” and **Keep local** sent nothing. Assistant
+  acknowledge and Live first-cloud card paths remain instrumented-tested.
+- Restored device state: temporary test provider, mock server, `adb reverse` and
+  test APK removed; original app data restored from backup (cloud on, Gemini
+  direct key preserved, Accessibility off/unbound, wake word off, TTS
+  unchanged). Relay server-side testing remains deferred.

@@ -103,6 +103,19 @@
     panel/Settings page and state that the user must tap the switch and nothing
     was changed automatically. No `WRITE_SETTINGS`, `BLUETOOTH_CONNECT`,
     `NEARBY_WIFI_DEVICES`, location or broad-package permission is requested.
+19. **The first optional cloud request requires an explicit one-time on-screen
+    disclosure.** `PrivacySettings.firstCloudDisclosureAcknowledged` defaults to
+    false; the legacy `cloudDisclosureAcknowledged` JSON key is ignored so existing
+    installs see it once. `InferenceRouter` returns `CloudDisclosureRequired` for
+    every optional cloud path on Chat, Digital Assistant and Live until it is
+    true, naming the active destination (relay host or direct provider),
+    transport, what is sent and retention; `CloudGateway.complete`/`stream` also
+    refuse while false. Only the explicit on-screen **Acknowledge & send** action
+    sets the flag; enabling cloud, onboarding, hands-free voice and spoken “yes”
+    never acknowledge it (`VoiceConsentPolicy.canVoiceAcknowledgeFirstCloudDisclosure()
+    = false`). Declining sends nothing and keeps the flag false; after
+    acknowledgement, sensitive categories and vision still require their own
+    per-request consent cards with payloads preserved.
 
 ## Data categories
 
@@ -117,7 +130,7 @@
 | Location | address, GPS | Sensitive: local or per-request cloud |
 | Notes | journal, personal notes | Sensitive: local or per-request cloud |
 | Assistant commands | app names, reminder text, destinations, numbers | Local only; reminders encrypted at rest |
-| General | public/how-to questions | Local demo or opt-in cloud |
+| General | public/how-to questions | Local demo or opt-in cloud after the one-time first-cloud disclosure |
 | Voice transcript | recognized speech, spoken reply text | Memory only by default; encrypted Chat only with history + save-voice enabled; no audio stored |
 | Wake-word audio | 16 kHz PCM16 microphone buffer for “Hey Lucent” detection | Memory only; never stored, logged or uploaded; processed by the bundled on-device model while the opt-in foreground service is listening |
 
@@ -128,11 +141,14 @@
 | Once | consumed when protected work starts | automatic |
 | This chat | until new chat/end session | manual or session end |
 | Always | until revoked | Privacy Hub or Android Settings |
+| First-cloud disclosure | once per install/settings reset until explicitly acknowledged | explicit on-screen acknowledgement only; all-data wipe resets settings |
 | Vision payload (screenshot / camera frame / attachment) | one pending request, explicit approval only; never persisted or added to history | decline, leaving the screen/backgrounding, or session end discards it |
 
 `canUse()` requires both an app grant and the Android permission. Revoking either
-fails closed. Vision approval is separate from app-level mic/camera grants and
-from **Hands-free cloud sends**.
+fails closed. First-cloud acknowledgement is separate from app-level mic/camera
+grants, per-request sensitive consent and vision approval; it is never
+auto-approved by voice or hands-free sends. Vision approval is separate from
+app-level mic/camera grants and from **Hands-free cloud sends**.
 
 ## Storage map
 
@@ -157,7 +173,8 @@ from **Hands-free cloud sends**.
 
 ## Network map
 
-- `POST https://<relay>/v1/chat` — only after policy + explicit consent. An
+- `POST https://<relay>/v1/chat` — only after policy, the one-time first-cloud
+  acknowledgement and explicit consent where required. An
   approved vision request adds one image (max 4 protocol allowance; JPEG/PNG/
   WebP/GIF valid base64, ≤2,000,000 base64 chars each, ≤4,000,000 total, body
   ≤6 MB) to the final user message; the relay forwards it to Gemini as
@@ -165,8 +182,9 @@ from **Hands-free cloud sends**.
 - The legacy `WSS /v1/live` relay endpoint is unused by the app; voice uses
   Android's system speech services, which may have their own network behavior.
 - Direct mode (opt-in): `POST https://<provider>/...` to the selected
-  OpenAI-compatible, Anthropic or Gemini endpoint, with the same consent rules
-  (or a user-enabled HTTP local endpoint). An approved vision request carries one
+  OpenAI-compatible, Anthropic or Gemini endpoint, with the same first-cloud
+  disclosure and consent rules (or a user-enabled HTTP local endpoint). An
+  approved vision request carries one
   image as an OpenAI data URL, Anthropic base64 source or Gemini `inline_data`.
 - Local Ollama admin (only for local/private custom endpoints; no prompt, history
   or key): `GET <origin>/api/tags` when the user taps **Load installed models**,
@@ -209,11 +227,16 @@ from **Hands-free cloud sends**.
   clears Speaking/TTS; leaving either surface or backgrounding discards a pending
   in-memory vision card; microphone revocation ends active voice/dictation; TTS
   failure ends the session with a visible notice. Voice cannot approve vision.
+- First cloud request: a one-time on-screen card on Chat, Digital Assistant or
+  Live naming the active destination, transport, what is sent and retention;
+  **Acknowledge & send** vs **Keep local**. Voice cannot acknowledge it, and
+  declining sends nothing while keeping the flag false.
 - Vision: a separate on-screen consent card for one screenshot, camera frame or
   attachment, showing the payload, destination, transport and one-time use;
   **Send image once** vs **Keep local**. Closing the sheet/Live or backgrounding
   discards the pending image.
-- Onboarding: local/cloud explanation and initial defaults.
+- Onboarding: local/cloud explanation and initial defaults (never acknowledges
+  the first-cloud disclosure).
 
 ## Known privacy gaps
 
@@ -272,6 +295,10 @@ from **Hands-free cloud sends**.
       speaker active, or leave the sheet stuck in Speaking? Enforce
       `VoiceConsentPolicy`, discard pending in-memory images, clear Speaking/TTS
       and fail closed on revoked permission or TTS failure.
+- [ ] Can enabling cloud, onboarding, a spoken “yes”, hands-free auto-approval
+      or any implicit path set `firstCloudDisclosureAcknowledged` or bypass the
+      first-cloud disclosure gate? Only the explicit on-screen acknowledge action
+      may set it, and `CloudGateway` must still refuse while false.
 - [ ] Does it include screen/image data in ordinary cloud context, or send a
       screenshot/camera frame/attachment without cloud opt-in + explicit
       per-request consent + a non-null image + disclosure and without voice

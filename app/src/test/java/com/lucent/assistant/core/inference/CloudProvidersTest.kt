@@ -444,6 +444,22 @@ class CloudProvidersTest {
     }
 
     @Test
+    fun `gateway refuses to send before the first cloud disclosure is acknowledged`() =
+        kotlinx.coroutines.runBlocking {
+            val settings = direct(CloudProvider.OPENROUTER)
+            assertFalse(settings.firstCloudDisclosureAcknowledged)
+            val result = CloudGateway().complete(
+                settings = settings,
+                messages = listOf(CloudMessage("user", "Hello")),
+                categories = emptySet()
+            )
+            assertTrue(result is CloudResult.Failure)
+            assertTrue(
+                (result as CloudResult.Failure).userMessage.contains("first-cloud disclosure")
+            )
+        }
+
+    @Test
     fun `secret wrapper redacts itself in string form`() {
         val secret = Secret("sk-should-not-print")
         assertFalse(secret.toString().contains("sk-should-not-print"))
