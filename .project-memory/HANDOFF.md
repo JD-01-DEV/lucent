@@ -17,8 +17,10 @@
 
 - Chat state/UI: `ui/chat/ChatViewModel.kt`, `ui/chat/ChatScreen.kt`; pure
   maintenance helpers in `core/model/ChatMaintenance.kt`; in-memory
-  Markdown/JSON/plain-text export in `core/export/ChatExport.kt`; permission
-  app-settings intent/notice matching in `core/privacy/PermissionDenial.kt`.
+  Markdown/JSON/plain-text export and structured JSON parsing in
+  `core/export/ChatExport.kt`; passphrase-encrypted `.lucent` export/import in
+  `core/export/EncryptedChatExport.kt`; permission app-settings intent/notice
+  matching in `core/privacy/PermissionDenial.kt`.
 - Digital Assistant: `core/assistant/AssistantCommandParser.kt`,
   `AssistantActionExecutor.kt`, `AppMatcher.kt`, `Reminders.kt`,
   `AssistantInvocation.kt`, `ui/assistant/AssistantScreen.kt`,
@@ -93,11 +95,16 @@
   for hands-free vision rules), `ui/components/SpeechPlayback.kt`.
   Voice tests: `core/voice/VoiceConsentPolicyTest.kt` (JVM),
   `ui/voice/VoiceSafetyInstrumentedTest.kt` (device, 9 tests).
-- Chat management tests: `app/src/test/.../core/export/ChatExportTest.kt`,
-  `core/model/ChatMaintenanceTest.kt`, `core/privacy/PermissionNoticeTest.kt`
-  and `app/src/androidTest/.../ui/chat/ChatManagementInstrumentedTest.kt` (4
+- Chat management/export tests: `app/src/test/.../core/export/ChatExportTest.kt`,
+  `core/export/EncryptedChatExportTest.kt` (11: encrypted envelope round-trip,
+  fail-closed passphrase/tamper/version/payload, import hygiene, filenames),
+  `core/model/ChatMaintenanceTest.kt`, `core/privacy/PermissionNoticeTest.kt`,
+  `app/src/androidTest/.../ui/chat/ChatManagementInstrumentedTest.kt` (4
   tests: rename, message delete/orphan cleanup, conversation delete with shared
-  attachment, pending disclosure/consent clearing).
+  attachment, pending disclosure/consent clearing) and
+  `app/src/androidTest/.../ui/chat/EncryptedChatExportInstrumentedTest.kt` (3
+  tests: encrypted import round-trip with storage/log marker scan, wrong/tamper/
+  blank passphrase leaving history untouched, 40-thread limit refusal).
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
 - Relay: `relay/server.mjs`, `relay/README.md`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
@@ -105,7 +112,35 @@
 
 ## Current risks / must-know
 
-- **2026-12-23 chat management/export/permission denial pass:**
+- **2026-12-24 encrypted export/import pass (`.lucent`):** `assembleDebug`,
+  `assembleDebugAndroidTest`, **219 JVM tests**, **46 instrumented tests** via
+  explicit per-class `am instrument` with wake word off (8 classes: 6 crypto + 4
+  lifecycle + 7 consent + 5 chat-cloud + 4 chat-management + 9 voice + 8
+  first-cloud + 3 encrypted-export) and `lintDebug` (0 errors, 6 warnings) pass.
+  `EncryptedChatExport` wraps the sanitized structured JSON export in a versioned
+  AAD-authenticated envelope (`lucent-encrypted-chat` v1, PBKDF2-HMAC-SHA256
+  210,000 iterations, random 16-byte salt, AES-256-GCM random 12-byte IV /
+  128-bit tag) and clears passphrase/key/plaintext buffers after use. Export
+  defaults to **Encrypted file (recommended)** with passphrase + confirm fields,
+  visibility toggle and no-recovery warning, saved via Android’s `CreateDocument`
+  Save-to picker as `lucent-<slug>-YYYY-MM-DD.lucent` (no storage permission,
+  `FileProvider` or network path); **Share as text** keeps the D-053 unencrypted
+  flow with its warning. Chat history adds **Import encrypted conversation**
+  (`OpenDocument`, ≤16 MiB) with a local passphrase prompt, generic fail-closed
+  error and retry on wrong passphrase/tamper (nothing imported), preview, and a
+  new encrypted thread with fresh thread/message/attachment ids, reasoning/
+  streaming stripped, 200-message cap, attachment metadata only (unlinked from
+  local blobs), `cloudSafe=false` and no eviction at the 40-thread limit. No
+  passphrase/plaintext is logged or persisted; exported ciphertext goes only to
+  the user-chosen file. Device UI on the RMX5250 opened/canceled the encrypted
+  export dialog and import document picker with no data changes; a full picker
+  file round-trip was not exercised on device (instrumented-tested). Keep the
+  rule: never store/log/recover the passphrase, never write export plaintext to
+  app storage, never import without explicit preview confirmation, never let
+  imported text enter cloud context (`cloudSafe=false`), and keep the
+  non-evicting capacity check.
+- **2026-12-23 chat management/export/permission denial pass (superseded in part
+  by the 2026-12-24 bullet above):**
   `assembleDebug`, `assembleDebugAndroidTest`, **208 JVM tests**, **43
   instrumented tests** via explicit `am instrument` with wake word off (7
   classes: 6 crypto + 4 lifecycle + 7 consent + 5 chat + 4 chat-management + 9
@@ -116,14 +151,15 @@
   rename normalizes to 80 chars. Export builds Markdown/JSON/plain text in memory
   (no reasoning, streaming placeholders or attachment bytes), warns that it is
   unencrypted, and hands text to `ACTION_SEND` with no file/storage
-  permission/network path; encrypted passphrase export remains P2. Permission
+  permission/network path; encrypted passphrase export was still P2 at that
+  point (shipped 2026-12-24 above). Permission
   denials offer **Open settings** across Chat, Live, Assistant (in-app +
   overlay), Settings wake and Privacy Hub. Device UI check on the RMX5250 opened
   the conversation menu and export/rename dialogs and canceled them without
   altering saved chats; permission-denial Open settings was not exercised on
-  device. Keep the rule: exports stay in memory/unencrypted-with-warning until
-  a passphrase design is reviewed, and deletion must check all remaining threads
-  before removing attachment ciphertext.
+  device. Keep the rule: deletion must check all remaining threads before
+  removing attachment ciphertext; see the 2026-12-24 bullet for the current
+  encrypted export/import design.
 - **2026-12-23 first-cloud disclosure gate verified on RMX5250 (Android 16):**
   `assembleDebug`, `assembleDebugAndroidTest`, 197 JVM tests, 39 instrumented
   tests via explicit `am instrument` with wake word off (6 classes: 6 crypto + 4
@@ -388,6 +424,9 @@
    microphone revocation and TTS failure was completed and device-verified on
    2026-12-20; optionally also exercise Assistant pending-vision discard and
    Assistant TTS-unavailable on device (currently instrumented-tested).
+   Optionally exercise the full encrypted export Save-to and import file-picker
+   round-trip on a device (instrumented-tested; device UI check only opened and
+   canceled the dialog/picker).
 4. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
    rest).
@@ -396,9 +435,8 @@
 6. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.
 7. Deferred product/policy work: on-device vision, localization, AISeal/Nano
-   SDKs, legal policy review, screen touch/scroll/pinch automation, encrypted
-   passphrase export/portability (P2; plain share-sheet export shipped
-   2026-12-23), and whether every general cloud turn needs per-request consent.
+   SDKs, legal policy review, screen touch/scroll/pinch automation, and whether
+   every general cloud turn needs per-request consent.
 8. Keep privacy invariants intact when changing routing or storage.
 
 ## Verification etiquette

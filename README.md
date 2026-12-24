@@ -8,11 +8,12 @@ explicit, revocable exception.
 > human direction and review. Human maintainers remain responsible for releases,
 > security reviews and privacy decisions.
 
-> **Alpha status:** the debug APK builds, 208 JVM tests pass and 43 instrumented
+> **Alpha status:** the debug APK builds, 219 JVM tests pass and 46 instrumented
 > tests pass on device, and a broad feature pass has run on a physical Android
-> 16 device as of 2026-12-23, including chat message/conversation deletion,
-> conversation rename and unencrypted Markdown/JSON/plain-text share-sheet
-> export, permission-denial **Open settings** actions, real Gemini and OpenRouter
+> 16 device as of 2026-12-24, including chat message/conversation deletion,
+> conversation rename, passphrase-encrypted `.lucent` export/import and
+> unencrypted Markdown/JSON/plain-text share-sheet export,
+> permission-denial **Open settings** actions, real Gemini and OpenRouter
 > output through optional direct API keys, real one-shot Gemini vision (screen screenshot,
 > on-demand Live camera frame and encrypted attachment) after explicit
 > per-request consent, an explicit one-time first-cloud disclosure gate across
@@ -135,11 +136,18 @@ explicit, revocable exception.
   pending consent/disclosure, clears an emptied conversation, and removes
   encrypted attachments no remaining thread uses.
 - The Chat history sheet’s conversation menu offers **Rename**, **Export** and
-  **Delete**. Export builds Markdown, JSON or plain text in memory, omits
-  reasoning/streaming text and image bytes (attachment names/sizes only), warns
-  that the copy is unencrypted, and hands it to Android’s share sheet without
-  writing a file or adding a storage permission or network path.
-  Passphrase-encrypted export remains planned.
+  **Delete**, and the sheet has **Import encrypted conversation**. Export offers
+  **Encrypted file (recommended)**: a passphrase-confirmed `.lucent` file
+  (PBKDF2-HMAC-SHA256 210,000 iterations, AES-256-GCM) saved through Android’s
+  **Save to** picker with no storage permission; Lucent never stores or recovers
+  the passphrase. **Share as text** keeps the in-memory Markdown/JSON/plain-text
+  share-sheet export with an unencrypted-copy warning. Both modes omit reasoning,
+  streaming placeholders and attachment bytes (names/sizes only). Import picks a
+  `.lucent` file through Android’s file picker, decrypts locally with the
+  passphrase, previews the title and message count, and adds it as a new
+  encrypted conversation without overwriting existing chats; wrong-passphrase or
+  tampered files import nothing, and imported messages are never included in
+  future cloud context. There is no network path.
 - Permission-denial notices across Chat, Live, Assistant (in-app and over-app),
   Settings wake word and Privacy Hub include **Open settings** to reach this
   app’s Android permission page.
@@ -310,8 +318,8 @@ app/                 Android application
   libs/              Slim arm64-v8a sherpa-onnx v2.0.4 AAR (Apache-2.0)
   src/main/assets/wake/  Bundled zh-en KWS model, tokens and “Hey Lucent” keywords
   src/main/java/     Kotlin source
-  src/test/java/     JVM unit tests for routing, providers, retention, Markdown, chat export/maintenance, permission notices, assistant commands, voice consent policy and wake gating
-  src/androidTest/   Instrumented privacy, cloud-consent, chat-management and voice-safety tests (isolated roots, unique Keystore aliases)
+  src/test/java/     JVM unit tests for routing, providers, retention, Markdown, chat export/import/maintenance, permission notices, assistant commands, voice consent policy and wake gating
+  src/androidTest/   Instrumented privacy, cloud-consent, chat-management/encrypted-export and voice-safety tests (isolated roots, unique Keystore aliases)
 docs/                Technical spec and privacy-policy outline
 relay/               Self-hosted Node relay reference
 scripts/             Project-memory validation

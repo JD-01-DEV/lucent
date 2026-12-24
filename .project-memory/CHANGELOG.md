@@ -848,3 +848,58 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   word off and microphone/camera permissions left granted. The permission-denial
   **Open settings** button was not exercised on device in this pass (unit-tested
   and compiled). Relay server-side testing remains deferred.
+
+## 2026-12-24 — Passphrase-encrypted export and import (`.lucent`)
+
+- Added `core/export/EncryptedChatExport.kt`: a versioned, AAD-authenticated JSON
+  envelope (`lucent-encrypted-chat` v1, PBKDF2-HMAC-SHA256 210,000 iterations,
+  random 16-byte salt, AES-256-GCM with random 12-byte IV and 128-bit tag,
+  base64 fields, 16 MiB file cap) wrapping the existing sanitized structured JSON
+  export. Passphrase validation (`validateNewPassphrase`) rejects blank or
+  mismatched input; encryption/decryption clear derived key bytes, plaintext
+  buffers and `PBEKeySpec` passwords. Decryption fails closed with distinct
+  generic outcomes for blank passphrase, not-a-Lucent-file, unsupported version,
+  wrong passphrase/tamper, and invalid decrypted content.
+- Import preparation assigns fresh thread/message/attachment ids, strips
+  reasoning/streaming state, caps at 200 messages, keeps attachment metadata only
+  (local blobs are never linked), normalizes blank titles to “Imported
+  conversation” and forces `cloudSafe=false` so imported text never enters future
+  cloud context. `ChatExporter` now exposes `parseStructured` for the versioned
+  JSON payload and `sanitized`/`slug` helpers.
+- `ChatViewModel.importConversation` adds the prepared thread at the history-sheet
+  action, cancels generation/pending cloud consent/disclosure, selects the new
+  thread, closes history, shows a notice and persists via `ChatRepository`,
+  refusing at the 40-thread limit instead of evicting existing chats.
+- Chat UI: the Export dialog defaults to **Encrypted file (recommended)** with
+  passphrase + confirm fields, visibility toggle, no-recovery warning and an
+  **Encrypt & save** action that runs encryption off the main thread, zeroes the
+  passphrase chars and launches Android’s `CreateDocument` **Save to** picker with
+  `lucent-<slug>-YYYY-MM-DD.lucent` (no storage permission). **Share as text**
+  keeps the existing Markdown/JSON/plain-text `ACTION_SEND` flow with its
+  unencrypted warning. The history sheet adds **Import encrypted conversation**
+  (`OpenDocument`, 16 MiB cap) with passphrase dialog (inline retryable failure,
+  no logging), preview dialog (title, message count, attachment-metadata-only and
+  local-only notes), and byte-buffer zeroing on cancel/complete. No new
+  permissions, `FileProvider` or network path; no export file is written to app
+  storage.
+- Tests: `EncryptedChatExportTest` (11 JVM tests: validation, round-trip
+  sanitization/fresh ids/`cloudSafe=false`/200-message cap, wrong passphrase,
+  tampered ciphertext/IV/salt/header, unsupported version/malformed files,
+  invalid payload, blank passphrase, filename slug/UTC date, structured parser,
+  unique ciphertexts) → **219 JVM tests**; `EncryptedChatExportInstrumentedTest`
+  (3: encrypted import round-trip with existing-thread preservation, fresh ids,
+  unlinked attachment metadata, no plaintext/passphrase markers in isolated
+  storage; wrong/tampered/blank passphrase leaving history untouched; 40-thread
+  limit refusal without eviction) → **46 instrumented tests across 8 classes**.
+  Offline `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest` (219)
+  and `lintDebug` (0 errors, 6 existing warnings) pass.
+- Device UI check on the RMX5250 (Android 16): the encrypted export dialog showed
+  both modes, passphrase/confirm fields, visibility toggle, no-recovery warning
+  and **Encrypt & save**; **Import encrypted conversation** opened Android’s
+  document picker and canceled cleanly. Dialogs/picker were canceled without
+  changing saved chats; logcat marker scan found no test passphrase/plaintext.
+  Test APK uninstalled; original app data preserved (cloud on, Gemini direct key,
+  chats/activity), wake word off, Accessibility off, mic/camera granted. A full
+  Save-to/import file round-trip through the device picker was not exercised on
+  device (covered by instrumented tests). Relay server-side testing remains
+  deferred.

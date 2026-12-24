@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -29,10 +31,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -43,6 +47,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Image
@@ -54,6 +59,8 @@ import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Send
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +99,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -101,7 +111,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.lucent.assistant.AppContainer
 import com.lucent.assistant.core.export.ChatExportFormat
 import com.lucent.assistant.core.export.ChatExporter
+import com.lucent.assistant.core.export.DecryptChatResult
+import com.lucent.assistant.core.export.EncryptChatResult
+import com.lucent.assistant.core.export.EncryptedChatExport
+import com.lucent.assistant.core.export.EncryptedChatFile
 import com.lucent.assistant.core.export.ExportedChat
+import com.lucent.assistant.core.export.ImportedConversation
+import com.lucent.assistant.core.export.PassphraseIssue
+import com.lucent.assistant.core.export.validateNewPassphrase
 import com.lucent.assistant.core.model.ActionKind
 import com.lucent.assistant.core.model.ActionProposal
 import com.lucent.assistant.core.model.Attachment
@@ -166,6 +183,19 @@ fun ChatScreen(
     var renamingThread by remember { mutableStateOf<ChatThread?>(null) }
     var deletingThread by remember { mutableStateOf<ChatThread?>(null) }
     var exportingThread by remember { mutableStateOf<ChatThread?>(null) }
+    var pendingEncryptedExport by remember { mutableStateOf<EncryptedChatFile?>(null) }
+    var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
+    var importPreview by remember { mutableStateOf<ImportPreview?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            // Best-effort wipe of transient export/import bytes when this screen
+            // leaves composition. Files are only written via system pickers.
+            pendingEncryptedExport?.bytes?.fill(0)
+            pendingImport?.bytes?.fill(0)
+            importPreview?.pending?.bytes?.fill(0)
+        }
+    }
 
     LaunchedEffect(copiedMessageId) {
         if (copiedMessageId != null) {
@@ -215,6 +245,52 @@ fun ChatScreen(
         state.notice?.let {
             inlineNotice = it
             viewModel.dismissNotice()
+        }
+    }
+
+    val createEncryptedExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(EncryptedChatExport.MIME_TYPE)
+    ) { uri ->
+        val pending = pendingEncryptedExport
+        pendingEncryptedExport = null
+        if (pending != null) {
+            if (uri == null) {
+                pending.bytes.fill(0)
+                inlineNotice = "Encrypted export canceled. Nothing was saved."
+            } else {
+                scope.launch {
+                    val saved = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val stream = context.contentResolver.openOutputStream(uri, "w")
+                                ?: error("No output stream")
+                            stream.use { it.write(pending.bytes) }
+                        }.isSuccess
+                    }
+                    pending.bytes.fill(0)
+                    inlineNotice = if (saved) {
+                        "Encrypted export saved as ${pending.filename}. Keep your passphrase safe; Lucent cannot recover it."
+                    } else {
+                        "Couldn’t save the encrypted export. Nothing was written to app storage."
+                    }
+                }
+            }
+        }
+    }
+
+    val importDocumentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        // A null result means the system picker was canceled: change nothing.
+        if (uri != null) {
+            val fileName = queryImportDisplayName(context, uri)
+            scope.launch {
+                when (val read = withContext(Dispatchers.IO) {
+                    readEncryptedImport(context, uri)
+                }) {
+                    is ImportRead.Success -> pendingImport = PendingImport(fileName, read.bytes)
+                    is ImportRead.Failure -> inlineNotice = read.message
+                }
+            }
         }
     }
 
@@ -566,7 +642,21 @@ fun ChatScreen(
                         }
                     }
                 }
-                TextButton(onClick = { viewModel.startNewChat() }) {
+                TextButton(
+                    onClick = {
+                        viewModel.setHistoryOpen(false)
+                        importDocumentLauncher.launch(arrayOf("*/*"))
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Outlined.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import encrypted conversation")
+                }
+                TextButton(
+                    onClick = { viewModel.startNewChat() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Icon(Icons.Outlined.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Start a new conversation")
@@ -604,6 +694,66 @@ fun ChatScreen(
             onShare = { format ->
                 exportingThread = null
                 shareExportedChat(context, ChatExporter.export(thread, format))
+            },
+            onEncrypt = { passphrase ->
+                exportingThread = null
+                val chars = passphrase.toCharArray()
+                scope.launch {
+                    val result = withContext(Dispatchers.Default) {
+                        try {
+                            EncryptedChatExport.encrypt(thread, chars)
+                        } finally {
+                            chars.fill('\u0000')
+                        }
+                    }
+                    when (result) {
+                        is EncryptChatResult.Success -> {
+                            pendingEncryptedExport?.bytes?.fill(0)
+                            pendingEncryptedExport = result.file
+                            createEncryptedExportLauncher.launch(result.file.filename)
+                        }
+                        EncryptChatResult.EmptyPassphrase -> {
+                            inlineNotice = "Enter a passphrase to encrypt the export."
+                        }
+                        is EncryptChatResult.Failure -> {
+                            Toast.makeText(context, result.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    pendingImport?.let { pending ->
+        ImportPassphraseDialog(
+            pending = pending,
+            onDismiss = {
+                pending.bytes.fill(0)
+                pendingImport = null
+            },
+            onUnlocked = { conversation ->
+                pendingImport = null
+                importPreview = ImportPreview(pending, conversation)
+            },
+            onDecrypt = { chars ->
+                withContext(Dispatchers.Default) {
+                    EncryptedChatExport.decrypt(pending.bytes, chars)
+                }
+            }
+        )
+    }
+
+    importPreview?.let { preview ->
+        ImportPreviewDialog(
+            preview = preview,
+            onDismiss = {
+                preview.pending.bytes.fill(0)
+                importPreview = null
+            },
+            onImport = {
+                preview.pending.bytes.fill(0)
+                importPreview = null
+                viewModel.importConversation(preview.conversation.thread)
             }
         )
     }
@@ -1607,58 +1757,379 @@ private fun DeleteConversationDialog(
     )
 }
 
+private data class PendingImport(
+    val fileName: String,
+    val bytes: ByteArray
+)
+
+private data class ImportPreview(
+    val pending: PendingImport,
+    val conversation: ImportedConversation
+)
+
+private sealed interface ImportRead {
+    data class Success(val bytes: ByteArray) : ImportRead
+    data class Failure(val message: String) : ImportRead
+}
+
+private enum class ExportMode { ENCRYPTED, PLAINTEXT }
+
 @Composable
 private fun ExportConversationDialog(
     thread: ChatThread,
     onDismiss: () -> Unit,
-    onShare: (ChatExportFormat) -> Unit
+    onShare: (ChatExportFormat) -> Unit,
+    onEncrypt: (String) -> Unit
 ) {
+    var mode by remember { mutableStateOf(ExportMode.ENCRYPTED) }
     var selected by remember { mutableStateOf(ChatExportFormat.MARKDOWN) }
+    var passphrase by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var showPassphrase by remember { mutableStateOf(false) }
+    val issue = if (mode == ExportMode.ENCRYPTED) {
+        validateNewPassphrase(passphrase, confirm)
+    } else {
+        null
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Export conversation") },
         text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "Choose how to save “${thread.title}”.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { mode = ExportMode.ENCRYPTED }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = mode == ExportMode.ENCRYPTED,
+                        onClick = { mode = ExportMode.ENCRYPTED }
+                    )
+                    Column {
+                        Text("Encrypted file (recommended)", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Passphrase-protected .lucent file · AES-256-GCM",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .clickable { mode = ExportMode.PLAINTEXT }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = mode == ExportMode.PLAINTEXT,
+                        onClick = { mode = ExportMode.PLAINTEXT }
+                    )
+                    Column {
+                        Text("Share as text", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "Unencrypted Markdown, JSON or plain text",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (mode == ExportMode.ENCRYPTED) {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Text(
+                            "Lucent does not store this passphrase and cannot recover it. If you lose it, this file cannot be opened.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = passphrase,
+                        onValueChange = { passphrase = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Passphrase") },
+                        visualTransformation = if (showPassphrase) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { showPassphrase = !showPassphrase }) {
+                                Icon(
+                                    if (showPassphrase) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                    contentDescription = if (showPassphrase) "Hide passphrase" else "Show passphrase"
+                                )
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("Confirm passphrase") },
+                        visualTransformation = if (showPassphrase) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
+                        isError = confirm.isNotEmpty() && passphrase != confirm,
+                        supportingText = {
+                            Text(
+                                when {
+                                    confirm.isNotEmpty() && passphrase != confirm -> "Passphrases don’t match."
+                                    passphrase.isBlank() -> "Enter a passphrase."
+                                    confirm.isEmpty() -> "Re-enter the same passphrase to confirm."
+                                    else -> "Use a longer, unique passphrase for better protection."
+                                }
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "You choose where to save the file in Android's file picker. Attachments are not included — only their names and sizes.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                    ) {
+                        Text(
+                            "Exports are not encrypted. Sharing hands an unencrypted copy to the app or person " +
+                                "you choose, outside Lucent's encrypted storage. Attachments are not included — " +
+                                "only their names and sizes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Format", style = MaterialTheme.typography.labelLarge)
+                    ChatExporter.supportedFormats.forEach { format ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable { selected = format }
+                                .padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = selected == format,
+                                onClick = { selected = format }
+                            )
+                            Column {
+                                Text(format.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "lucent-….${format.extension} · ${format.mimeType}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (mode == ExportMode.ENCRYPTED) {
+                TextButton(
+                    onClick = { onEncrypt(passphrase) },
+                    enabled = issue == null
+                ) { Text("Encrypt & save") }
+            } else {
+                TextButton(onClick = { onShare(selected) }) { Text("Share") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ImportPassphraseDialog(
+    pending: PendingImport,
+    onDismiss: () -> Unit,
+    onUnlocked: (ImportedConversation) -> Unit,
+    onDecrypt: suspend (CharArray) -> DecryptChatResult
+) {
+    var passphrase by remember { mutableStateOf("") }
+    var visible by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun attemptDecrypt() {
+        val entered = passphrase
+        if (busy || entered.isBlank()) return
+        busy = true
+        error = null
+        scope.launch {
+            val chars = entered.toCharArray()
+            val result = try {
+                onDecrypt(chars)
+            } finally {
+                chars.fill('\u0000')
+            }
+            passphrase = ""
+            busy = false
+            when (result) {
+                is DecryptChatResult.Success -> onUnlocked(result.conversation)
+                is DecryptChatResult.Failure -> error = result.failure.message
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Unlock encrypted export") },
+        text = {
             Column {
+                Text(
+                    "File: ${pending.fileName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
                 Surface(
                     shape = MaterialTheme.shapes.medium,
-                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                    color = MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        "Exports are not encrypted. Sharing hands an unencrypted copy to the app or person " +
-                            "you choose, outside Lucent's encrypted storage. Attachments are not included — " +
-                            "only their names and sizes. Encrypted export with a passphrase is not available yet.",
+                        "Enter the passphrase used when this file was exported. Decryption happens only on this device. Lucent cannot recover a forgotten passphrase.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(10.dp)
                     )
                 }
-                Spacer(Modifier.height(12.dp))
-                Text("Format", style = MaterialTheme.typography.labelLarge)
-                ChatExporter.supportedFormats.forEach { format ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.small)
-                            .clickable { selected = format }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = selected == format,
-                            onClick = { selected = format }
-                        )
-                        Column {
-                            Text(format.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                "lucent-….${format.extension} · ${format.mimeType}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = {
+                        passphrase = it
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !busy,
+                    label = { Text("Passphrase") },
+                    visualTransformation = if (visible) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { visible = !visible }, enabled = !busy) {
+                            Icon(
+                                if (visible) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                                contentDescription = if (visible) "Hide passphrase" else "Show passphrase"
                             )
                         }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = { attemptDecrypt() })
+                )
+                error?.let {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+                if (busy) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Decrypting…", style = MaterialTheme.typography.bodySmall)
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { attemptDecrypt() },
+                enabled = !busy && passphrase.isNotBlank()
+            ) { Text("Unlock") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun ImportPreviewDialog(
+    preview: ImportPreview,
+    onDismiss: () -> Unit,
+    onImport: () -> Unit
+) {
+    val conversation = preview.conversation
+    val messagesLabel = if (conversation.messageCount == 1) {
+        "1 message"
+    } else {
+        "${conversation.messageCount} messages"
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Import conversation?") },
+        text = {
+            Column {
                 Text(
-                    "Thread: ${thread.title}",
+                    "Import “${conversation.thread.title}” — $messagesLabel.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        "It will be added as a new encrypted conversation on this device. Existing chats " +
+                            "are not overwritten. " + if (conversation.attachmentCount > 0) {
+                            "Attachments won’t be restored because the export contains metadata only."
+                        } else {
+                            "The export contains no attachment files."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Imported messages stay on this device and are not included in future cloud context.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "File: ${preview.pending.fileName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1667,12 +2138,54 @@ private fun ExportConversationDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onShare(selected) }) { Text("Share") }
+            TextButton(onClick = onImport) { Text("Import") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+private fun queryImportDisplayName(context: Context, uri: Uri): String =
+    runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (!cursor.moveToFirst()) return@use null
+            val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (index >= 0) cursor.getString(index) else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Selected file"
+
+private fun readEncryptedImport(context: Context, uri: Uri): ImportRead = try {
+    val stream = context.contentResolver.openInputStream(uri)
+        ?: return ImportRead.Failure("Couldn’t open the selected file.")
+    stream.use { input ->
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > EncryptedChatExport.MAX_FILE_BYTES) {
+                return ImportRead.Failure("This file is too large to be a Lucent export.")
+            }
+            out.write(buffer, 0, read)
+        }
+        val bytes = out.toByteArray()
+        if (bytes.isEmpty()) {
+            ImportRead.Failure("The selected file is empty.")
+        } else {
+            ImportRead.Success(bytes)
+        }
+    }
+} catch (_: Exception) {
+    ImportRead.Failure("Couldn’t read the selected file.")
 }
 
 private fun shareExportedChat(context: Context, exported: ExportedChat) {

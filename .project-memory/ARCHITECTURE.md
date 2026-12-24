@@ -51,7 +51,10 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
   pending consent/disclosure cleanup. Pure helpers live in
   `core/model/ChatMaintenance.kt` (`normalizeThreadTitle`,
   `orphanAttachmentIds`); `core/export/ChatExport.kt` formats Markdown/JSON/plain
-  text entirely in memory; `core/privacy/PermissionDenial.kt` centralizes the
+  text entirely in memory and parses the versioned JSON envelope;
+  `core/export/EncryptedChatExport.kt` builds/decrypts the passphrase-protected
+  `.lucent` envelope and prepares a detached imported thread;
+  `core/privacy/PermissionDenial.kt` centralizes the
   app-settings intent and permission-notice matching used by Chat, Live,
   Assistant, Settings and Privacy Hub.
 - **AssistantViewModel** owns the assistant transcript, pending confirmation,
@@ -357,9 +360,32 @@ reset active view/composer/pending attachment and remove orphaned encrypted
 attachments. Export uses `ChatExporter` to build Markdown (`.md`,
 `text/markdown`), JSON (`.json`, versioned `lucent-chat-export` envelope) or plain
 text (`.txt`, `text/plain`) from non-streaming messages with reasoning stripped
-and attachment metadata only. The export dialog warns the copy is unencrypted;
-`ACTION_SEND` receives `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_TITLE` and no file,
-`FileProvider` or network path is added. Permission-denial notices route
+and attachment metadata only. The export dialog defaults to **Encrypted file
+(recommended)**: `EncryptedChatExport` validates a confirmed non-blank passphrase
+(`validateNewPassphrase`), encrypts the JSON envelope with PBKDF2-HMAC-SHA256
+(210,000 iterations, random 16-byte salt) and AES-256-GCM (random 12-byte IV,
+128-bit tag, AAD binding format/version/KDF/iterations/cipher/salt), formats
+`lucent-<slug>-YYYY-MM-DD.lucent` in UTC and launches Android’s `CreateDocument`
+Save-to picker with `application/octet-stream`. The passphrase is never stored or
+recoverable; passphrase chars, derived key bytes and plaintext buffers are
+cleared after use, and only the user-chosen file receives ciphertext (no storage
+permission, `FileProvider` or network path). **Share as text** keeps the
+unencrypted Markdown/JSON/plain-text `ACTION_SEND` path after its warning; it
+sends `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_TITLE` and adds no file or network
+path.
+The Chat history sheet’s **Import encrypted conversation** launches `OpenDocument`
+(`*/*`, 16 MiB read cap), decrypts on `Dispatchers.Default` after a passphrase
+prompt, and fails closed with a generic message on wrong passphrase/tamper
+(nothing imported; retry allowed). Success opens a preview (title, message count,
+file name, attachment-metadata-only note, local-only note); confirming calls
+`ChatViewModel.importConversation`, which refuses at the 40-thread limit, cancels
+generation/pending cloud state, selects the imported thread, closes history and
+persists via `ChatRepository`. `EncryptedChatExport.prepareForImport` gives the
+thread, messages and attachment metadata fresh UUIDs, strips reasoning/streaming
+state, caps at 200 messages, normalizes the title and forces `cloudSafe=false` so
+imported text is never included in future cloud context. Attachment bytes are
+never exported or restored; file/passphrase buffers are zeroed on cancel or
+completion. Permission-denial notices route
 **Open settings** through `PermissionDenial.kt`; the overlay service launches the
 same intent via a PendingIntent (request code 13).
 

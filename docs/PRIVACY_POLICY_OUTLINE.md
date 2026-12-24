@@ -32,11 +32,15 @@
 - You can delete individual Chat messages, whole conversations, chats, activity
   metadata and attachments at any time; attachments no remaining conversation
   uses are removed with their message/conversation.
-- You can export one conversation in Markdown, JSON or plain text through
-  Android’s share sheet. The export is built in memory, excludes provider
-  reasoning and image contents (attachments appear as name/type/size metadata
-  only), and the app warns that the shared copy is unencrypted and outside
-  Lucent’s encrypted storage. Passphrase-encrypted export is not available yet.
+- You can export one conversation as a passphrase-protected `.lucent` file
+  through Android’s file picker (PBKDF2-HMAC-SHA256 + AES-256-GCM; Lucent does
+  not store, log or recover the passphrase) or share it as unencrypted Markdown,
+  JSON or plain text through Android’s share sheet after a clear warning. Both
+  are built in memory, exclude provider reasoning and image contents (attachments
+  appear as name/type/size metadata only), and add no network path. You can import
+  a `.lucent` file by entering its passphrase locally; it is added as a new
+  encrypted conversation with fresh identifiers, wrong-passphrase or tampered
+  files import nothing, and imported messages stay out of future cloud context.
 
 ## 3. Data we process
 
@@ -148,10 +152,15 @@ local requirements.]`
   downloaded voice or network use.
 - Clipboard copies: not retained by Lucent; Android and the receiving app control
   the clipboard.
-- Conversation exports: created only when you choose Export/Share, held in memory
-  for the share-sheet handoff and not written to app storage; the unencrypted
-  copy is controlled by Android and the app or person you share it with.
-  Attachment bytes and provider reasoning are not included.
+- Conversation exports: an encrypted `.lucent` file is created only when you
+  choose Export, confirm the passphrase and pick a destination in Android’s file
+  picker; Lucent keeps no copy of the file, passphrase or plaintext and cannot
+  recover a lost passphrase. Unencrypted Share-as-text copies are held in memory
+  only for the share-sheet handoff and are controlled by Android and the app or
+  person you share it with. Imported conversations are written to Lucent’s
+  encrypted chat archive only after you confirm the preview as a new conversation.
+  Attachment bytes and provider reasoning are not included in exports or
+  restored on import.
 - Relay logs: `[state actual retention]`; the reference relay is designed for zero
   prompt/image logging and short-lived operational metadata. `[Confirm with
   operator.]` An image approved for cloud vision is processed by the selected
@@ -179,6 +188,11 @@ local requirements.]`
 - No keys are bundled in the APK. Relay model keys live on the server; optional
   direct-provider keys are encrypted with Android Keystore, never logged, and
   cleared when the provider is changed or the key is removed.
+- Encrypted conversation exports use PBKDF2-HMAC-SHA256 (210,000 iterations) with
+  a random salt and AES-256-GCM with a random IV and 128-bit authentication tag
+  bound to the envelope header; passphrase and plaintext buffers are cleared after
+  use in memory. Passphrase strength is the user’s responsibility and Lucent
+  cannot recover a lost passphrase.
 - Relay: no body logging, body-size limits (6 MB; optional images limited to four
   per request on user messages, JPEG/PNG/WebP/GIF, valid base64, bounded size),
   request timeouts, generic errors.

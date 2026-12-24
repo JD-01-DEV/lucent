@@ -253,6 +253,53 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
+     * Adds a passphrase-decrypted, detached conversation as a new encrypted
+     * thread without overwriting existing chats. Returns false when the local
+     * conversation limit is full so nothing is silently evicted.
+     */
+    fun importConversation(thread: ChatThread): Boolean {
+        val current = _state.value
+        if (current.threads.size >= MAX_THREADS) {
+            _state.update {
+                it.copy(
+                    historyOpen = false,
+                    notice = "Conversation limit ($MAX_THREADS) reached. Delete a conversation before importing."
+                )
+            }
+            return false
+        }
+        generationJob?.cancel()
+        generationJob = null
+        streamingMessageId = null
+        val threads = (current.threads.filterNot { it.id == thread.id } + thread)
+            .sortedByDescending { it.updatedAt }
+            .take(MAX_THREADS)
+        _state.update {
+            it.copy(
+                activeThread = thread,
+                threads = threads,
+                pendingCloudConsent = null,
+                pendingFirstCloudDisclosure = null,
+                actionToConfirm = null,
+                isGenerating = false,
+                historyOpen = false,
+                notice = "Imported “${thread.title}” (${thread.messages.size} messages). Attachment files were not restored."
+            )
+        }
+        viewModelScope.launch {
+            container.chatRepository.mutate { archive ->
+                ChatArchive(
+                    activeThreadId = thread.id,
+                    threads = (archive.threads.filterNot { it.id == thread.id } + thread)
+                        .sortedByDescending { it.updatedAt }
+                        .take(MAX_THREADS)
+                )
+            }
+        }
+        return true
+    }
+
+    /**
      * Removes encrypted attachment blobs that are no longer referenced by any
      * remaining thread. Runs only after the thread state was updated.
      */

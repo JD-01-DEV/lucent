@@ -7,7 +7,13 @@ import com.lucent.assistant.core.model.QuizQuestion
 import com.lucent.assistant.core.model.RichBlock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.Locale
@@ -32,6 +38,12 @@ data class ExportedChat(
     val filename: String,
     val mimeType: String,
     val content: String
+)
+
+/** Structured JSON export plus the timestamp it was produced at. */
+data class ParsedChatExport(
+    val thread: ChatThread,
+    val exportedAt: Long?
 )
 
 object ChatExporter {
@@ -62,16 +74,39 @@ object ChatExporter {
         ChatExportFormat.PLAIN_TEXT -> plainText(thread, exportedAt)
     }
 
-    fun filename(thread: ChatThread, format: ChatExportFormat): String {
-        val slug = thread.title
-            .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
-            .take(40)
-            .trim('-')
-            .ifBlank { "conversation" }
-        return "lucent-$slug.${format.extension}"
-    }
+    fun filename(thread: ChatThread, format: ChatExportFormat): String =
+        "lucent-${slug(thread.title)}.${format.extension}"
+
+    /**
+     * Parses the versioned JSON export envelope (the same payload used inside
+     * passphrase-encrypted exports). Returns null for malformed or unsupported
+     * payloads instead of throwing.
+     */
+    fun parseStructured(content: String): ParsedChatExport? = runCatching {
+        val root = Json.parseToJsonElement(content).jsonObject
+        require(root["format"]?.jsonPrimitive?.contentOrNull == "lucent-chat-export")
+        require(root["version"]?.jsonPrimitive?.intOrNull == 1)
+        val thread = JSON.decodeFromJsonElement(
+            ChatThread.serializer(),
+            root.getValue("thread")
+        )
+        ParsedChatExport(
+            thread = sanitized(thread),
+            exportedAt = root["exportedAt"]?.jsonPrimitive?.longOrNull
+        )
+    }.getOrNull()
+
+    /** Removes in-flight placeholders and provider reasoning before sharing. */
+    internal fun sanitized(thread: ChatThread): ChatThread =
+        thread.copy(messages = exportableMessages(thread))
+
+    internal fun slug(title: String): String = title
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), "-")
+        .trim('-')
+        .take(40)
+        .trim('-')
+        .ifBlank { "conversation" }
 
     private fun exportableMessages(thread: ChatThread): List<ChatMessage> =
         thread.messages
@@ -200,7 +235,7 @@ object ChatExporter {
     }
 
     private fun json(thread: ChatThread, exportedAt: Long): String {
-        val sanitized = thread.copy(messages = exportableMessages(thread))
+        val sanitized = sanitized(thread)
         val payload = buildJsonObject {
             put("format", "lucent-chat-export")
             put("version", 1)
@@ -225,5 +260,6 @@ object ChatExporter {
         prettyPrint = true
         encodeDefaults = false
         explicitNulls = false
+        ignoreUnknownKeys = true
     }
 }

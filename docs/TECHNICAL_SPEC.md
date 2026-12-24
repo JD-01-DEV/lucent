@@ -39,12 +39,12 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 
 | Area | Alpha status | Notes |
 |---|---|---|
-| Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. History-sheet conversation actions rename, export (Markdown/JSON/plain text, unencrypted-copy warning, in-memory share sheet) and delete; per-message Delete in Chat removes orphaned encrypted attachments. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
+| Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. History-sheet conversation actions rename, export (passphrase-encrypted `.lucent` file by default via Android’s Save-to picker, or Markdown/JSON/plain text with an unencrypted-copy warning and in-memory share sheet), import encrypted conversation (system file picker, local passphrase, preview) and delete; per-message Delete in Chat removes orphaned encrypted attachments. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
 | Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies; Chat adds a confirmed **Delete** (Assistant omits it). Editing a prompt truncates later turns and resubmits. |
-| Conversation management | Implemented, instrumented-tested; dialogs checked on device | History-sheet overflow: Rename (normalized, 80-char cap, blank rejected), Export and confirmed Delete. Delete cancels generation/pending consent/disclosure, removes empty threads, resets active state and deletes orphaned encrypted attachments. Export formats Markdown/JSON/plain text in memory (no reasoning/streaming placeholders, attachment metadata only), warns the copy is unencrypted, and uses `ACTION_SEND` with no file, `FileProvider`, storage permission or network path. Encrypted passphrase export remains P2. |
+| Conversation management | Implemented, instrumented-tested; dialogs/picker checked on device | History-sheet overflow: Rename (normalized, 80-char cap, blank rejected), Export and confirmed Delete; history sheet has **Import encrypted conversation**. Delete cancels generation/pending consent/disclosure, removes empty threads, resets active state and deletes orphaned encrypted attachments. Export defaults to **Encrypted file (recommended)**: passphrase + confirm with no-recovery warning, versioned AAD-authenticated `.lucent` envelope (PBKDF2-HMAC-SHA256 210,000 iterations, random salt, AES-256-GCM random IV/tag) around the sanitized structured JSON payload, saved through `CreateDocument` as `lucent-<slug>-YYYY-MM-DD.lucent` with no storage permission, `FileProvider` or network path; passphrase/key/plaintext buffers are cleared and the passphrase is never stored or recoverable. **Share as text** formats Markdown/JSON/plain text in memory with an unencrypted warning via `ACTION_SEND`. Both exclude reasoning/streaming placeholders and include attachment metadata only. Import reads the picked file (≤16 MiB), decrypts locally, fails closed on wrong passphrase/tamper with nothing imported (retry allowed), previews title/message count, and adds a new encrypted thread with fresh ids, 200-message cap, attachment metadata only, `cloudSafe=false`, and a non-evicting refusal at 40 threads. Full picker round-trip is instrumented-tested, not exercised end-to-end on device. |
 | Permission-denial polish | Implemented, unit-tested | Shared `PermissionDenial.kt` app-settings intent/notice matcher; **Open settings** on permission-denial notices in Chat, Live, Assistant (in-app + overlay service), Settings wake word and Privacy Hub; permanent denials add “Android will not ask again” copy. |
 | Voice conversation | Implemented, device-verified | Hands-free STT → router → TTS → listen loop on the **Live** tab and in the assistant, presented as a dark floating voice sheet with a 60fps state-aware waveform, mute, typed turns, an expandable transcript and a tap-to-interrupt barging control. Transcripts are temporary by default; a global setting saves them to encrypted Chat history when history is also on. No audio or synthesized speech is stored. |
 | Voice safety | Implemented, device-verified + instrumented | `VoiceConsentPolicy` (`core/voice/VoiceSafety.kt`) is shared by Live and the assistant: hands-free cloud auto-approval covers only non-vision text, and spoken “yes”/transcripts never approve a pending vision card. Backgrounding or leaving discards pending in-memory vision; backgrounding Live pauses and ignores late TTS completion; backgrounding the assistant clears Speaking, stops TTS and suspends spoken replies. Microphone revocation on START/RESUME ends an active voice session/dictation, and TTS unavailable/error ends the session with a visible notice. `SpeechPlayback` ignores stale callbacks, stops on partial `speak` failure and reports empty chunks as errors. Device-verified on the RMX5250 (Android 16) on 2026-12-20: Live background pause/resume and pending camera-frame vision discard with notice/camera release; Assistant background from Listening/Speaking showing “Live mode paused” and resuming to Listening; OS `RECORD_AUDIO` revocation fail-closed via process restart (permission restored); Live TTS unavailability by temporarily disabling both TTS packages then restoring them (visible “Speech stopped unexpectedly”/“Speech output is unavailable” notices). Assistant pending-vision discard and Assistant TTS-unavailable paths are instrumented-tested. |
@@ -508,21 +508,49 @@ sequenceDiagram
   turn and every later turn, then resubmits the edited text through the normal
   router and streaming path. Editing is disabled while a reply is in flight. In
   Chat only, a confirmed **Delete** action removes one message.
-- **Conversation actions and export:** `ThreadRow` in the history sheet has an
-  overflow menu with **Rename**, **Export** and confirmed **Delete**. Rename
+- **Conversation actions, encrypted export/import and share:** `ThreadRow` in
+  the history sheet has an overflow menu with **Rename**, **Export** and confirmed
+  **Delete**; the sheet also has **Import encrypted conversation**. Rename
   normalizes titles (trim, collapse whitespace, max 80 chars) and persists via
   `ChatRepository`; blank titles are ignored. Deleting a message or conversation
   cancels the generation job/streaming placeholder, clears pending cloud consent
   and first-cloud disclosure, resets the active view/composer/pending attachment
   when the active thread is removed or emptied, persists through
   `ChatRepository`, and deletes encrypted attachments only when no remaining
-  thread references their id. Export uses pure `ChatExporter` (Markdown `.md`
-  `text/markdown`, JSON `.json` `application/json` with a versioned envelope and
-  ISO timestamps, plain text `.txt` `text/plain`), filters streaming placeholders,
-  strips provider reasoning and emits attachment metadata only. The dialog warns
-  that the copy is unencrypted; `ACTION_SEND` receives text extras through the
-  system chooser with no new permission, file write, `FileProvider` or network
-  path. Encrypted export with a user passphrase remains the P2 task.
+  thread references their id.
+  **Export** uses `ChatExporter` (Markdown `.md` `text/markdown`, JSON `.json`
+  `application/json` with a versioned envelope and ISO timestamps, plain text
+  `.txt` `text/plain`), filters streaming placeholders, strips provider reasoning
+  and emits attachment metadata only. The dialog defaults to **Encrypted file
+  (recommended)**: `EncryptedChatExport` validates a confirmed passphrase
+  (`validateNewPassphrase`), wraps the structured JSON payload in a versioned
+  AAD-authenticated ASCII JSON envelope (`format="lucent-encrypted-chat"`,
+  `version=1`, `kdf="PBKDF2-HMAC-SHA256"`, `iterations=210000`,
+  `cipher="AES-256-GCM"`, base64 16-byte salt, 12-byte IV and ciphertext+128-bit
+  tag; AAD binds format/version/KDF/iterations/cipher/salt), formats
+  `lucent-<slug>-YYYY-MM-DD.lucent` in UTC and launches Android’s `CreateDocument`
+  Save-to picker (`application/octet-stream`) with no storage permission,
+  `FileProvider` or network path. Passphrase chars, derived key bytes, plaintext
+  arrays and `PBEKeySpec` passwords are cleared; the passphrase is never stored
+  or recoverable. **Share as text** warns that the copy is unencrypted and sends
+  `EXTRA_TEXT`/`EXTRA_SUBJECT`/`EXTRA_TITLE` via `ACTION_SEND` through the system
+  chooser without writing a file.
+  **Import** launches `OpenDocument` (`*/*`) and reads at most 16 MiB into memory;
+  a passphrase dialog decrypts on `Dispatchers.Default`, clears the entered
+  passphrase after each attempt, and shows a retryable inline error on failure
+  (“Couldn’t decrypt this file. Check the passphrase and try again.” for wrong
+  passphrase/tamper, nothing imported). Decryption rejects blank passphrases,
+  non-Lucent/malformed/oversized files, unsupported versions, wrong
+  KDF/cipher/iterations, bad salt/IV lengths and invalid decrypted payloads.
+  Success shows a preview (title, message count, attachment-metadata-only note,
+  local-only note); confirming calls `ChatViewModel.importConversation`, which
+  refuses without eviction at the 40-thread limit, cancels generation/pending
+  cloud state, selects the new thread, closes history, shows a notice and
+  persists via `ChatRepository`. `EncryptedChatExport.prepareForImport` assigns
+  fresh thread/message/attachment ids, strips reasoning/streaming state, caps at
+  200 messages, normalizes blank titles, keeps attachment metadata only
+  (unlinked from local blobs) and forces `cloudSafe=false` so imported text never
+  enters future cloud context. File byte arrays are zeroed on cancel/complete.
 - **Permission-denial action:** `PermissionDenial.kt` centralizes the app-details
   Settings intent, permanent-denial advisory check and keyword matching for
   plain-string notices. Chat’s composer notice, Live’s notice cards, Assistant’s
@@ -1304,8 +1332,30 @@ tests across 7 classes. Offline `assembleDebug`, `assembleDebugAndroidTest`,
 RMX5250 (Android 16), the conversation actions menu, export dialog (warning,
 formats/MIME types) and rename dialog were opened and canceled without modifying
 saved chats, and Chat Delete actions were visible; the permission-denial Open
-settings action was not exercised on device. Encrypted passphrase export remains
-P2.
+settings action was not exercised on device. Encrypted passphrase export remained
+P2 at that point.
+
+The 2026-12-24 encrypted export/import pass added passphrase-protected `.lucent`
+export and import. `EncryptedChatExport` wraps the sanitized structured JSON
+export in a versioned AAD-authenticated envelope (PBKDF2-HMAC-SHA256 210,000
+iterations, random 16-byte salt, AES-256-GCM random 12-byte IV/128-bit tag),
+clears passphrase/key/plaintext buffers, and hands ciphertext to Android’s
+`CreateDocument` Save-to picker with `lucent-<slug>-YYYY-MM-DD.lucent` and no
+storage permission or network path; **Share as text** keeps the warning-labeled
+plaintext `ACTION_SEND` flow. Chat history adds **Import encrypted conversation**
+(`OpenDocument`, ≤16 MiB), with a local passphrase prompt, generic fail-closed
+retryable errors (nothing imported), a title/message-count preview, and a new
+encrypted thread with fresh ids, 200-message cap, attachment metadata only and
+`cloudSafe=false`, refusing at the 40-thread limit without evicting chats.
+`EncryptedChatExportTest` (11) brings the suite to 219 JVM tests;
+`EncryptedChatExportInstrumentedTest` (3) brings it to 46 instrumented tests
+across 8 classes. Offline `assembleDebug`, `assembleDebugAndroidTest`,
+`testDebugUnitTest` (219) and `lintDebug` (0 errors, 6 warnings) pass. On the
+RMX5250 (Android 16), the encrypted export dialog (both modes, passphrase/confirm
+fields, visibility toggle, no-recovery warning) and the import document picker
+were opened and canceled cleanly without changing saved chats; logcat had no
+test passphrase/plaintext markers. The full Save-to/import file round-trip was
+not exercised through the device pickers (covered by instrumented tests).
 
 ## 11. Acceptance criteria for the alpha
 
@@ -1331,6 +1381,16 @@ P2.
 - History, training and cloud are three separate controls.
 - Retention can be set to 3 months, 36 months, or manual; deletion removes
   encrypted files and attachment ciphertext.
+- Conversation export/import is explicit and local: encrypted `.lucent` export is
+  the default (user-held passphrase never stored/logged/recovered, PBKDF2-HMAC-
+  SHA256 210,000 iterations + AES-256-GCM with random salt/IV and AAD-bound
+  header, saved via Android’s Save-to picker with no storage permission or network
+  path), plaintext Share-as-text stays in memory behind an explicit unencrypted
+  warning, and both exclude reasoning/streaming placeholders and image bytes.
+  Import reads a user-picked file locally, fails closed on wrong passphrase/tamper
+  with nothing imported, previews before confirming, creates a new thread with
+  fresh ids, attachment metadata only, 200-message cap and `cloudSafe=false`, and
+  never evicts existing chats.
 - Every assistant reply shows a route badge (on-device, local-only, cloud, demo,
   blocked); a vision reply details the one image sent once.
 - Assistant Markdown never shows raw emphasis/fence markers and never triggers a

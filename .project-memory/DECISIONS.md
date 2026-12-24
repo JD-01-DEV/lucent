@@ -1019,3 +1019,60 @@ date, status, context, decision and consequences.
   export/rename dialogs on the RMX5250 without altering saved chats. Unencrypted
   export is available now with a clear warning; the encrypted export requirement
   remains open.
+
+## D-054 — Passphrase-encrypted `.lucent` export and import
+
+- Date: 2026-12-24
+- Status: accepted (JVM + instrumented tests pass; encrypted export dialog and
+  import system picker checked on the RMX5250, full picker file round-trip not
+  exercised on device)
+- Context: D-053 shipped explicit in-memory plaintext export with a warning and
+  left encrypted export as the P2 portability item. Users need a portable,
+  passphrase-protected file that can be moved between devices, and any import
+  must not overwrite existing chats or weaken cloud-context/attachment privacy.
+- Decision:
+  - **Envelope:** versioned JSON `format="lucent-encrypted-chat"`, `version=1`,
+    `kdf="PBKDF2-HMAC-SHA256"`, `iterations=210000`, `cipher="AES-256-GCM"`,
+    random 16-byte salt, random 12-byte IV, 128-bit GCM tag, base64 `salt`/`iv`/
+    `ciphertext`. AAD binds format, version, KDF, iterations, cipher and salt so
+    header tampering fails closed. Payload is the existing sanitized structured
+    JSON export (non-streaming messages, reasoning stripped, attachment metadata
+    only, title/timestamps, versioned thread envelope).
+  - **Export UX:** the Export dialog defaults to **Encrypted file (recommended)**
+    with passphrase + confirm fields, visibility toggle, `validateNewPassphrase`
+    (blank/mismatch), and a warning that Lucent does not store or recover the
+    passphrase. It uses Android’s `CreateDocument` Save-to picker with
+    `lucent-<slug>-YYYY-MM-DD.lucent` and `application/octet-stream`, adding no
+    storage permission, `FileProvider` or network path. **Share as text** keeps
+    the D-053 unencrypted Markdown/JSON/plain-text warning flow.
+  - **Import UX:** **Import encrypted conversation** in the Chat history sheet
+    launches `OpenDocument`, reads at most 16 MiB, asks for the passphrase,
+    decrypts on `Dispatchers.Default`, and warns on failure with “Couldn’t decrypt
+    this file. Check the passphrase and try again.” while importing nothing and
+    allowing retry. Success previews title and message count (“Attachments won’t
+    be restored because the export contains metadata only.”) before confirming.
+    Import creates a new thread with fresh thread/message/attachment ids, strips
+    reasoning/streaming, caps at 200 messages, keeps attachment metadata unlinked
+    from local blobs, forces `cloudSafe=false` so imported text never enters cloud
+    context, and `ChatViewModel.importConversation` refuses at the 40-thread limit
+    instead of evicting existing chats.
+  - **Memory hygiene:** `EncryptedChatExport` clears derived key bytes,
+    plaintext arrays and `PBEKeySpec` passwords; UI callers zero passphrase
+    `CharArray`s and pending file byte arrays on cancel/complete. Nothing is
+    logged or persisted except the user-chosen ciphertext file and the encrypted
+    chat archive after confirmation. Java `Base64` is used in core so the code is
+    JVM-testable and works on API 29+.
+- Why: a user-held passphrase gives real at-rest portability with no key escrow
+  and no new permissions/network path; reusing the sanitized JSON payload keeps
+  one export schema; fresh ids, `cloudSafe=false`, unlinked attachment metadata
+  and a non-evicting capacity check keep import from bypassing deletion/cloud
+  invariants or clobbering local data.
+- Consequence: `EncryptedChatExportTest` (11 JVM tests) and
+  `EncryptedChatExportInstrumentedTest` (3 tests) bring totals to 219 JVM and 46
+  instrumented tests across 8 classes; offline build/assemble/lint pass (0
+  errors, 6 warnings). The encrypted export dialog and import picker were checked
+  on device (opened/canceled, no data change); full Save-to/import file round-trip
+  through the device picker remains optional device verification. Residual
+  security note: passphrase strength is user-controlled and there is no recovery
+  or rate limiting beyond PBKDF2 cost; the envelope header fields are
+  cleartext/authenticated.

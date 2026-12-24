@@ -119,16 +119,35 @@
     = false`). Declining sends nothing and keeps the flag false; after
     acknowledgement, sensitive categories and vision still require their own
     per-request consent cards with payloads preserved.
-20. **Export is explicit, in-memory and unencrypted with a warning.** A
-    conversation export runs only when the user chooses **Export** and confirms
-    **Share**. It is formatted in memory (Markdown/JSON/plain text), excludes
-    provider reasoning and streaming placeholders, and includes attachment
-    metadata only — never image bytes. The dialog states that the copy is not
-    encrypted and leaves Lucent’s encrypted storage; the app then hands text to
-    Android’s share sheet without writing a file, requesting a storage
-    permission, using a `FileProvider`, or making a network request itself. The
-    receiving app/person controls the shared plaintext copy. Passphrase-encrypted
-    export remains a separate P2 task.
+20. **Export is explicit and local; encrypted by default, plaintext only with a
+    warning.** A conversation export runs only when the user chooses **Export**.
+    The default **Encrypted file (recommended)** mode requires a confirmed
+    non-blank passphrase (`validateNewPassphrase`), builds a versioned
+    `lucent-encrypted-chat` JSON envelope (PBKDF2-HMAC-SHA256, 210,000 iterations,
+    random 16-byte salt, AES-256-GCM with random 12-byte IV and 128-bit tag, AAD
+    binding format/version/KDF/iterations/cipher/salt) around the sanitized
+    structured JSON export, and hands only ciphertext bytes to Android’s **Save
+    to** picker (`CreateDocument`) with `lucent-<slug>-YYYY-MM-DD.lucent` and no
+    storage permission, `FileProvider` or network path. Lucent never stores,
+    displays or recovers the passphrase; passphrase `CharArray`s, derived key
+    bytes and plaintext buffers are cleared after use. **Share as text** formats
+    Markdown/JSON/plain text in memory only after an explicit unencrypted-copy
+    warning and hands text to Android’s share sheet. Both modes exclude provider
+    reasoning and streaming placeholders and include attachment metadata only —
+    never image bytes; neither writes plaintext to app storage.
+21. **Import is local, fail-closed and non-destructive.** **Import encrypted
+    conversation** in the Chat history sheet reads a user-picked file (≤16 MiB)
+    into memory, asks for the passphrase, and decrypts only on-device. Wrong
+    passphrases and any tampered header/IV/salt/ciphertext fail closed with
+    “Couldn’t decrypt this file. Check the passphrase and try again.” and import
+    nothing; repeated attempts are allowed and nothing is logged. A successful
+    decryption shows a title/message-count preview before confirmation. Import
+    creates a new encrypted thread with fresh thread/message/attachment ids,
+    strips reasoning/streaming state, caps at 200 messages, keeps attachment
+    metadata only with new ids (local blobs are never linked/restored), forces
+    `cloudSafe=false` so imported text never enters future cloud context, refuses
+    at the 40-conversation limit instead of evicting existing chats, and clears
+    passphrase and file byte buffers after use.
 
 ## Data categories
 
@@ -146,7 +165,8 @@
 | General | public/how-to questions | Local demo or opt-in cloud after the one-time first-cloud disclosure |
 | Voice transcript | recognized speech, spoken reply text | Memory only by default; encrypted Chat only with history + save-voice enabled; no audio stored |
 | Wake-word audio | 16 kHz PCM16 microphone buffer for “Hey Lucent” detection | Memory only; never stored, logged or uploaded; processed by the bundled on-device model while the opt-in foreground service is listening |
-| Exported conversation | user-chosen Markdown/JSON/plain-text copy of one thread plus attachment metadata | Created in memory only on explicit Export/Share after an unencrypted-copy warning; never written to app storage, never includes reasoning, streaming placeholders or attachment bytes; the share-sheet recipient controls the copy |
+| Exported conversation | encrypted `.lucent` file or unencrypted Markdown/JSON/plain text of one thread plus attachment metadata | Encrypted by default with a user-held passphrase via Android’s Save-to picker (passphrase never stored/logged; no storage permission or network path); plaintext Share-as-text only after an explicit warning; never written to app storage, never includes reasoning, streaming placeholders or attachment bytes; the recipient controls any shared copy |
+| Imported conversation | decrypted `.lucent` payload after local passphrase entry and preview | Read from the user-picked file (≤16 MiB) into memory, stored only in Lucent’s encrypted chat archive after confirmation as a new thread with fresh ids, attachment metadata only, 200-message cap and `cloudSafe=false`; passphrase/file buffers cleared; wrong passphrase/tamper imports nothing |
 
 ## Consent scopes
 
@@ -178,9 +198,16 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 - Screenshots and camera frames — memory only for one pending request/consent.
   No file, log, activity or chat-history write. `EncodedImage.toString()` redacts
   the base64 payload.
-- Exported conversations — memory only for the in-memory share-sheet handoff;
-  `ChatExporter` writes no file and includes no attachment bytes. Android and the
-  app/person the user shares to control the unencrypted copy.
+- Exported conversations — the encrypted `.lucent` file is written only where the
+  user chooses in Android’s **Save to** picker (`CreateDocument`), never to app
+  storage; the passphrase is never stored and cannot be recovered. Plaintext
+  Share-as-text stays in memory for the share-sheet handoff; `ChatExporter` writes
+  no file and includes no attachment bytes. Android and the app/person the user
+  shares to control any unencrypted copy.
+- Imported conversations — the user-picked `.lucent` file is read into memory,
+  decrypted in memory, and stored only in `chats.enc` after explicit preview
+  confirmation with fresh ids and attachment metadata only. No export/import
+  file, passphrase or decrypted payload is logged or written elsewhere.
 - `reminders.enc` — reminder text, trigger time and fired state; encrypted. Only
   an opaque id goes to WorkManager. Fired records are retained for 24 hours so
   notification Done/Snooze survive a process restart, then purged.
@@ -234,9 +261,12 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   history toggle, training status (locked off), auto-delete, clear activity,
   delete chats, delete all (including reminders), cloud toggle/disclosure.
 - Chat history: per-message confirmed Delete; per-conversation Rename, Export
-  (Markdown/JSON/plain text, unencrypted-copy warning) and confirmed Delete with
-  orphaned encrypted attachments removed. Permission-denial notices across Chat,
-  Live, Assistant, Settings wake word and Privacy Hub offer **Open settings**.
+  (encrypted `.lucent` by default via Save-to picker, or plaintext Share as text
+  with an unencrypted-copy warning) and confirmed Delete with orphaned encrypted
+  attachments removed; **Import encrypted conversation** opens a `.lucent` file
+  through the system picker, asks for the passphrase and previews before adding a
+  new thread. Permission-denial notices across Chat, Live, Assistant, Settings
+  wake word and Privacy Hub offer **Open settings**.
 - Settings: relay origin or direct provider, encrypted key entry/clear, curated
   model dropdown (manual model/base URL for custom endpoints), assistant role
   status/request, open assistant, end session, build/status disclosure.
@@ -298,10 +328,17 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   training-data provenance is not separately documented (see
   `THIRD_PARTY_NOTICES.md`). Only arm64-v8a devices are supported by the bundled
   runtime.
-- Exported conversations are intentionally unencrypted and leave Lucent’s
-  encrypted storage once the user confirms Share; the share-sheet recipient and
-  Android clipboard/recents may retain or expose the plaintext copy. Encrypted
-  export with a user-held passphrase is not implemented yet (P2).
+- Encrypted export uses a user-held passphrase and standard JCA primitives
+  (PBKDF2-HMAC-SHA256, 210,000 iterations, AES-256-GCM); the envelope header
+  (format/version/KDF/iterations/cipher/salt) is cleartext but authenticated via
+  AAD. Passphrase strength is the user's responsibility; Lucent stores neither
+  the passphrase nor recovery data, and a lost passphrase cannot be recovered.
+  Plaintext **Share as text** exports remain intentionally unencrypted and leave
+  Lucent’s encrypted storage once the user confirms Share; the share-sheet
+  recipient and Android clipboard/recents may retain or expose that copy.
+  Imported conversations and attachment metadata are written to Lucent’s
+  encrypted archive only after preview confirmation; attachment bytes are never
+  restored.
 - No independent security audit, penetration test, or legal review.
 - Privacy policy is an outline with placeholders, not publishable legal text.
 - Reminder notifications are private on the lock screen, but there is no
@@ -334,8 +371,14 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 - [ ] Does it log prompt/output/screen/audio? If yes, reject.
 - [ ] Does deletion remove orphaned attachment ciphertext only after checking
       remaining threads, and clear pending consent/disclosure state? Does export
-      stay in memory (no file/network/storage permission), warn that it is
-      unencrypted, and exclude reasoning, streaming placeholders and image bytes?
+      default to passphrase-encrypted `.lucent` through Android’s Save-to picker
+      (passphrase never stored/logged, random salt/IV, AAD-bound header, no
+      storage permission/network path) and keep plaintext Share-as-text in memory
+      behind an explicit warning? Do both exclude reasoning, streaming placeholders
+      and image bytes? Does import fail closed on wrong passphrase/tamper with no
+      partial import, create fresh ids, keep attachment metadata unlinked, set
+      `cloudSafe=false`, avoid evicting existing chats, and never log or persist
+      the passphrase or plaintext file bytes?
 - [ ] Does wake-word code stay off by default, memory-only, paused on
       calls/other recording/assistant visibility/locked device, and on-device
       only after wake? If not, reject.

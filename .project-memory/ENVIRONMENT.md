@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-23
+Last updated: 2026-12-24
 
 ## Workspace
 
@@ -213,6 +213,12 @@ Device-testing notes:
   chats/activity); temporary custom test endpoint, local mock server, `adb
   reverse` and test APK removed; Accessibility off/unbound; wake word off; TTS
   unchanged.
+- Device state after the 2026-12-24 encrypted export/import pass: debug APK
+  reinstalled with `-r` (original app data preserved: cloud on, Gemini direct
+  key, original chats/activity); test APK uninstalled; Accessibility off/unbound;
+  wake word off; microphone and camera permissions left granted; TTS unchanged.
+  Encrypted export dialog and import file picker were opened and canceled; no
+  files were saved or imported on device.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -224,11 +230,15 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-23 after the chat
-  management/export/permission-denial changes (Gradle 8.10.2, JDK 17, SDK 35),
-  debug APK ~104 MiB (~109 MB).
-- `assembleDebugAndroidTest`: **passed** on 2026-12-23.
-- `testDebugUnitTest`: **passed** on 2026-12-23, **208 tests** across chat
+- `assembleDebug`: **passed** on 2026-12-24 after the encrypted export/import
+  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebugAndroidTest`: **passed** on 2026-12-24.
+- `testDebugUnitTest`: **passed** on 2026-12-24, **219 tests** across encrypted
+  export/import (`EncryptedChatExportTest` 11: validation, envelope
+  round-trip/sanitization/fresh ids, `cloudSafe=false`, 200-message cap, wrong
+  passphrase, tampered ciphertext/IV/salt/header, unsupported version/malformed/
+  invalid payload, blank passphrase, unique ciphertexts, filename slug/UTC date,
+  structured parser, no plaintext/passphrase in envelope), chat
   export formats/Markdown-JSON-plain-text sanitization/filenames, chat
   maintenance title normalization/orphan attachment detection, permission-notice
   matching, router/vision-consent disclosure, first-cloud disclosure gates
@@ -246,7 +256,7 @@ for normal development.
   precedence, locked/unlocked wake turns, on-device fail-closed decisions,
   runtime visibility/acks, default-off setting, bundled keyword/token
   consistency).
-- `lintDebug`: **passed** on 2026-12-23 with 0 errors and 6 existing warnings
+- `lintDebug`: **passed** on 2026-12-24 with 0 errors and 6 existing warnings
   (see the HTML/XML report). The accessibility config keeps
   `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"` for minSdk 29;
   no new warning. `ChromeOsAbiSupport` is intentionally disabled in `lint`
@@ -257,8 +267,9 @@ for normal development.
   (HTTP 400). No request bodies were logged. A real upstream image call was not
   made.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
-  local data. Instead, all **43 instrumented tests** passed on the RMX5250 via
-  explicit `am instrument` per class on 2026-12-23 with wake word off:
+  local data. Instead, all **46 instrumented tests** passed on the RMX5250 via
+  explicit `am instrument` per class on 2026-12-24 with wake word off across 8
+  classes:
   `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (4),
   `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest` (5:
   cloud-consent decline/approve plus three vision tests — screen vision decline
@@ -275,18 +286,37 @@ for normal development.
   unavailable/error ends the session with a visible notice; microphone
   permission error ends the session; hands-free text consent still
   auto-approves; Assistant pending vision discarded without sending; Assistant
-  text consent left for explicit tap) and `FirstCloudDisclosureInstrumentedTest`
+  text consent left for explicit tap), `FirstCloudDisclosureInstrumentedTest`
   (8: enabling cloud never acknowledges; Chat general decline/ack/one-time/
   second request; sensitive and vision first-request paths keep per-request
   consent and in-memory image after acknowledgement; Assistant sensitive request;
   Live hands-free never acknowledges or auto-approves sensitive text; Live
-  general request sends only after explicit acknowledgement). Isolated cache
+  general request sends only after explicit acknowledgement) and
+  `EncryptedChatExportInstrumentedTest` (3: encrypted export → decrypt → import
+  as a new persisted thread preserving existing chats with fresh ids, metadata-
+  only unlinked attachment and `cloudSafe=false`, with no passphrase/plaintext
+  marker in any file under the isolated storage root and none in logcat;
+  wrong/tampered/blank passphrase leaving history untouched; 40-thread limit
+  refusal without eviction). Isolated cache
   roots and Keystore aliases. Verify app storage after the run with `run-as`;
   only encrypted app files and normal WorkManager databases remain. A single
   combined multi-class `am instrument` invocation hit a transient
   `Failed to create directory ... activity.enc.new` crash in the chat-cloud test
   on this ROM; each class passed when run individually, so use one `am
   instrument` invocation per class as before.
+- Device UI 2026-12-24 encrypted export/import check: **verified** on the RMX5250
+  (Android 16) by installing the debug build and inspecting with `uiautomator`:
+  the export dialog showed **Encrypted file (recommended)**, **Share as text**,
+  **Passphrase** and **Confirm passphrase** fields, a show/hide toggle, the
+  “Lucent does not store this passphrase and cannot recover it…” warning and
+  **Encrypt & save**; the history sheet showed **Import encrypted conversation**;
+  tapping it opened Android’s document picker (`com.android.documentsui`) and
+  Back returned to Lucent with no data changes. A logcat scan for the test
+  passphrase/plaintext markers was empty. Test APK uninstalled; original app data
+  preserved (cloud on, Gemini direct key, chats/activity), Accessibility off,
+  wake word off, mic/camera granted, TTS unchanged. The full Save-to/import file
+  round-trip through the system pickers was not exercised on device (covered by
+  `EncryptedChatExportTest` and `EncryptedChatExportInstrumentedTest`).
 - Device UI 2026-12-23 chat management check: **verified** on the RMX5250
   (Android 16) by installing the debug build and inspecting with `uiautomator`:
   the conversation history sheet showed per-thread **Conversation actions** with

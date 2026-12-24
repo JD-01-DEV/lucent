@@ -358,10 +358,23 @@ future. Keep this list ordered. Mark done with a date.
 ## P2 — scale and operations
 
 - [ ] Consider Room/SQLCipher if archives outgrow JSON.
-- [ ] Add encrypted export/portability with user-held passphrase. (Plain
-      unencrypted Markdown/JSON/plain-text share-sheet export shipped
-      2026-12-23 with an explicit warning; this item remains for
-      passphrase-encrypted export.)
+- [x] (2026-12-24) Add encrypted export/import with a user-held passphrase.
+      `EncryptedChatExport` builds an AAD-authenticated `.lucent` envelope
+      (`lucent-encrypted-chat` v1, PBKDF2-HMAC-SHA256 210,000 iterations,
+      AES-256-GCM, random salt/IV) around the sanitized structured export; the
+      Export dialog defaults to **Encrypted file (recommended)** with
+      passphrase/confirm fields and saves via Android’s `CreateDocument` picker
+      (no storage permission; passphrase never stored/recovered), while **Share
+      as text** keeps the warning-labeled plaintext flow. Chat history adds
+      **Import encrypted conversation** (`OpenDocument`, ≤16 MiB, local
+      decryption, fail-closed retryable errors, preview) that creates a new
+      encrypted thread with fresh ids, 200-message cap, attachment metadata only
+      and `cloudSafe=false`, refusing at the 40-thread limit. Added
+      `EncryptedChatExportTest` (11) — 219 JVM tests — and
+      `EncryptedChatExportInstrumentedTest` (3) — 46 instrumented tests across 8
+      classes; offline build/assemble/lint pass. Device UI opened/canceled the
+      encrypted export dialog and import picker without data changes; full
+      picker file round-trip remains optional device verification.
 - [ ] Add a formal threat model review and third-party security assessment.
 - [ ] Add CI (build, tests, lint, secret scanning, memory validator).
 - [ ] Add Play Store data-safety draft and privacy-policy publication.
