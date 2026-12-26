@@ -49,6 +49,7 @@ import com.lucent.assistant.core.inference.ApiUrlPolicy
 import com.lucent.assistant.core.inference.CloudProtocol
 import com.lucent.assistant.core.inference.CloudProviders
 import com.lucent.assistant.core.inference.OllamaAdmin
+import com.lucent.assistant.core.inference.RelayAuthTokenPolicy
 import com.lucent.assistant.core.inference.settingsAfterProviderSwitch
 import com.lucent.assistant.core.inference.spec
 import com.lucent.assistant.core.model.CloudProvider
@@ -80,6 +81,9 @@ fun CloudProviderCard(
     var menuOpen by remember { mutableStateOf(false) }
     var relayInput by remember(settings.relayBaseUrl) { mutableStateOf(settings.relayBaseUrl) }
     var relayError by remember { mutableStateOf<String?>(null) }
+    var relayTokenInput by remember { mutableStateOf("") }
+    var showRelayToken by remember { mutableStateOf(false) }
+    var relayTokenError by remember { mutableStateOf<String?>(null) }
     var apiKeyInput by remember { mutableStateOf("") }
     var showKey by remember { mutableStateOf(false) }
     var modelInput by remember(settings.cloudProvider, settings.apiModel) {
@@ -130,14 +134,17 @@ fun CloudProviderCard(
                 settingsAfterProviderSwitch(current, provider)
             }
             apiKeyInput = ""
+            relayTokenInput = ""
+            showRelayToken = false
+            relayTokenError = null
             fieldError = null
             modelMenuOpen = false
             modelError = null
             onNotice(
                 if (provider == CloudProvider.RELAY) {
-                    "Relay mode selected. The relay keeps the model key server-side."
+                    "Relay mode selected. The relay keeps the model key server-side. Enter the relay access token to connect."
                 } else {
-                    "${provider.spec.label} selected. The previous key, if any, was cleared; add a key below."
+                    "${provider.spec.label} selected. The previous key and relay token, if any, were cleared; add a key below."
                 }
             )
         }
@@ -233,6 +240,11 @@ fun CloudProviderCard(
                                     } else {
                                         current.relayBaseUrl
                                     },
+                                    relayAuthToken = if (!enabled && current.relayBaseUrl.startsWith("http://")) {
+                                        Secret()
+                                    } else {
+                                        current.relayAuthToken
+                                    },
                                     apiBaseUrl = if (!enabled && current.apiBaseUrl.startsWith("http://")) {
                                         ""
                                     } else {
@@ -241,7 +253,12 @@ fun CloudProviderCard(
                                 )
                             }
                             if (!enabled) {
-                                if (relayInput.startsWith("http://")) relayInput = ""
+                                if (relayInput.startsWith("http://")) {
+                                    relayInput = ""
+                                    relayTokenInput = ""
+                                    showRelayToken = false
+                                    relayTokenError = null
+                                }
                                 if (baseUrlInput.startsWith("http://")) baseUrlInput = ""
                                 relayError = null
                                 fieldError = null
@@ -250,7 +267,7 @@ fun CloudProviderCard(
                                 if (enabled) {
                                     "Insecure HTTP allowed. Only use it with endpoints you trust; traffic is unencrypted."
                                 } else {
-                                    "Insecure HTTP disabled. Any saved HTTP endpoint was cleared."
+                                    "Insecure HTTP disabled. Any saved HTTP endpoint and its relay token were cleared."
                                 }
                             )
                         }
@@ -292,28 +309,94 @@ fun CloudProviderCard(
                 }
             )
             Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = relayTokenInput,
+                onValueChange = {
+                    relayTokenInput = it
+                    relayTokenError = null
+                },
+                label = { Text("Relay access token") },
+                placeholder = {
+                    Text(
+                        if (!settings.relayAuthToken.isBlank()) {
+                            "Saved token • enter a new token to replace"
+                        } else {
+                            "Paste relay token"
+                        }
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = relayTokenError != null,
+                visualTransformation = if (showRelayToken) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(onClick = { showRelayToken = !showRelayToken }) {
+                        Icon(
+                            if (showRelayToken) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            contentDescription = if (showRelayToken) "Hide relay token" else "Show relay token"
+                        )
+                    }
+                },
+                supportingText = {
+                    Text(
+                        relayTokenError ?: if (settings.relayAuthToken.isBlank()) {
+                            "32–512 characters. Stored AES-256-GCM encrypted on this device; sent only as an Authorization header to your relay, never in a URL or log."
+                        } else {
+                            "A relay token is saved. Enter a new value only to replace it."
+                        },
+                        color = if (relayTokenError != null) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+            )
+            Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         if (relayInput.isBlank()) {
-                            scope.launch {
-                                container.settingsRepository.update { it.copy(relayBaseUrl = "") }
-                                onNotice("Relay cleared. Cloud requests and Live are unavailable until a relay is set.")
-                            }
+                            relayError = "Enter the relay origin."
+                            return@Button
+                        }
+                        val normalizedResult = RelayUrlPolicy.normalizeBase(
+                            relayInput,
+                            allowInsecureHttp = settings.allowInsecureHttp
+                        )
+                        val normalized = normalizedResult.getOrNull()
+                        if (normalized == null) {
+                            relayError = normalizedResult.exceptionOrNull()?.message ?: "Invalid relay URL."
+                            return@Button
+                        }
+                        val tokenResult = if (relayTokenInput.isNotBlank()) {
+                            RelayAuthTokenPolicy.validate(relayTokenInput)
+                        } else if (!settings.relayAuthToken.isBlank()) {
+                            RelayAuthTokenPolicy.validate(settings.relayAuthToken.value)
                         } else {
-                            RelayUrlPolicy.normalizeBase(
-                                relayInput,
-                                allowInsecureHttp = settings.allowInsecureHttp
+                            Result.failure(IllegalArgumentException("Enter the relay access token."))
+                        }
+                        val token = tokenResult.getOrNull()
+                        if (token == null) {
+                            relayTokenError = tokenResult.exceptionOrNull()?.message
+                                ?: "Enter the relay access token."
+                            return@Button
+                        }
+                        scope.launch {
+                            container.settingsRepository.update {
+                                it.copy(
+                                    relayBaseUrl = normalized,
+                                    relayAuthToken = Secret(token)
+                                )
+                            }
+                            relayInput = normalized
+                            relayTokenInput = ""
+                            showRelayToken = false
+                            relayError = null
+                            relayTokenError = null
+                            onNotice(
+                                "Relay saved locally. The access token is encrypted on this device and sent only to the relay as an Authorization header."
                             )
-                                .onSuccess { normalized ->
-                                    scope.launch {
-                                        container.settingsRepository.update { it.copy(relayBaseUrl = normalized) }
-                                        relayInput = normalized
-                                        relayError = null
-                                        onNotice("Relay saved locally. The app stores only the HTTPS origin, never credentials.")
-                                    }
-                                }
-                                .onFailure { relayError = it.message ?: "Invalid relay URL." }
                         }
                     },
                     modifier = Modifier.weight(1f)
@@ -323,9 +406,15 @@ fun CloudProviderCard(
                 OutlinedButton(
                     onClick = {
                         relayInput = ""
+                        relayTokenInput = ""
+                        showRelayToken = false
+                        relayError = null
+                        relayTokenError = null
                         scope.launch {
-                            container.settingsRepository.update { it.copy(relayBaseUrl = "") }
-                            onNotice("Relay removed.")
+                            container.settingsRepository.update {
+                                it.copy(relayBaseUrl = "", relayAuthToken = Secret())
+                            }
+                            onNotice("Relay removed. The saved access token was cleared.")
                         }
                     }
                 ) {
@@ -335,7 +424,7 @@ fun CloudProviderCard(
             Spacer(Modifier.height(6.dp))
             ClickableInfoRow(
                 title = "API keys stay server-side",
-                detail = "Run /relay with a server environment secret. The client only knows this origin.",
+                detail = "Run /relay with a server environment secret. The app stores only this origin and an encrypted access token; the relay model key never reaches the device.",
                 icon = Icons.Outlined.Cloud,
                 onClick = null
             )

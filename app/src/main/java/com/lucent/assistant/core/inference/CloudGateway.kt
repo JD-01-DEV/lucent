@@ -158,6 +158,7 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
 
     suspend fun complete(
         relayBase: String,
+        authToken: String,
         messages: List<CloudMessage>,
         categories: Set<DataCategory>,
         allowInsecureHttp: Boolean = false
@@ -166,6 +167,9 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
             RelayUrlPolicy.chatEndpoint(relayBase, allowInsecureHttp)
         }.getOrElse {
             return CloudResult.Failure("Cloud relay is not configured correctly.")
+        }
+        val token = RelayAuthTokenPolicy.validate(authToken).getOrElse {
+            return CloudResult.Failure(it.message ?: "Cloud relay access token is missing or invalid.")
         }
         if (messages.isEmpty()) return CloudResult.Failure("There is nothing to send yet.")
         cloudImageError(messages)?.let { return CloudResult.Failure(it) }
@@ -178,6 +182,7 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
         val request = Request.Builder()
             .url(endpoint)
             .header("Accept", "application/json")
+            .header("Authorization", "Bearer $token")
             .header("User-Agent", "Lucent-Android/${BuildConfig.VERSION_NAME}")
             .post(body)
             .build()
@@ -198,11 +203,7 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
                     response.use { res ->
                         if (!continuation.isActive) return
                         if (!res.isSuccessful) {
-                            continuation.resume(
-                                CloudResult.Failure(
-                                    "The relay declined the request (HTTP ${res.code}). Nothing was retried automatically."
-                                )
-                            )
+                            continuation.resume(CloudResult.Failure(relayHttpFailureMessage(res.code)))
                             return
                         }
                         val bodyText = runCatching { res.body?.string() }.getOrNull()
@@ -237,6 +238,7 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
     /** Streams the relay's server-sent events instead of waiting for one JSON body. */
     fun stream(
         relayBase: String,
+        authToken: String,
         messages: List<CloudMessage>,
         categories: Set<DataCategory>,
         allowInsecureHttp: Boolean = false
@@ -245,6 +247,9 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
             RelayUrlPolicy.chatEndpoint(relayBase, allowInsecureHttp)
         }.getOrElse {
             return flowOfFailure("Cloud relay is not configured correctly.")
+        }
+        val token = RelayAuthTokenPolicy.validate(authToken).getOrElse {
+            return flowOfFailure(it.message ?: "Cloud relay access token is missing or invalid.")
         }
         if (messages.isEmpty()) return flowOfFailure("There is nothing to send yet.")
         cloudImageError(messages)?.let { return flowOfFailure(it) }
@@ -258,6 +263,7 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
         val request = Request.Builder()
             .url(endpoint)
             .header("Accept", "text/event-stream")
+            .header("Authorization", "Bearer $token")
             .header("User-Agent", "Lucent-Android/${BuildConfig.VERSION_NAME}")
             .post(body)
             .build()
@@ -266,12 +272,22 @@ class RelayCloudGateway(private val client: OkHttpClient = defaultCloudHttpClien
             request = request,
             protocol = CloudProtocol.RELAY,
             providerLabel = "cloud relay",
-            failureForStatus = { code, _ ->
-                "The relay declined the request (HTTP $code). Nothing was retried automatically."
-            },
+            failureForStatus = { code, _ -> relayHttpFailureMessage(code) },
             invalidMessage = "The relay returned an invalid response."
         )
     }
+}
+
+/** Maps relay HTTP failures to actionable copy without echoing response bodies. */
+internal fun relayHttpFailureMessage(code: Int): String = when (code) {
+    401, 403 ->
+        "The relay rejected the access token (HTTP $code). Update it in Settings → Cloud AI. Nothing was retried automatically."
+    429 ->
+        "The relay is rate limited or busy (HTTP 429). Try again shortly. Nothing was retried automatically."
+    503 ->
+        "The relay is busy (HTTP 503). Try again shortly. Nothing was retried automatically."
+    else ->
+        "The relay declined the request (HTTP $code). Nothing was retried automatically."
 }
 
 /** Encrypted on-device key plus endpoint configuration for a direct provider. */
@@ -605,8 +621,9 @@ class CloudGateway(
         return when (target) {
             is CloudTarget.Relay -> relay.complete(
                 target.baseUrl,
-                messages,
-                categories,
+                authToken = settings.relayAuthToken.value,
+                messages = messages,
+                categories = categories,
                 allowInsecureHttp = settings.allowInsecureHttp
             )
             is CloudTarget.Direct -> {
@@ -668,8 +685,9 @@ class CloudGateway(
         return when (target) {
             is CloudTarget.Relay -> relay.stream(
                 target.baseUrl,
-                messages,
-                categories,
+                authToken = settings.relayAuthToken.value,
+                messages = messages,
+                categories = categories,
                 allowInsecureHttp = settings.allowInsecureHttp
             )
             is CloudTarget.Direct -> {

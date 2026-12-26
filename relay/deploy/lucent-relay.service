@@ -1,0 +1,33 @@
+# Example systemd unit for the Lucent relay.
+# Install Node 20+ and the relay under /opt/lucent-relay, create a dedicated
+# user, and keep secrets in a root-owned 0600 file at /etc/lucent-relay.env.
+# Reload with: systemctl daemon-reload && systemctl enable --now lucent-relay
+
+[Unit]
+Description=Lucent privacy-first relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=lucent-relay
+Group=lucent-relay
+WorkingDirectory=/opt/lucent-relay
+EnvironmentFile=/etc/lucent-relay.env
+ExecStart=/usr/bin/node /opt/lucent-relay/server.mjs
+Restart=on-failure
+RestartSec=2
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
+TasksMax=128
+
+[Install]
+WantedBy=multi-user.target

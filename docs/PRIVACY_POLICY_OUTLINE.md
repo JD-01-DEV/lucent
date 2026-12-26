@@ -66,8 +66,9 @@
   written to the same encrypted Chat archive. Raw audio and synthesized speech
   are never stored by Lucent.
 - Activity metadata (event type, route, coarse category, time), if history is on.
-- App settings, consent scopes, relay URL and, if you opt in, an encrypted
-  direct-provider API key.
+- App settings, consent scopes, relay URL and relay access token, and, if you opt
+  in, an encrypted direct-provider API key. Both credentials are AES-256-GCM
+  encrypted on-device with Android Keystore keys.
 
 ### 3.2 Sent to your relay or chosen provider (only with consent)
 
@@ -80,6 +81,8 @@
 - Client version.
 - Network metadata inherent to any request (IP address, TLS termination logs at
   the relay or provider).
+- In relay mode, the shared relay access token is sent as an `Authorization:
+  Bearer` header to your relay only, never in a URL or log.
 - In direct mode, the API key itself is sent as an authentication header to the
   selected provider only. It is not sent to the relay or any other destination.
 - The reference relay validates image MIME type, base64 validity and size limits
@@ -185,17 +188,23 @@ local requirements.]`
 - AES-256-GCM at rest with Android Keystore keys.
 - Backups and device transfer disabled.
 - `FLAG_SECURE` for screenshots and recents.
-- No keys are bundled in the APK. Relay model keys live on the server; optional
-  direct-provider keys are encrypted with Android Keystore, never logged, and
-  cleared when the provider is changed or the key is removed.
+- No keys are bundled in the APK. Relay model keys live on the server; the relay
+  access token and optional direct-provider keys are encrypted with Android
+  Keystore, never logged, and cleared when the provider is changed, the relay is
+  cleared, insecure HTTP is disabled for a saved `http://` relay, or the key is
+  removed.
 - Encrypted conversation exports use PBKDF2-HMAC-SHA256 (210,000 iterations) with
   a random salt and AES-256-GCM with a random IV and 128-bit authentication tag
   bound to the envelope header; passphrase and plaintext buffers are cleared after
   use in memory. Passphrase strength is the user’s responsibility and Lucent
   cannot recover a lost passphrase.
-- Relay: no body logging, body-size limits (6 MB; optional images limited to four
-  per request on user messages, JPEG/PNG/WebP/GIF, valid base64, bounded size),
-  request timeouts, generic errors.
+- Relay: bearer-token authentication on chat/Live (unauthenticated `/health`),
+  in-memory hashed-client rate limits and concurrency caps, body-size limits (6
+  MB; optional images limited to four per request on user messages,
+  JPEG/PNG/WebP/GIF, valid base64, bounded size), request timeouts, generic
+  errors, and aggregate-only logs (no prompts, image bytes, tokens, Authorization
+  headers or full client IPs). TLS 1.2+ is terminated at the operator's reverse
+  proxy.
 - Residual risks: compromised device, malicious accessibility abuse, relay
   operator logs, upstream model-provider retention, and network metadata. An
   approved image leaves the device for the selected destination and is subject to

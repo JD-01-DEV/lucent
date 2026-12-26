@@ -151,7 +151,11 @@ fun PrivacyHubScreen(
         is CloudTarget.Relay -> "Relay: ${cloudTarget.host}"
         is CloudTarget.Direct -> "${cloudTarget.provider.spec.label}: ${cloudTarget.host}"
         null -> if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
-            "No relay configured"
+            when {
+                settings.relayBaseUrl.isBlank() -> "No relay configured"
+                settings.relayAuthToken.isBlank() -> "Relay access token missing"
+                else -> "Relay not ready"
+            }
         } else {
             "${settings.cloudProvider.spec.label}: not ready"
         }
@@ -163,9 +167,9 @@ fun PrivacyHubScreen(
     }
     val cloudKeyDetail = if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
         if (insecureTransport) {
-            "API keys live on the server, never in this app. This relay uses unencrypted HTTP."
+            "API keys live on the server, never in this app. The relay access token is encrypted on this device. This relay uses unencrypted HTTP."
         } else {
-            "API keys live on the server, never in this app. TLS is required."
+            "API keys live on the server, never in this app. The relay access token is encrypted on this device; TLS is required."
         }
     } else if (settings.apiKey.isBlank()) {
         "No key stored. Optional for a local endpoint; anything sent uses ${if (insecureTransport) "unencrypted HTTP" else "TLS"}."
@@ -476,7 +480,7 @@ fun PrivacyHubScreen(
                         "TLS. Plaintext HTTP is disabled for this destination."
                     }
                 )
-                DisclosureLine("At rest", "Chat copies are encrypted locally. Direct keys are encrypted on this device; relay retention is server-controlled and should be zero-log.")
+                DisclosureLine("At rest", "Chat copies are encrypted locally. Direct keys and the relay access token are encrypted on this device; relay retention is server-controlled and should be zero-log.")
                 DisclosureLine("Training", "Lucent has no training pipeline. Relay retention and the upstream provider's terms apply; a production relay should forward an explicit no-training policy.")
                 DisclosureLine("Escalation", "Sensitive categories require a one-time approval each time; declining sends nothing.")
             }

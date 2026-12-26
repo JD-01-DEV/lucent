@@ -219,6 +219,15 @@ Device-testing notes:
   wake word off; microphone and camera permissions left granted; TTS unchanged.
   Encrypted export dialog and import file picker were opened and canceled; no
   files were saved or imported on device.
+- Device state after the 2026-12-26 relay-auth pass: debug APK reinstalled with
+  `-r` (original app data preserved: cloud on, Gemini direct key, original
+  chats/activity, `privacy-settings.enc` unchanged byte size/timestamp); test
+  APK installed, all 47 instrumented tests run via per-class `am instrument`
+  with wake word off, then test APK uninstalled; Accessibility off
+  (`accessibility_enabled=0`); wake word off; microphone/camera/notification
+  permissions granted; TTS unchanged. No device UI token-entry pass was run
+  (JVM/MockWebServer/instrumented-tested); no relay `.env` secret was read
+  into app storage or logs.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -230,15 +239,17 @@ for normal development.
 
 ## Verification results
 
-- `assembleDebug`: **passed** on 2026-12-24 after the encrypted export/import
-  changes (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
-- `assembleDebugAndroidTest`: **passed** on 2026-12-24.
-- `testDebugUnitTest`: **passed** on 2026-12-24, **219 tests** across encrypted
-  export/import (`EncryptedChatExportTest` 11: validation, envelope
-  round-trip/sanitization/fresh ids, `cloudSafe=false`, 200-message cap, wrong
-  passphrase, tampered ciphertext/IV/salt/header, unsupported version/malformed/
-  invalid payload, blank passphrase, unique ciphertexts, filename slug/UTC date,
-  structured parser, no plaintext/passphrase in envelope), chat
+- `assembleDebug`: **passed** on 2026-12-26 after the relay-token changes
+  (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
+- `assembleDebugAndroidTest`: **passed** on 2026-12-26.
+- `testDebugUnitTest`: **passed** on 2026-12-26, **231 tests** across relay
+  auth (`RelayGatewayTest` 7 MockWebServer tests: bearer header placement,
+  missing/malformed token refusal before any request, 401/429/503/500 copy
+  without token echo, SSE header/deltas and 401 copy, CloudGateway settings
+  wiring/missing-token failure, generic status copy; `CloudProvidersTest`
+  relay-token policy/target/redaction/provider-switch clearing; `InferenceRouterTest`
+  missing/invalid token blocks and first-cloud token note), encrypted
+  export/import (`EncryptedChatExportTest` 11), chat
   export formats/Markdown-JSON-plain-text sanitization/filenames, chat
   maintenance title normalization/orphan attachment detection, permission-notice
   matching, router/vision-consent disclosure, first-cloud disclosure gates
@@ -250,27 +261,34 @@ for normal development.
   Markdown, speech text/chunking, Digital Assistant/app
   matcher/reminders/flashlight/system controls, Live visual state, web-search
   parsing and relevance filtering, Ollama `/api/tags` parsing, 8
-  `VoiceConsentPolicy` tests (hands-free auto-approval is text-only and requires
-  the first-cloud acknowledgement, vision always requires an explicit tap, voice
-  cannot acknowledge the disclosure, notice copy) and 20 wake tests (gate/pause
-  precedence, locked/unlocked wake turns, on-device fail-closed decisions,
-  runtime visibility/acks, default-off setting, bundled keyword/token
-  consistency).
-- `lintDebug`: **passed** on 2026-12-24 with 0 errors and 6 existing warnings
+  `VoiceConsentPolicy` tests and 20 wake tests.
+- `lintDebug`: **passed** on 2026-12-26 with 0 errors and 6 existing warnings
   (see the HTML/XML report). The accessibility config keeps
   `canTakeScreenshot="true"` with `tools:ignore="UnusedAttribute"` for minSdk 29;
   no new warning. `ChromeOsAbiSupport` is intentionally disabled in `lint`
   because the bundled wake runtime is arm64-v8a only.
-- Relay runtime (2026-12-19): `node --check relay/server.mjs` passed; mock-mode
-  `POST /v1/chat` accepted a valid base64 image (HTTP 200 mock), and rejected a
-  bad MIME type, invalid base64, an image on a non-user role and an empty message
-  (HTTP 400). No request bodies were logged. A real upstream image call was not
-  made.
+- Relay tests (2026-12-26): in `relay/`, `npm test` (`node --test`) — **17
+  passed** with Node 26.14.0 against a fake local Gemini upstream and `ws`
+  client: config fail-closed (missing/short/placeholder/whitespace token, bad
+  ints/model/trust-proxy), unauthenticated health metadata, missing/wrong/
+  query/X-API-Key auth rejection, local-scheme bearer accepted, content-type/
+  JSON/body-size (Content-Length and chunked)/schema/image validation, mock and
+  real non-stream/SSE responses, `inline_data` image forwarding and reasoning
+  separation with server-only key, generic upstream errors/empty answers/
+  timeouts (504 and mid-stream error frame), client abort propagation, rate
+  limiting per hashed client (`429` + `Retry-After`, bad auth counted), proxy
+  trust gating, global/per-client concurrency caps, Live WebSocket auth/caps/
+  discard, CLI fail-closed startup and log assertions (no token/key/prompt/
+  image/IP). `relay/.env` was prepared untracked mode 0600 with a generated
+  token (not printed) and placeholder `GEMINI_API_KEY`; a real upstream call
+  has not been made. `relay/deploy/` holds Caddy/nginx/systemd examples; no
+  public TLS deployment was run.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
-  local data. Instead, all **46 instrumented tests** passed on the RMX5250 via
-  explicit `am instrument` per class on 2026-12-24 with wake word off across 8
+  local data. Instead, all **47 instrumented tests** passed on the RMX5250 via
+  explicit `am instrument` per class on 2026-12-26 with wake word off across 8
   classes:
-  `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (4),
+  `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest` (5,
+  including `relayTokenIsEncryptedAtRestAndSurvivesReload`),
   `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest` (5:
   cloud-consent decline/approve plus three vision tests — screen vision decline
   sends nothing, approve sends exactly one image and never persists it, blocked

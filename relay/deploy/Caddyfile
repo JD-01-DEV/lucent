@@ -1,0 +1,26 @@
+# Example Caddy v2 reverse proxy for Lucent relay.
+# Replace relay.example.com with your hostname and point DNS at this host.
+# Caddy obtains and renews TLS certificates automatically (TLS 1.2+).
+# Keep the relay bound to 127.0.0.1 and set RELAY_TRUST_PROXY=1 in
+# /etc/lucent-relay.env when using this single-proxy setup.
+
+relay.example.com {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# The relay accepts up to 6 MB so the app can send up to four bounded
+	# images. Keep the proxy limit at least as strict.
+	request_body {
+		max_size 6MB
+	}
+
+	# Add no custom log directive: Caddy access logging is off by default.
+	# If you enable it, avoid request bodies, Authorization headers and full
+	# client IPs, and keep retention short.
+	reverse_proxy 127.0.0.1:8787 {
+		# Stream SSE replies without buffering.
+		flush_interval -1
+	}
+}

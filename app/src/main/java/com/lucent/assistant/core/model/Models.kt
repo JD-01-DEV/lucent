@@ -244,6 +244,12 @@ data class PrivacySettings(
     val firstCloudDisclosureAcknowledged: Boolean = false,
     /** HTTPS origin of the self-hosted relay. Never contains credentials. */
     val relayBaseUrl: String = "",
+    /**
+     * Shared bearer token for the self-hosted relay, encrypted at rest with the
+     * rest of the settings. Sent only as an Authorization header to the relay;
+     * never placed in a URL or log.
+     */
+    val relayAuthToken: Secret = Secret(),
     /** Which transport the cloud router should use. Relay remains the default. */
     val cloudProvider: CloudProvider = CloudProvider.RELAY,
     /** Optional direct-provider key, encrypted at rest. Empty for relay mode. */

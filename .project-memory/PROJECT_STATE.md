@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-24
+Last updated: 2026-12-26
 
 ## One-line status
 
@@ -21,8 +21,9 @@ screenshot, an on-demand CameraX camera frame, or an encrypted image attachment.
 Flashlight is toggled directly via Android's camera torch; Wi-Fi, mobile data,
 Bluetooth, hotspot, location and airplane mode open system panels/Settings pages
 with honest “tap the switch” guidance.
-The debug app builds, 219 JVM tests pass, 46 instrumented tests pass on device,
-lint has 0 errors (6 warnings), and a broad feature pass has run on a physical
+The debug app builds, 231 JVM tests, 17 Node relay tests and 47 instrumented
+tests pass on device, lint has 0 errors (6 warnings), and a broad feature pass
+has run on a physical
 Android 16 device, including real Gemini and OpenRouter output through
 encrypted direct API keys, an explicit one-time first-cloud disclosure gate for
 Chat, Digital Assistant and Live, local Ollama models (no key, installed-model picker,
@@ -35,8 +36,14 @@ vision/controls pass added real Gemini screen-screenshot understanding after an
 explicit one-time consent card, camera capture → vision consent → local discard,
 fail-closed screenshot checks, torch on/off, and guided Wi-Fi panel launch. The
 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow. The
-relay validates and forwards images to Gemini in code/mock mode but remains
-mock-only upstream until a server key is configured. There is no on-device
+relay validates and forwards images to Gemini in code/mock mode and now
+requires a shared bearer token (fail-closed startup, `/health` unauthenticated),
+enforces per-client rate/concurrency limits and logs only aggregate
+status/duration; the Android app stores the matching token encrypted on-device
+and sends it only as an `Authorization` header. TLS/proxy/systemd examples live
+in `relay/deploy/`, and `relay/.env` is prepared (untracked, 0600) awaiting the
+user's `GEMINI_API_KEY`. The relay remains mock-only upstream until that key is
+set. There is no on-device
 vision model, Gemini Nano, AISeal, third-party OAuth integration, screen
 touch/scroll/pinch automation, or direct Wi-Fi/Bluetooth/etc. toggle.
 
@@ -190,59 +197,104 @@ the 40-thread limit refuses instead of evicting existing chats. Tests:
 `EncryptedChatExportInstrumentedTest` (3: encrypted import round-trip with fresh
 ids/cloudSafe checks and a storage/log marker scan; wrong/tampered/blank
 passphrases leaving history untouched; 40-thread limit with no eviction). Counts
-are 219 JVM tests, 46 instrumented tests across 8 classes, lint 0 errors / 6
-warnings. Device UI on the RMX5250 (Android 16): the encrypted export dialog
+were 219 JVM tests, 46 instrumented tests across 8 classes, lint 0 errors / 6
+warnings at that point (now 231/47 after the 2026-12-26 relay-auth pass).
+Device UI on the RMX5250 (Android 16): the encrypted export dialog
 showed both modes, passphrase/confirm fields, visibility toggle, no-recovery
 warning and disabled-by-default actions; the import system file picker opened
 and canceled cleanly with no data changes. A full Save-to/import file round-trip
 through the device picker was not exercised (covered by instrumented tests).
 Test APK uninstalled; original app data preserved (cloud on, Gemini direct key,
-chats/activity), wake word off, Accessibility off, mic/camera granted. Relay
-server-side testing remains deferred.
+chats/activity), wake word off, Accessibility off, mic/camera granted.
+
+The 2026-12-26 relay-auth/self-hosted hardening pass added fail-closed shared
+bearer auth and abuse limits to `relay/server.mjs` and matching encrypted
+relay-token support in the Android app. Server: `RELAY_AUTH_TOKEN` is required
+(32–512 visible ASCII, placeholder rejected) and `/v1/chat` plus `/v1/live`
+require `Authorization: Bearer` with constant-time SHA-256 comparison; `/health`
+stays unauthenticated; defaults bind `127.0.0.1`; `RELAY_TRUST_PROXY=1` opts
+into the last `X-Forwarded-For` entry; placeholder `GEMINI_API_KEY` stays mock;
+in-memory hashed-client rate limits (default 30/60 s, bounded map) and
+concurrency caps (16 global/2 per client chat, 16/2 live) return `429`/`503`
+with `Retry-After`; 6 MiB body, 30 s body timeout, 75 s upstream, 180 s stream;
+generic errors, abort on client close and aggregate-only logs. Client:
+`PrivacySettings.relayAuthToken: Secret` encrypted by the existing
+AES-256-GCM settings envelope; `RelayAuthTokenPolicy` matches server policy;
+routing blocks with Settings copy when missing/invalid; `RelayCloudGateway`
+sends the token only as an `Authorization` header, validates before any request
+and maps 401/403/429/503 to actionable copy without echoing bodies or tokens;
+Settings shows a masked token field with visibility toggle/save/clear and clears
+the token on provider switch, relay clear or disabling insecure HTTP for a saved
+`http://` relay; Privacy Hub/status/first-cloud copy name the encrypted token.
+Deployment examples `relay/deploy/Caddyfile`, `nginx.conf` and
+`lucent-relay.service`; `relay/.env.example`, `relay/README.md`, `README.md`,
+`docs/TECHNICAL_SPEC.md` and `docs/PRIVACY_POLICY_OUTLINE.md` updated.
+Untracked `relay/.env` was created mode 0600 with a generated token and
+placeholder Gemini key; the token was not printed or committed.
+
+Verification: `npm test` in `relay/` — 17 Node tests pass against a fake local
+Gemini upstream and real WebSocket client (config fail-closed, health, auth
+rejections, validation/body/image limits, rate limiting per hashed client,
+proxy-trust behavior, global/per-client concurrency, mock + real non-stream and
+SSE, `inline_data` image forwarding and reasoning separation, generic upstream
+errors/timeouts/client aborts, Live auth/caps/discard, CLI fail-closed startup,
+and no prompt/token/key/IP leakage in logs). Offline `assembleDebug`,
+`assembleDebugAndroidTest`, `testDebugUnitTest` (**231 JVM tests**, including
+new `RelayGatewayTest` 7 tests plus relay-token additions in
+`CloudProvidersTest`/`InferenceRouterTest`) and `lintDebug` (0 errors, 6 existing
+warnings) pass. All **47 instrumented tests across 8 classes** passed on the
+RMX5250 (Android 16) via explicit per-class `am instrument` with wake word off,
+including the new `DataLifecycleInstrumentedTest.relayTokenIsEncryptedAtRestAndSurvivesReload`.
+Test APK uninstalled afterward; original app data preserved (cloud on, Gemini
+direct key, chats/activity), Accessibility off, wake word off, mic/camera
+granted. Not yet verified: a real Gemini relay upstream/device run (waiting for
+the user to paste `GEMINI_API_KEY` into untracked `relay/.env`) and TLS on a
+real public hostname (deployment examples only). Relay `.env` secrets were
+never logged or committed.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
 
 ## Build and test verification
 
-Verified on 2026-12-24 in this workspace with a temporary JDK 17 / Android SDK 35
+Verified on 2026-12-26 in this workspace with a temporary JDK 17 / Android SDK 35
 toolchain and the checked-in Gradle 8.10.2 wrapper:
 
-- `./gradlew assembleDebug` — **passed** on 2026-12-24 after the encrypted
-  export/import changes; debug APK ~104 MiB (~109 MB) at
+- `./gradlew assembleDebug` — **passed** on 2026-12-26 after the relay-token
+  changes; debug APK ~104 MiB (~109 MB) at
   `app/build/outputs/apk/debug/app-debug.apk` (bundles the arm64-v8a
   sherpa-onnx runtime and zh-en KWS model: ~14 MB AAR, ~5.3 MB assets).
-- `./gradlew testDebugUnitTest` — **passed** on 2026-12-24, **219 tests**,
-  including encrypted export/import (envelope fields, round-trip sanitization and
-  fresh ids, `cloudSafe=false`, 200-message cap, 40-thread refusal, wrong
-  passphrase, tampered ciphertext/IV/salt/header, unsupported version, malformed
-  files, invalid decrypted payload, blank passphrases, unique ciphertexts per
-  export, filename slug/UTC date, `validateNewPassphrase`, no plaintext or
-  passphrase in envelope bytes), chat export formatting (Markdown/JSON/plain text,
-  reasoning/streaming exclusion, attachment metadata only, filenames), chat
-  maintenance (title normalization, orphan attachment detection) and
-  permission-notice matching,
-  plus router/vision-consent disclosure, first-cloud disclosure gates
-  (general/sensitive/vision/camera, direct-provider notes, cloud-off/offline and
-  acknowledged-sensitive per-request consent), CloudGateway first-disclosure
-  refusal, cloud-provider/URL policy/image payload validation, MockWebServer
-  direct SSE and tool-loop cancellation, streaming parser/request, local
-  engine/classifier, Markdown, speech, Digital Assistant/app
+- `./gradlew testDebugUnitTest` — **passed** on 2026-12-26, **231 tests**,
+  including new `RelayGatewayTest` (7 MockWebServer tests: bearer header
+  placement and body/URL exclusion, missing/malformed token refusal before any
+  request, 401/429/503/500 copy without token echo, SSE stream header/deltas and
+  401 copy, CloudGateway settings wiring and missing-token failure, generic
+  status copy) plus relay-token policy/target/redaction/provider-switch tests in
+  `CloudProvidersTest` and missing/invalid token blocks plus first-cloud token
+  note in `InferenceRouterTest`; and previously encrypted export/import (11
+  tests), chat export formats, chat maintenance, permission-notice matching,
+  router/vision-consent disclosure, first-cloud disclosure gates, CloudGateway
+  first-disclosure refusal, cloud-provider/URL policy/image payload validation,
+  MockWebServer direct SSE and tool-loop cancellation, streaming parser/request,
+  local engine/classifier, Markdown, speech, Digital Assistant/app
   matcher/reminders/flashlight and system controls, Live visual-state, web-search
-  parsing/relevance filtering, Ollama tag listing, VoiceConsentPolicy (8 tests:
-  hands-free auto-approval covers non-vision text only and requires the
-  first-cloud acknowledgement; voice transcripts cannot approve vision or
-  acknowledge the disclosure; notice copy), and 20 wake tests (gate precedence,
-  pause reasons, locked/unlocked wake triggers, fail-closed wake-turn decisions,
-  runtime visibility reference counting and start-ack waiting, default-off
-  setting, and bundled keyword/token asset consistency).
-- `./gradlew lintDebug` — **passed** on 2026-12-24 with 0 errors and 6 existing
+  parsing/relevance filtering, Ollama tag listing, VoiceConsentPolicy (8 tests)
+  and 20 wake tests.
+- `./gradlew lintDebug` — **passed** on 2026-12-26 with 0 errors and 6 existing
   warnings (see `ENVIRONMENT.md`), keeping `canTakeScreenshot` with
   `tools:ignore="UnusedAttribute"` in the accessibility config. Re-run after UI
   changes.
-- **Instrumented suite — 46 passed** on 2026-12-24 via `am instrument` with wake
+- **Relay Node suite — 17 passed** on 2026-12-26 via `npm test` in `relay/`
+  (Node 26.14.0, built-in `node:test`, fake local Gemini upstream, `ws` client):
+  config fail-closed, health, auth/query-token rejection, body/schema/image
+  validation, per-hashed-client rate limits, proxy-trust gating, global and
+  per-client concurrency, mock + real non-stream/SSE, `inline_data` forwarding
+  and reasoning separation, generic upstream errors, timeouts, client aborts,
+  Live auth/caps/discard, CLI startup, and log-leak assertions.
+- **Instrumented suite — 47 passed** on 2026-12-26 via `am instrument` with wake
   word off: `EncryptedStoresInstrumentedTest` (6), `DataLifecycleInstrumentedTest`
-  (4), `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest`
+  (5, including the encrypted relay-token at-rest/reload test),
+  `ConsentManagerInstrumentedTest` (7), `ChatCloudConsentInstrumentedTest`
   (5), `ChatManagementInstrumentedTest` (4: rename persistence/blank rejection;
   message delete clears orphan attachment and resets an emptied thread;
   shared-attachment retention when deleting a conversation; pending
@@ -620,12 +672,17 @@ green JVM build.
   private on the lock screen with a generic public version, Done and Snooze
   actions, and 24-hour encrypted retention of fired reminders so actions survive
   process death; the action receiver hydrates the archive before mutating.
-- Self-hosted Node relay: `/health`, `/v1/chat` with optional Gemini upstream
-  (6 MB body, image schema validation, Gemini `inline_data` forwarding),
-  `/v1/live` mock, no prompt logging. **Executed and smoke-tested** in mock mode
-  including valid-image acceptance and invalid-image/MIME/base64/role rejection
-  (2026-12-19); real upstream image forwarding unverified; no auth/TLS/rate
-  limiting yet.
+- Self-hosted Node relay: `/health` (unauthenticated metadata), `/v1/chat` with
+  optional Gemini upstream (6 MB body, image schema validation, Gemini
+  `inline_data` forwarding), `/v1/live` mock, no prompt logging. Required
+  `RELAY_AUTH_TOKEN` bearer auth (constant-time SHA-256), hashed-client
+  in-memory rate limits (30/60 s default), concurrency caps (16 global/2 per
+  client chat; 16/2 live), aggregate-only logs, loopback default bind and
+  `RELAY_TRUST_PROXY` opt-in are implemented and covered by 17 Node tests with a
+  fake upstream (2026-12-26); `relay/deploy/` has Caddy/nginx/systemd examples.
+  `relay/.env` is prepared untracked awaiting the user's real `GEMINI_API_KEY`;
+  real upstream image/stream forwarding and public TLS deployment remain
+  unverified.
 - Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
 - Opt-in “Hey Lucent” wake word (off by default): encrypted `wakeWordEnabled`,
@@ -1170,15 +1227,22 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   accessibility gesture injection.
 - **Overlay on constrained devices:** some OEMs may additionally gate
   `TYPE_APPLICATION_OVERLAY`; without the grant Lucent falls back in-app.
-- **Production relay:** auth, rate limiting and TLS termination are not built.
+- **Production relay:** bearer auth, rate limiting and TLS deployment examples
+  are built and fake-upstream tested, but no real Gemini relay request or
+  public-host TLS deployment has been run; the user's server key is pending in
+  untracked `relay/.env`, and the shared token is one credential for all clients
+  (no per-device identity/attestation).
 
 ## Next move
 
-1. Verify real relay upstream with image forwarding (approved screenshot,
-   camera-frame and attachment uploads are device-verified with direct Gemini;
-   relay mock validation, mock image acceptance and JVM/MockWebServer payload
-   tests pass; no real server key has been used). Keep images out of
-   logs/history and never send them without explicit one-time approval.
+1. When the user has pasted `GEMINI_API_KEY` into untracked `relay/.env`,
+   start the relay (`npm run start:env`), confirm `/health` reports mock=false,
+   and run an approved device request through `adb reverse tcp:8787 tcp:8787`
+   using the saved relay token and explicit insecure-HTTP loopback setting;
+   then restore the device's prior direct-Gemini settings. Real relay image
+   forwarding/streaming and a public HTTPS reverse-proxy deployment on a real
+   hostname remain unverified (approved vision payloads are device-verified
+   with direct Gemini; Node tests cover fake-upstream image/SSE).
 2. Residual wake-word checks: measure false-accept rate in real noise, verify
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose
@@ -1194,8 +1258,9 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 5. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
    rest).
-6. Harden the relay with authentication, rate limiting and a TLS deployment
-   example; only then test a real relay upstream.
+6. Deploy `relay/deploy/` examples on a real public hostname when available and
+   confirm HTTPS/HSTS/SSE streaming plus aggregate-only proxy logs; keep the
+   shared token rotated and never logged.
 7. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent; keep the sensitive-only model unless deliberately changed.
 8. Deferred: localization/45+ languages, on-device vision, AISeal/Nano SDKs,
@@ -1228,11 +1293,14 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
   discards any pending in-memory image. Backgrounding pauses voice and clears any
   Speaking state; revoking the microphone ends the voice session on resume; a TTS
   unavailable/error ends the session with a visible notice.
-- Relay keys server-side; optional direct keys encrypted on-device and cleared on
-  provider switch. Cloud endpoints require HTTPS by default; HTTP is accepted
-  only for debug loopback or when the user explicitly enables insecure HTTP for
-  a trusted local endpoint. Local web search and “Disable model thinking” are
-  off by default.
+- Relay model keys server-side; the relay access token and optional direct keys
+  are encrypted on-device and cleared on provider switch (and relay token on
+  relay clear or disabling insecure HTTP for a saved `http://` relay). Cloud
+  endpoints require HTTPS by default; HTTP is accepted only for debug loopback or
+  when the user explicitly enables insecure HTTP for a trusted local endpoint.
+  The relay requires a 32–512 character bearer token; missing/invalid tokens
+  block cloud routing. Local web search and “Disable model thinking” are off by
+  default.
 - Assistant commands parse on-device; side-effecting actions require confirmation.
   Ambiguous app names require an explicit choice. Torch is confirmed and toggled
   via `CameraManager`; Wi-Fi/mobile-data/Bluetooth/hotspot/location/airplane mode

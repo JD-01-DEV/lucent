@@ -658,13 +658,20 @@ fun SettingsScreen(
                 StatusLine(
                     "Cloud provider",
                     if (settings.cloudProvider == com.lucent.assistant.core.model.CloudProvider.RELAY) {
-                        if (settings.relayBaseUrl.isBlank()) "Relay · not configured" else "Relay · ${runCatching { java.net.URI(settings.relayBaseUrl).host }.getOrNull() ?: "unknown"}"
+                        when {
+                            settings.relayBaseUrl.isBlank() -> "Relay · not configured"
+                            settings.relayAuthToken.isBlank() -> "Relay · token missing"
+                            else -> {
+                                val host = runCatching { java.net.URI(settings.relayBaseUrl).host }.getOrNull() ?: "unknown"
+                                "Relay · $host · token saved"
+                            }
+                        }
                     } else {
                         val label = com.lucent.assistant.core.inference.CloudProviders.spec(settings.cloudProvider).label
                         if (settings.apiKey.isBlank()) "$label · no key saved" else "$label · key saved"
                     }
                 )
-                StatusLine("Cloud transport", "TLS only · direct keys encrypted at rest")
+                StatusLine("Cloud transport", "TLS only · relay token and direct keys encrypted at rest")
                 StatusLine("Telemetry", "None")
                 StatusLine("Training use", "None · locked off")
             }

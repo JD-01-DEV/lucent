@@ -235,7 +235,7 @@ class InferenceRouter(
                 " The provider key is stored encrypted on this device and is sent only to this provider."
             }
         } else {
-            ""
+            " The relay access token is stored encrypted on this device and is sent only to your relay."
         }
         val searchNote = if (
             target is CloudTarget.Direct &&

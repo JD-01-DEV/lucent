@@ -378,16 +378,26 @@ in the URL) to `provider-requests.jsonl`, never the key itself.
 ```bash
 cd relay
 npm install
-cp .env.example .env    # set GEMINI_API_KEY server-side only
+cp .env.example .env    # set RELAY_AUTH_TOKEN and GEMINI_API_KEY server-side only
 npm run start:env
+npm test
 ```
 
-Never commit a model API key to this repository or project memory. The relay keeps
-its key in the server environment. The app can optionally store a direct-provider
-key encrypted with Android Keystore; that key is sent only to the selected
-provider, is never placed in a URL or log, and is cleared when you switch
-providers or tap “Clear key”. The reference relay intentionally has no
-authentication or TLS termination; add both before exposing it.
+Never commit a model API key or relay token to this repository or project memory.
+The relay keeps its keys in its server environment and refuses to start without a
+32–512 character `RELAY_AUTH_TOKEN` (generate with `openssl rand -hex 32`).
+`/v1/chat` and `/v1/live` require `Authorization: Bearer <token>`, are rate
+limited and concurrency-capped, and log only aggregate route/status/duration;
+`/health` stays unauthenticated. TLS termination belongs at a reverse proxy
+(examples in `relay/deploy/`), and the relay binds `127.0.0.1` by default.
+
+In **Settings → Cloud AI**, enter the relay origin and the matching **Relay
+access token**. The token is stored AES-256-GCM encrypted on-device, sent only as
+an `Authorization` header to your relay, and cleared when you switch providers,
+clear the relay, or disable insecure HTTP for a saved `http://` relay. The app
+can optionally store a direct-provider key the same way; that key is sent only to
+the selected provider, is never placed in a URL or log, and is cleared when you
+switch providers or tap “Clear key”.
 
 The relay remains the default cloud destination. Direct providers are opt-in per
 device; on an approved vision request, the one ephemeral image is sent to the

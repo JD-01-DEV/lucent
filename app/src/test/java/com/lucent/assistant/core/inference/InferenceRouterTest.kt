@@ -13,6 +13,8 @@ import org.junit.Test
 
 class InferenceRouterTest {
 
+    private val relayToken = "r".repeat(48)
+
     private fun settings(
         cloud: Boolean = true,
         relay: String = "https://relay.example.com",
@@ -20,6 +22,7 @@ class InferenceRouterTest {
     ) = PrivacySettings(
         cloudAssistantEnabled = cloud,
         relayBaseUrl = relay,
+        relayAuthToken = Secret(relayToken),
         firstCloudDisclosureAcknowledged = acknowledged
     )
 
@@ -57,8 +60,45 @@ class InferenceRouterTest {
         assertTrue(disclosure.whatIsSent.contains("cloud-safe chat context"))
         assertTrue(disclosure.retention.contains("Lucent does not train"))
         assertTrue(disclosure.retention.contains("Server-side retention"))
+        assertTrue(disclosure.destinationNote.contains("relay access token"))
+        assertTrue(disclosure.destinationNote.contains("encrypted on this device"))
         assertFalse(disclosure.requiresPerRequestConsent)
         assertNull((decision as RoutingDecision.CloudDisclosureRequired).perRequestDisclosure)
+    }
+
+    @Test
+    fun `relay without an access token is blocked and explains how to fix it`() {
+        val missing = settings(cloud = true).copy(relayAuthToken = Secret())
+        val router = InferenceRouter(
+            settingsProvider = { missing },
+            onDeviceGenerativeAvailable = { false },
+            networkOnline = { true }
+        )
+        val decision = router.decide(
+            prompt = "Explain photosynthesis",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(decision is RoutingDecision.Blocked)
+        assertTrue((decision as RoutingDecision.Blocked).message.contains("relay access token is missing"))
+
+        val invalid = settings(cloud = true).copy(relayAuthToken = Secret("too-short"))
+        val invalidRouter = InferenceRouter(
+            settingsProvider = { invalid },
+            onDeviceGenerativeAvailable = { false },
+            networkOnline = { true }
+        )
+        val invalidDecision = invalidRouter.decide(
+            prompt = "Explain photosynthesis",
+            categories = emptySet(),
+            includeScreen = false,
+            hasAttachment = false,
+            localTask = null
+        )
+        assertTrue(invalidDecision is RoutingDecision.Blocked)
+        assertTrue((invalidDecision as RoutingDecision.Blocked).message.contains("relay access token is invalid"))
     }
 
     @Test

@@ -252,8 +252,29 @@ future. Keep this list ordered. Mark done with a date.
       frame, screen text or attachment plaintext is stored.
 - [x] (2026-12-14) Add GitHub Actions CI for JVM unit tests, lint and debug
       assemble; instrumented tests stay device-only.
-- [ ] Add relay authentication (signed install token or attestation), rate
-      limiting, HSTS/TLS deployment example, and health/readiness monitoring.
+- [x] (2026-12-26) Harden the self-hosted relay and Android client with a shared
+      bearer token: `RELAY_AUTH_TOKEN` is required at startup (32–512 visible
+      ASCII, placeholder rejected), `/v1/chat` and `/v1/live` require
+      `Authorization: Bearer` with constant-time SHA-256 comparison while
+      `/health` stays unauthenticated; in-memory hashed-client rate limits
+      (default 30/60 s, bounded map, bad auth counted) and concurrency caps (16
+      global/2 per client chat → `503`/`429`; Live 16/2), 6 MiB body/30 s body
+      timeout, `RELAY_HOST=127.0.0.1` default, `RELAY_TRUST_PROXY=1` opt-in last
+      `X-Forwarded-For`, placeholder key → mock, aggregate-only logs with no
+      prompt/image/token/key/IP leakage; `relay/deploy/Caddyfile`,
+      `nginx.conf` and `lucent-relay.service` examples. Android adds encrypted
+      `relayAuthToken: Secret` with matching `RelayAuthTokenPolicy`,
+      `resolveCloudTarget`/routing refusal when missing/invalid, header-only
+      `Authorization: Bearer` in `RelayCloudGateway`, 401/403/429/503 copy, a
+      masked Settings token field with save/clear and clearing on provider
+      switch/relay clear/insecure-HTTP disable. Tests: 17 Node tests
+      (`relay/test/relay.test.mjs`, fake upstream + `ws`), 231 JVM tests
+      (`RelayGatewayTest` 7 plus token policy/target/redaction/blocks) and 47
+      instrumented tests (including encrypted-at-rest reload). Untracked
+      `relay/.env` prepared (0600, generated token not printed, Gemini key
+      placeholder) awaiting the user's key. Real relay upstream on device, a
+      public TLS host and per-device identity/attestation remain open;
+      monitoring stays aggregate-log only.
 - [x] (2026-12-23) Add an explicit cloud disclosure screen before the first
       optional request, with relay host/provider, transport, what-is-sent and
       retention statement. `InferenceRouter` gates every cloud path (Chat,
@@ -322,8 +343,10 @@ future. Keep this list ordered. Mark done with a date.
       device-verified with real keys (`openrouter/free` and a curated free model
       streamed with reasoning, model attribution and no key leakage); OpenAI and
       Anthropic keys were unavailable. The mock/SSE paths are covered for all.
-- [ ] Exercise a real relay upstream only after a server key and privacy review;
-      keep mock-mode claims explicit.
+- [ ] Exercise a real relay upstream once the user pastes `GEMINI_API_KEY` into
+      untracked `relay/.env` (file already prepared with generated token,
+      placeholder key); keep mock-mode claims explicit until then, and verify
+      TLS/HSTS/SSE on a public host only when one is available.
 - [ ] Complete system-camera capture/return verification (system camera launched;
       shutter review did not return a bitmap during the test). Live CameraX frame
       capture itself is now device-verified through the vision consent card.
@@ -370,9 +393,10 @@ future. Keep this list ordered. Mark done with a date.
       decryption, fail-closed retryable errors, preview) that creates a new
       encrypted thread with fresh ids, 200-message cap, attachment metadata only
       and `cloudSafe=false`, refusing at the 40-thread limit. Added
-      `EncryptedChatExportTest` (11) — 219 JVM tests — and
-      `EncryptedChatExportInstrumentedTest` (3) — 46 instrumented tests across 8
-      classes; offline build/assemble/lint pass. Device UI opened/canceled the
+      `EncryptedChatExportTest` (11) — then 219 JVM tests — and
+      `EncryptedChatExportInstrumentedTest` (3) — then 46 instrumented tests
+      across 8 classes (now 231 JVM / 47 instrumented after the 2026-12-26
+      relay-auth pass); offline build/assemble/lint pass. Device UI opened/canceled the
       encrypted export dialog and import picker without data changes; full
       picker file round-trip remains optional device verification.
 - [ ] Add a formal threat model review and third-party security assessment.

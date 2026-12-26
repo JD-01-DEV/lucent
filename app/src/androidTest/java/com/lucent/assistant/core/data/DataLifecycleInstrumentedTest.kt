@@ -10,6 +10,7 @@ import com.lucent.assistant.core.model.ActivityEventType
 import com.lucent.assistant.core.model.ChatArchive
 import com.lucent.assistant.core.model.ChatThread
 import com.lucent.assistant.core.model.PrivacySettings
+import com.lucent.assistant.core.model.Secret
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
@@ -127,6 +128,28 @@ class DataLifecycleInstrumentedTest {
 
         assertArrayEquals(chatsBefore, File(storage.root, "chats.enc").readBytes())
         assertArrayEquals(activityBefore, File(storage.root, "activity.enc").readBytes())
+    }
+
+    @Test
+    fun relayTokenIsEncryptedAtRestAndSurvivesReload() = runBlocking {
+        val token = "relay-token-marker-${"z".repeat(40)}"
+        settings.update {
+            it.copy(
+                relayBaseUrl = "https://relay.example.com",
+                relayAuthToken = Secret(token)
+            )
+        }
+
+        val file = File(storage.root, "privacy-settings.enc")
+        assertTrue(file.exists())
+        assertFalse(file.readBytes().toString(Charsets.ISO_8859_1).contains(token))
+        assertFalse(file.readBytes().toString(Charsets.ISO_8859_1).contains("relay.example.com"))
+
+        val reloaded = PrivacySettingsRepository(context, storage.root)
+        reloaded.load()
+        assertEquals("https://relay.example.com", reloaded.settings.value.relayBaseUrl)
+        assertEquals(token, reloaded.settings.value.relayAuthToken.value)
+        assertFalse(reloaded.settings.value.toString().contains(token))
     }
 
     @Test

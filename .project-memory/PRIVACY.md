@@ -22,20 +22,24 @@
    The only exception is an explicit **Hands-free cloud sends** opt-in for voice
    turns, which must be visible in Settings next to the global cloud control.
 4. **Cloud is off by default.** Two independent controls: cloud enabled + a valid
-   HTTPS relay or configured direct provider. HTTP is accepted only for debug
-   loopback or when the user explicitly turns on the off-by-default **Allow
-   insecure HTTP** switch for a trusted local endpoint; turning it off clears
-   saved HTTP endpoints.
+   HTTPS relay (with a valid relay access token) or configured direct provider.
+   HTTP is accepted only for debug loopback or when the user explicitly turns on
+   the off-by-default **Allow insecure HTTP** switch for a trusted local
+   endpoint; turning it off clears saved HTTP endpoints and any relay token tied
+   to one.
 5. **Only cloud-safe history is sent.** Local-only replies, screen answers,
    attachment answers and stopped/error messages are excluded. An approved vision
    image/screenshot snapshot is attached only to that final user request and is
    never archived as cloud-safe context.
 6. **No prompt, screen text, caption, model output or attachment is logged.**
 7. **Activity is metadata only.** Type, label, route, coarse category, timestamp.
-8. **Keys are scoped to one destination.** Relay keys live only in server
-   environment variables. An optional direct-provider key lives only inside the
-   encrypted settings envelope, is sent only to that provider, is never logged or
-   placed in a URL, and is cleared when the provider changes.
+8. **Credentials are scoped to one destination.** Relay model keys live only in
+   server environment variables. The shared relay access token and an optional
+   direct-provider key live only inside the encrypted settings envelope, are
+   sent only to their destination (the relay token only as an `Authorization:
+   Bearer` header), are never logged or placed in a URL, and are cleared when the
+   provider changes (the relay token also on relay clear or when insecure HTTP is
+   disabled for a saved `http://` relay).
 9. **No training pipeline.** `trainingOptIn` is reserved and always false.
 10. **Deletion means deletion.** Content deletion removes encrypted chats,
     activity and attachment ciphertext and refreshes in-memory UI. In Chat,
@@ -186,9 +190,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 
 ## Storage map
 
-- `privacy-settings.enc` — settings, always-grants, relay origin, and an optional
-  direct-provider key. The whole envelope is AES-256-GCM encrypted; no plaintext
-  key is written.
+- `privacy-settings.enc` — settings, always-grants, relay origin, the relay
+  access token, and an optional direct-provider key. The whole envelope is
+  AES-256-GCM encrypted; no plaintext credential is written (verified by
+  `relayTokenIsEncryptedAtRestAndSurvivesReload`).
 - `chats.enc` — threads/messages, encrypted, only if history is enabled. Saved
   voice turns use the same archive and honor the same retention/deletion rules.
 - `activity.enc` — metadata archive, encrypted, capped 500 entries.
@@ -217,12 +222,17 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 
 ## Network map
 
-- `POST https://<relay>/v1/chat` — only after policy, the one-time first-cloud
-  acknowledgement and explicit consent where required. An
-  approved vision request adds one image (max 4 protocol allowance; JPEG/PNG/
-  WebP/GIF valid base64, ≤2,000,000 base64 chars each, ≤4,000,000 total, body
-  ≤6 MB) to the final user message; the relay forwards it to Gemini as
-  `inline_data`.
+- `POST https://<relay>/v1/chat` with `Authorization: Bearer <relay access
+  token>` — only after policy, the one-time first-cloud acknowledgement and
+  explicit consent where required. The token is validated (32–512 visible ASCII)
+  before any request and is never placed in a URL or log. An approved vision
+  request adds one image (max 4 protocol allowance; JPEG/PNG/WebP/GIF valid
+  base64, ≤2,000,000 base64 chars each, ≤4,000,000 total, body ≤6 MB) to the
+  final user message; the relay forwards it to Gemini as `inline_data`. On the
+  server, `/health` is unauthenticated metadata only; `/v1/chat` and `/v1/live`
+  require bearer auth and are limited per hashed client key with bounded
+  in-memory counters. Logs are aggregate-only (`route`, `status`,
+  `durationMs`, rejection reason).
 - The legacy `WSS /v1/live` relay endpoint is unused by the app; voice uses
   Android's system speech services, which may have their own network behavior.
 - Direct mode (opt-in): `POST https://<provider>/...` to the selected
@@ -293,7 +303,12 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 
 - Relay operator logs and upstream model-provider retention are outside app
   control; disclosure says so. In direct mode the selected provider's terms and
-  retention apply, and the provider sees the device's network address.
+  retention apply, and the provider sees the device's network address. The
+  relay's shared bearer token is a single credential for all clients (no
+  per-device identity/attestation): rotate it in `RELAY_AUTH_TOKEN` and on each
+  device; the operator must keep TLS 1.2+ termination at the reverse proxy and
+  ensure proxy logs omit Authorization headers and full IPs. TLS deployment
+  examples are provided but not yet verified on a public host.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
 - Over-app screen capture hides Lucent's overlay for the explicit read. A user may

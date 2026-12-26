@@ -903,3 +903,65 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   Save-to/import file round-trip through the device picker was not exercised on
   device (covered by instrumented tests). Relay server-side testing remains
   deferred.
+
+## 2026-12-26 — Relay bearer auth, limits and Android encrypted relay token
+
+- **Relay server (`relay/server.mjs`):** exported `loadConfig`, `createRelay`
+  and `startRelay`. Fail-closed startup requires `RELAY_AUTH_TOKEN` (32–512
+  visible ASCII, no whitespace, placeholder rejected); `RELAY_HOST` defaults to
+  `127.0.0.1`; `RELAY_TRUST_PROXY=1` opts into the last `X-Forwarded-For` entry
+  (ignored by default); `PORT`/rate/limit env vars are integer-validated with
+  error messages that name the setting, never its value; an untouched
+  `GEMINI_API_KEY` placeholder runs in mock mode. `/v1/chat` and `/v1/live`
+  require `Authorization: Bearer` compared in constant time over SHA-256
+  digests (`401` + `WWW-Authenticate: Bearer`; query/`X-API-Key` rejected);
+  `/health` stays unauthenticated and returns
+  `{ok, service, model, mock, liveUpstream, authRequired}`. Bounded in-memory
+  rate limiter keyed by a truncated SHA-256 hash of the client address (default
+  30 requests/60 s, bad-auth attempts counted, `429` + `Retry-After`); chat
+  concurrency 16 global/2 per client (`503`/`429` + `Retry-After`); Live 16
+  global/2 per client; 6 MiB body cap (Content-Length and chunked), 30 s body
+  timeout, `application/json` required (`415`), 24 messages/8,000 chars/image
+  validation, 75 s upstream timeout and 180 s stream cap, upstream abort on
+  client close, generic errors only, mock/real non-stream and SSE with
+  `inline_data` image forwarding and reasoning separation. Logs contain only
+  aggregate `[relay] route=… status=… durationMs=…` and rejection-reason lines;
+  prompts, replies, images, tokens, API keys, Authorization headers and full
+  client IPs are never logged.
+- **Android client:** `PrivacySettings.relayAuthToken: Secret` (encrypted by the
+  existing AES-256-GCM settings envelope); `RelayAuthTokenPolicy` mirrors the
+  server's 32–512 visible-ASCII rule and redacts in `toString`;
+  `resolveCloudTarget` returns null and `cloudTargetProblem`/routing blocks
+  with Settings copy when the token is missing/invalid; `RelayCloudGateway`
+  validates before any request and sends the token only as `Authorization:
+  Bearer`, never in body/URL/log, mapping 401/403 to update-token copy and
+  429/503 to rate-limited/busy copy without echoing bodies. Settings adds a
+  masked relay access token field with visibility toggle and Save/Clear; the
+  token is cleared on provider switch, relay clear and disabling insecure HTTP
+  when an `http://` relay was saved. Settings technical status, Privacy Hub and
+  the first-cloud destination note name the encrypted relay token.
+- **Deploy/docs:** `relay/.env.example`, `relay/README.md`, `README.md`,
+  `docs/TECHNICAL_SPEC.md`, `docs/PRIVACY_POLICY_OUTLINE.md` updated;
+  `relay/deploy/Caddyfile`, `relay/deploy/nginx.conf` and
+  `relay/deploy/lucent-relay.service` add TLS/HSTS/no-buffering proxy and
+  hardened systemd examples. Untracked `relay/.env` was created mode 0600 with
+  a generated `RELAY_AUTH_TOKEN` (not printed) and placeholder
+  `GEMINI_API_KEY`, awaiting the user to paste the real key locally.
+- **Tests:** new `relay/test/relay.test.mjs` with `npm test` (`node --test`) —
+  **17 Node tests** pass against a fake local Gemini upstream and a real `ws`
+  client (config fail-closed, health, auth rejections, validation/body/image
+  limits, rate limiting/proxy trust, global/per-client concurrency, mock + real
+  non-stream/SSE, `inline_data` and reasoning separation, generic upstream
+  errors/timeouts/aborts, Live auth/caps/discard, CLI startup, log-leak checks).
+  New `RelayGatewayTest` (7 MockWebServer tests) plus relay-token additions in
+  `CloudProvidersTest`/`InferenceRouterTest` bring JVM tests to **231**. New
+  `DataLifecycleInstrumentedTest.relayTokenIsEncryptedAtRestAndSurvivesReload`
+  brings instrumented tests to **47 across 8 classes**, all passed on the
+  RMX5250 (Android 16) via explicit per-class `am instrument` with wake word
+  off. Offline `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`
+  (231) and `lintDebug` (0 errors, 6 existing warnings) pass. Test APK
+  uninstalled; original app data preserved (cloud on, Gemini direct key,
+  chats/activity), Accessibility off, wake word off, mic/camera granted. No
+  device UI token-entry pass and no real relay upstream/public-TLS run yet.
+  Relay server-side testing is no longer deferred (Node suite passes with a
+  fake upstream); it remains pending from the user's key.

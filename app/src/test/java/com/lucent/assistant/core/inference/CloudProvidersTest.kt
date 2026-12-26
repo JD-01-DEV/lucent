@@ -504,6 +504,64 @@ class CloudProvidersTest {
     }
 
     @Test
+    fun `switching providers clears any saved relay token`() {
+        val relayToken = "r".repeat(48)
+        val relay = PrivacySettings(
+            cloudProvider = CloudProvider.RELAY,
+            relayBaseUrl = "https://relay.example.com",
+            relayAuthToken = Secret(relayToken)
+        )
+        val directNext = settingsAfterProviderSwitch(relay, CloudProvider.OPENROUTER)
+        assertTrue(directNext.relayAuthToken.isBlank())
+        assertTrue(directNext.apiKey.isBlank())
+
+        val back = settingsAfterProviderSwitch(
+            direct(CloudProvider.OPENROUTER, key = "sk-or-secret"),
+            CloudProvider.RELAY
+        )
+        assertTrue(back.relayAuthToken.isBlank())
+        assertTrue(back.apiKey.isBlank())
+    }
+
+    @Test
+    fun `relay target requires a valid encrypted access token`() {
+        val token = "r".repeat(48)
+        val configured = PrivacySettings(
+            cloudAssistantEnabled = true,
+            relayBaseUrl = "https://relay.example.com",
+            relayAuthToken = Secret(token)
+        )
+        assertTrue(resolveCloudTarget(configured) is CloudTarget.Relay)
+
+        val missing = configured.copy(relayAuthToken = Secret())
+        assertNull(resolveCloudTarget(missing))
+        assertTrue(cloudTargetProblem(missing).contains("relay access token is missing"))
+
+        val invalid = configured.copy(relayAuthToken = Secret("short"))
+        assertNull(resolveCloudTarget(invalid))
+        assertTrue(cloudTargetProblem(invalid).contains("relay access token is invalid"))
+    }
+
+    @Test
+    fun `relay token policy requires 32 to 512 visible ascii characters`() {
+        val token = "a".repeat(48)
+        assertEquals(token, RelayAuthTokenPolicy.validate("  $token  ").getOrThrow())
+        assertTrue(RelayAuthTokenPolicy.validate("").isFailure)
+        assertTrue(RelayAuthTokenPolicy.validate("a".repeat(31)).isFailure)
+        assertTrue(RelayAuthTokenPolicy.validate("$token with-space").isFailure)
+        assertTrue(RelayAuthTokenPolicy.validate("a".repeat(513)).isFailure)
+        assertTrue(RelayAuthTokenPolicy.validate("$token\n").isSuccess)
+    }
+
+    @Test
+    fun `relay token is redacted from settings string form`() {
+        val token = "relay-secret-".repeat(4)
+        val settings = PrivacySettings(relayAuthToken = Secret(token))
+        assertFalse(settings.toString().contains(token))
+        assertFalse(settings.relayAuthToken.toString().contains(token))
+    }
+
+    @Test
     fun `re-selecting the active provider leaves its key untouched`() {
         val current = direct(CloudProvider.OPENROUTER, key = "sk-or-secret", model = "custom/model")
         val next = settingsAfterProviderSwitch(current, CloudProvider.OPENROUTER)

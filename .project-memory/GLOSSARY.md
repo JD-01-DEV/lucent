@@ -14,7 +14,9 @@
 | **Extractive** | Summary built by selecting sentences from source text; not generative. |
 | **Nano seam** | `GeminiNanoEngine` adapter interface; returns unavailable until a real SDK is pinned. |
 | **AISeal** | Google's Android 17+/OEM hardware-isolated processing concept; documented integration point, not implemented. |
-| **Relay** | Self-hosted Node server holding the model API key. The app knows only its HTTPS origin. |
+| **Relay** | Self-hosted Node server holding the model API key. The app knows its HTTPS origin and the shared access token, which it sends only as `Authorization: Bearer`. |
+| **Relay access token** | Shared `RELAY_AUTH_TOKEN` (32–512 visible ASCII) required by the relay on `/v1/chat` and `/v1/live`; stored on-device as `PrivacySettings.relayAuthToken: Secret` inside the AES-256-GCM settings envelope, never logged or placed in a URL, cleared on provider switch/relay clear/insecure-HTTP disable. `/health` stays unauthenticated. |
+| **Relay rate/concurrency limits** | Bounded in-memory per-hashed-client counters in `relay/server.mjs` (default 30 chat requests/60 s; 16 global and 2 per-client chat slots; 16/2 Live sockets); excess returns `429`/`503` with `Retry-After` and no automatic retry. |
 | **Direct provider** | Optional mode that calls OpenRouter, Gemini, OpenAI or a custom compatible API over HTTPS, bypassing the relay. |
 | **API key (direct)** | Provider credential stored only inside the encrypted settings envelope; sent only to the selected provider and cleared on provider switch. |
 | **Cloud disclosure** | Human-readable statement of relay or provider host, categories, training/retention posture, shown before sending. Vision cards additionally name the payload (screenshot/camera frame/attached image), transport, one-time in-memory use and exclusion from future context. |
@@ -67,7 +69,7 @@
 | **Wake pause** | Capture is stopped during calls, other-app recording, assistant visibility, locked prompt or missing consent/permission/engine. |
 | **On-device-only STT** | Wake-initiated `SpeechRecognizer` path using `createOnDeviceSpeechRecognizer` / offline preference; fails closed with no network fallback. |
 | **sherpa-onnx** | Apache-2.0 open-source speech toolkit bundled as a slim arm64-v8a Android AAR; ONNX Runtime is its MIT runtime. |
-| **Legacy `/v1/live`** | Unused relay PCM16 WebSocket endpoint retained in the reference server; the app no longer connects to it. |
+| **Legacy `/v1/live`** | Unused relay PCM16 WebSocket endpoint retained in the reference server (requires the bearer token and connection caps); the app no longer connects to it. |
 | **Mock upstream** | Relay returns a labeled placeholder because no model key/bridge is configured. |
 | **Cloud transcript** | `buildCloudMessages()` output; only cloud-safe history plus the consented prompt. |
 | **Project memory** | The twelve files in `.project-memory/` that carry durable context. |

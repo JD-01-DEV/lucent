@@ -169,6 +169,32 @@ object CloudProviders {
 }
 
 /**
+ * Shared relay access token policy. Must stay in sync with `relay/server.mjs`,
+ * which refuses to start without a 32-512 character visible-ASCII token.
+ * Tokens travel only in the Authorization header and are encrypted at rest.
+ */
+object RelayAuthTokenPolicy {
+    const val MIN_LENGTH = 32
+    const val MAX_LENGTH = 512
+    private val pattern = Regex("^[\\x21-\\x7E]{32,512}$")
+
+    fun validate(input: String): Result<String> {
+        val token = input.trim()
+        if (token.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter the relay access token."))
+        }
+        if (token.length !in MIN_LENGTH..MAX_LENGTH || !pattern.matches(token)) {
+            return Result.failure(
+                IllegalArgumentException(
+                    "Relay access token must be $MIN_LENGTH–$MAX_LENGTH visible characters with no spaces."
+                )
+            )
+        }
+        return Result.success(token)
+    }
+}
+
+/**
  * Endpoint policy. HTTPS is the default; plaintext HTTP is accepted only for
  * debug loopback hosts or when the user explicitly allows insecure HTTP for a
  * trusted local endpoint.
@@ -248,6 +274,9 @@ fun settingsAfterProviderSwitch(
     return current.copy(
         cloudProvider = provider,
         apiKey = Secret(),
+        // Credentials never travel across a provider switch; re-enter the
+        // relay token when returning to relay mode.
+        relayAuthToken = Secret(),
         apiModel = spec.defaultModel,
         apiBaseUrl = if (spec.custom) {
             if (provider == CloudProvider.CUSTOM_ANTHROPIC) {
@@ -272,6 +301,7 @@ fun resolveCloudTarget(settings: PrivacySettings): CloudTarget? {
             settings.relayBaseUrl,
             allowInsecureHttp = settings.allowInsecureHttp
         ).getOrNull() ?: return null
+        if (RelayAuthTokenPolicy.validate(settings.relayAuthToken.value).isFailure) return null
         return CloudTarget.Relay(base)
     }
 
@@ -304,6 +334,12 @@ fun cloudTargetProblem(settings: PrivacySettings): String {
             ).isFailure
         ) {
             return "Cloud assistance is on, but the relay URL is invalid. Fix it in Settings."
+        }
+        if (settings.relayAuthToken.isBlank()) {
+            return "Cloud assistance is on, but the relay access token is missing. Add it in Settings → Cloud AI."
+        }
+        if (RelayAuthTokenPolicy.validate(settings.relayAuthToken.value).isFailure) {
+            return "Cloud assistance is on, but the relay access token is invalid. Replace it in Settings → Cloud AI."
         }
         return "Cloud assistance is not ready."
     }

@@ -40,7 +40,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Area | Alpha status | Notes |
 |---|---|---|
 | Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. History-sheet conversation actions rename, export (passphrase-encrypted `.lucent` file by default via Android’s Save-to picker, or Markdown/JSON/plain text with an unencrypted-copy warning and in-memory share sheet), import encrypted conversation (system file picker, local passphrase, preview) and delete; per-message Delete in Chat removes orphaned encrypted attachments. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
-| Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin; direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay remains mock-only without a server key. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin and a valid relay access token (stored encrypted on-device, sent only as `Authorization: Bearer`); direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay is mock-mode by default and was verified live only against a fake upstream in its Node tests. |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies; Chat adds a confirmed **Delete** (Assistant omits it). Editing a prompt truncates later turns and resubmits. |
@@ -703,9 +703,15 @@ the archived `ChatMessage`.
 
 ### 6.1 HTTP
 
-`GET /health` → `{ ok, service, model, mock, liveUpstream }`
+`GET /health` → `{ ok, service, model, mock, liveUpstream, authRequired }`
+(unauthenticated; never contains secrets).
 
-`POST /v1/chat`
+`POST /v1/chat` requires `Authorization: Bearer <RELAY_AUTH_TOKEN>`. Missing,
+wrong, query-string or non-Bearer credentials → `401` with `WWW-Authenticate:
+Bearer`; the server compares SHA-256 digests in constant time. A token is 32–512
+visible ASCII characters and the relay refuses to start without one or with the
+placeholder. The Android client validates the same policy before routing, sends
+the token only as the `Authorization` header, and never puts it in a URL or log.
 
 ```json
 {
@@ -751,22 +757,39 @@ reading on `done`, `[DONE]`, stream end or cancellation. A normal reply has a 75
 upstream timeout; a stream gets a 180 s total cap.
 
 Rules: 6 MB body cap, 24 messages max, 8,000 chars per message text, image
-validation above, no request-body/image logging, `Cache-Control: no-store`,
-generic errors, 75 s upstream timeout for a normal reply and a 180 s total cap
-for a stream, no automatic retry. In relay mode the Gemini API key exists only
-in the server environment; the client knows only the HTTPS origin. The relay
-mock validates requests and accepts images but calls no model without a server
-key; a real relay upstream (including image forwarding) remains unverified on
-device.
+validation above, `application/json` content type required (`415`), 30 s body
+read timeout, no request-body/image logging, `Cache-Control: no-store`, generic
+errors, 75 s upstream timeout for a normal reply and a 180 s total cap for a
+stream, client abort cancels upstream, no automatic retry. The relay also
+enforces in-memory rate limits per hashed client key (default 30 requests/60 s,
+bounded map, `429` + `Retry-After`; bad-auth attempts count) and concurrency caps
+(16 global and 2 per client for chat → `503`/`429`; 16 global and 2 per client
+for Live). `RELAY_TRUST_PROXY=1` opts into the last `X-Forwarded-For` entry;
+otherwise forwarded headers are ignored. `RELAY_HOST` defaults to `127.0.0.1`.
+Logs contain only aggregate fields (`route`, `status`, `durationMs`, rejection
+reason), never prompts, images, tokens, API keys, Authorization headers or full
+IPs. In relay mode the Gemini API key exists only in the server environment; the
+client knows only the HTTPS origin and the encrypted shared access token. The
+relay mock validates requests and accepts images but calls no model without a
+server key; a real relay upstream (including image forwarding) is covered only
+by the fake-upstream Node tests and remains unverified on device.
+
+Client behavior: `resolveCloudTarget` requires a valid `relayAuthToken`;
+missing/invalid tokens block routing with a Settings pointer. `401/403` maps to
+“update the access token”, `429/503` to “rate limited or busy”, with no automatic
+retry and no response-body echo. Switching providers, clearing the relay, or
+turning off insecure HTTP for a saved `http://` relay clears the saved token.
 
 ### 6.2 Legacy WebSocket endpoint (unused by the app)
 
 The reference relay still exposes `WSS /v1/live` for future bidirectional-audio
 work, but the Android app no longer connects to it. Voice conversation now uses
-Android's `SpeechRecognizer` and `TextToSpeech` locally. The legacy endpoint
-accepts `{"type":"start","encoding":"pcm16","sampleRate":16000,"channels":1}`,
-binary PCM16 frames and returns mock `status`/`transcript` events while
-discarding audio. Do not treat it as a working model bridge.
+Android's `SpeechRecognizer` and `TextToSpeech` locally. Upgrades require the
+same bearer token and respect the Live connection caps; missing/wrong auth is
+rejected with `401`, excess with `429`. The legacy endpoint accepts
+`{"type":"start","encoding":"pcm16","sampleRate":16000,"channels":1}`, binary
+PCM16 frames and returns mock `status`/`transcript` events while discarding
+audio. Do not treat it as a working model bridge.
 
 ### 6.3 Direct provider protocol (optional)
 
@@ -1086,7 +1109,8 @@ sends at most one ephemeral image for that turn.
    its UI.
 6. **AISeal is documentation-only.**
 7. **Compromise of the device or relay operator** remains out of scope of app
-   controls; the relay must add authentication, rate limiting and TLS termination.
+   controls; the relay implements bearer authentication and rate/concurrency
+   limits, and TLS termination must be supplied by the operator's reverse proxy.
 8. **Accessibility is powerful:** only enabled by the user, bounded, redacted, and
    never used for automation in this build.
 9. **Digital Assistant scope is intentionally small:** the deterministic parser

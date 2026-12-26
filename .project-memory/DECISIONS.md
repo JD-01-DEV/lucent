@@ -1076,3 +1076,70 @@ date, status, context, decision and consequences.
   security note: passphrase strength is user-controlled and there is no recovery
   or rate limiting beyond PBKDF2 cost; the envelope header fields are
   cleartext/authenticated.
+
+## D-055 — Shared relay bearer token (fail-closed) and relay abuse limits
+
+- Date: 2026-12-26
+- Status: accepted (17 Node tests, 231 JVM tests, 47 instrumented tests and
+  lint pass; real Gemini upstream and a public TLS host are pending the user's
+  `GEMINI_API_KEY` in untracked `relay/.env` and a hostname)
+- Context: the reference relay had no authentication, rate limiting or
+  concurrency controls, and the Android client knew only the relay origin. A
+  self-hosted operator needs a simple way to keep the relay from being an open
+  proxy for their server-side model key without adding accounts to the app. The
+  user selected option A (a shared relay access token entered in Settings).
+- Decision:
+  - **Server auth:** `RELAY_AUTH_TOKEN` is mandatory at startup (32–512 visible
+    ASCII characters, placeholder rejected; generated with `openssl rand -hex
+    32`). `/v1/chat` and `/v1/live` require `Authorization: Bearer <token>`,
+    compared in constant time over SHA-256 digests; missing/wrong/query-string
+    credentials get `401` with `WWW-Authenticate: Bearer`. `/health` stays
+    unauthenticated and exposes only service/model/mock/liveUpstream/authRequired.
+    Config is parsed by exported `loadConfig`/`createRelay`, with errors naming
+    the setting and never its value. `RELAY_HOST` defaults to `127.0.0.1`;
+    `RELAY_TRUST_PROXY=1` is an explicit opt-in to the last `X-Forwarded-For`
+    entry; an untouched `GEMINI_API_KEY` placeholder runs in mock mode.
+  - **Relay limits and hygiene:** bounded in-memory rate windows keyed by a
+    truncated SHA-256 hash of the client address (default 30 requests/60 s; bad
+    auth counted) return `429` + `Retry-After`; chat concurrency is 16 global/2
+    per client (`503`/`429`), Live sockets 16 global/2 per client; 6 MiB body
+    cap, 30 s body timeout, `application/json` required, existing message/image
+    validation, 75 s upstream timeout, 180 s stream cap, client disconnect
+    aborts upstream, no retries, generic errors only, mock/real non-stream and
+    SSE with `inline_data` image forwarding and reasoning separation. Logs are
+    aggregate-only (`route`, `status`, `durationMs`, rejection reason) and never
+    contain prompts, replies, image data, tokens, API keys, Authorization
+    headers or full client IPs.
+  - **Android side:** `PrivacySettings.relayAuthToken: Secret` is encrypted by
+    the existing AES-256-GCM settings envelope (no new storage file).
+    `RelayAuthTokenPolicy` mirrors the server's 32–512 visible-ASCII policy.
+    `resolveCloudTarget` refuses relay without a valid token and
+    `cloudTargetProblem`/routing explain missing or invalid tokens with Settings
+    copy (no silent fallback to local/direct). `RelayCloudGateway` validates
+    before any request and sends the token only as an `Authorization: Bearer`
+    header (never body/URL/log); 401/403 maps to “update the access token”,
+    429/503 to “rate limited or busy”, with no automatic retry and no body echo.
+    Settings adds a masked token field with visibility toggle and Save/Clear;
+    the token is cleared on provider switch, relay clear and disabling insecure
+    HTTP when an `http://` relay was saved. Settings status, Privacy Hub and the
+    first-cloud destination note mention the encrypted relay token.
+  - **Deployment and secrets:** `relay/deploy/Caddyfile`, `nginx.conf` and
+    `lucent-relay.service` provide TLS 1.2+/HSTS, streaming SSE, overwritten
+    `X-Forwarded-For`, body caps, no request buffering and hardened systemd
+    defaults. `.env` stays gitignored; untracked `relay/.env` is prepared mode
+    0600 with a generated token (never printed) and placeholder key for the
+    user to fill locally.
+- Why: a shared bearer token is the smallest fail-closed control that prevents
+  anonymous use of the relay; hashed in-memory counters and concurrency caps
+  resist abuse without retaining client identities; header-only encrypted token
+  handling keeps the existing privacy invariant that credentials never enter
+  URLs, logs, chat history or the repository.
+- Consequence: tests now total 17 Node, 231 JVM and 47 instrumented across 8
+  classes; offline assemble/assembleAndroidTest/testDebugUnitTest/lint pass (0
+  errors, 6 existing warnings). Real relay upstream/device requests, TLS on a
+  public hostname and a device UI token-entry pass remain unverified. Residual
+  risk: the shared token is one credential for all clients (no per-device
+  identity/attestation or per-client revocation beyond rotation), and the
+  operator’s proxy logs must be configured to omit Authorization headers and
+  full IPs. Relay server-side testing is no longer deferred: the Node suite
+  passes against a fake upstream.

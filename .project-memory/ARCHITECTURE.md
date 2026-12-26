@@ -99,11 +99,16 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 - **CloudGateway** is the only network client. It chooses the relay or a direct
   provider from `PrivacySettings`, builds provider-specific requests, parses
   responses, redacts errors and refuses to run when cloud is off or the
-  first-cloud disclosure has not been acknowledged. On an approved
-  vision request it attaches the single ephemeral image to the final user message
-  only (OpenAI `image_url` data URL, Anthropic base64 source or Gemini
-  `inline_data`) and revalidates MIME/size/base64 counts. Images never enter
-  `cloudSafe` history or the encrypted chat archive.
+  first-cloud disclosure has not been acknowledged. In relay mode it requires a
+  valid `PrivacySettings.relayAuthToken` (`RelayAuthTokenPolicy`, 32–512 visible
+  ASCII) and sends it only as `Authorization: Bearer <token>`; `resolveCloudTarget`
+  returns null and routing blocks with Settings copy when the token is missing
+  or invalid. Relay HTTP 401/403 maps to update-the-token copy and 429/503 to
+  rate-limited/busy copy without echoing response bodies or the token. On an
+  approved vision request it attaches the single ephemeral image to the final
+  user message only (OpenAI `image_url` data URL, Anthropic base64 source or
+  Gemini `inline_data`) and revalidates MIME/size/base64 counts. Images never
+  enter `cloudSafe` history or the encrypted chat archive.
 - **WakeWordPolicy** is pure gating for the opt-in wake word: it decides
   Listening vs. a named pause reason (feature off, missing consent/permission,
   call, other-app recording, assistant visible, engine unavailable), whether a
@@ -139,16 +144,20 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
    context.
 2. Sensitive categories never auto-escalate to cloud. If cloud is disabled or
    unconfigured, they are blocked, not silently downgraded.
-3. Cloud is off by default and requires a valid HTTPS relay or a configured
-   direct provider (loopback HTTP only in debug builds).
+3. Cloud is off by default and requires a valid HTTPS relay with a valid relay
+   access token, or a configured direct provider (loopback HTTP only in debug
+   builds).
 4. Only `cloudSafe` history is sent; local-only replies, screen answers,
    attachment answers and error messages are structurally excluded. Reasoning is
    display-only and excluded too.
 5. Prompts, screen text, captions, model output and attachments are never logged.
 6. Activity records metadata only.
-7. Relay keys stay server-side. An optional direct-provider key may be stored on
-   the device only inside the encrypted settings envelope, is sent only to that
-   provider, and is never logged or placed in a URL.
+7. Relay model keys stay server-side. The relay access token and an optional
+   direct-provider key are stored only inside the encrypted settings envelope,
+   are sent only to their destination (relay token only as an `Authorization`
+   header), and are never logged or placed in a URL. Switching providers, clearing
+   the relay or disabling insecure HTTP for a saved `http://` relay clears the
+   relay token.
 8. Retention and content deletion apply to encrypted files and attachment
    ciphertext; an all-data wipe also removes encrypted settings and consent.
 9. Markdown rendering never fetches remote images and only makes HTTPS links
@@ -251,14 +260,26 @@ Encrypted stores (settings, chats, activity, attachments, reminders)
 
 ## Relay
 
-Node 20+ HTTP + WebSocket server in `relay/`. `/v1/chat` forwards a bounded
-conversation to Gemini only when `GEMINI_API_KEY` is server-side; otherwise it
-returns a labeled mock. Request bodies are capped at 6 MB. Optional `images`
-are accepted only on `user` messages (at most 4; JPEG/PNG/WebP/GIF; valid base64;
-at most 2,000,000 base64 chars each and 4,000,000 total), revalidated server-side
-and converted to Gemini `inline_data`; invalid images get HTTP 400. `/v1/live`
-accepts the handshake and discards audio. No request-body logging. TLS/auth/rate
-limiting are deployment responsibilities and are not included.
+Node 20+ HTTP + WebSocket server in `relay/`. It exports `loadConfig`,
+`createRelay` and `startRelay`; `RELAY_AUTH_TOKEN` (32–512 visible ASCII,
+placeholder rejected) is required at startup and `/v1/chat` plus `/v1/live`
+require `Authorization: Bearer` (constant-time SHA-256 digest comparison).
+`/health` stays unauthenticated metadata (`authRequired: true`). `/v1/chat`
+forwards a bounded conversation to Gemini only when a real `GEMINI_API_KEY` is
+server-side (empty/placeholder → labeled mock); request bodies are capped at
+6 MB, JSON content type required, optional `images` accepted only on `user`
+messages (at most 4; JPEG/PNG/WebP/GIF; valid base64; at most 2,000,000 base64
+chars each and 4,000,000 total), revalidated server-side and converted to Gemini
+`inline_data`; invalid images get HTTP 400. `/v1/live` accepts the handshake and
+discards audio. In-memory rate limits per hashed client key (default 30/60 s,
+bounded map; `RELAY_TRUST_PROXY=1` opts into last `X-Forwarded-For`), chat
+concurrency 16 global/2 per client (`503`/`429` + `Retry-After`), Live 16/2,
+30 s body timeout, 75 s upstream, 180 s stream, client-close abort, generic
+errors and aggregate-only logs (route/status/duration/rejection reason; never
+prompts, images, tokens, API keys or full IPs). Default bind is `127.0.0.1`;
+TLS termination belongs at the operator's reverse proxy (`relay/deploy/` has
+Caddy, nginx and systemd examples). Node `npm test` covers all of this with a
+fake upstream and WebSocket client.
 
 ## Direct providers
 

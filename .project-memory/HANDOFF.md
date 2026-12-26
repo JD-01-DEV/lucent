@@ -106,12 +106,55 @@
   tests: encrypted import round-trip with storage/log marker scan, wrong/tamper/
   blank passphrase leaving history untouched, 40-thread limit refusal).
 - Storage: `core/crypto/EncryptedStores.kt`, `core/data/Repositories.kt`.
-- Relay: `relay/server.mjs`, `relay/README.md`.
+- Relay: `relay/server.mjs` (exported `loadConfig`/`createRelay`/`startRelay`;
+  fail-closed bearer auth, rate/concurrency limits, aggregate-only logs),
+  `relay/test/relay.test.mjs` (`npm test`, 17 Node tests with fake upstream),
+  `relay/README.md`, `relay/.env.example`, `relay/deploy/` (Caddy, nginx,
+  systemd examples). Untracked `relay/.env` is prepared mode 0600 with a
+  generated `RELAY_AUTH_TOKEN` (not printed) and placeholder `GEMINI_API_KEY`;
+  never commit or print its secrets. Android token policy/UI/tests:
+  `RelayAuthTokenPolicy` in `core/inference/CloudProviders.kt`,
+  `PrivacySettings.relayAuthToken: Secret` in `core/model/Models.kt`,
+  `RelayCloudGateway` in `core/inference/CloudGateway.kt`,
+  `ui/settings/CloudProviderCard.kt`, `RelayGatewayTest.kt`,
+  `DataLifecycleInstrumentedTest.relayTokenIsEncryptedAtRestAndSurvivesReload`.
 - Spec: `docs/TECHNICAL_SPEC.md`; policy outline:
   `docs/PRIVACY_POLICY_OUTLINE.md`.
 
 ## Current risks / must-know
 
+- **2026-12-26 relay auth/TLS/rate-limit pass:** `relay/server.mjs` now fails
+  closed without a 32–512 visible-ASCII `RELAY_AUTH_TOKEN` (placeholder
+  rejected), requires `Authorization: Bearer` on `/v1/chat` and `/v1/live`
+  (constant-time SHA-256 compare; `/health` unauthenticated), defaults to
+  `RELAY_HOST=127.0.0.1`, treats a placeholder `GEMINI_API_KEY` as mock, enforces
+  bounded in-memory hashed-client rate limits (30/60 s default) and concurrency
+  caps (16 global/2 per client chat → `503`/`429`; Live 16/2), 6 MiB body/30 s
+  body timeout/75 s upstream/180 s stream, aborts upstream on client close,
+  returns generic errors and logs only `[relay] route=… status=… durationMs=…`
+  lines (never prompts, images, tokens, API keys, Authorization headers or
+  full IPs). `RELAY_TRUST_PROXY=1` opts into the last `X-Forwarded-For` entry.
+  Android adds `PrivacySettings.relayAuthToken: Secret` (AES-256-GCM settings
+  envelope), `RelayAuthTokenPolicy`, routing refusal with Settings copy when
+  missing/invalid, header-only bearer in `RelayCloudGateway` with 401/403/429/503
+  copy, masked Settings token field with visibility toggle/save/clear, clearing
+  on provider switch/relay clear/insecure-HTTP disable, and Privacy Hub/status/
+  first-cloud copy naming the encrypted token. `relay/deploy/` adds Caddy,
+  nginx and systemd examples; `relay/.env.example`, relay/root READMEs, spec and
+  privacy outline are updated. Verification: `cd relay && npm test` — 17 Node
+  tests pass against a fake Gemini upstream and `ws` client; `assembleDebug`,
+  `assembleDebugAndroidTest`, **231 JVM tests** (`RelayGatewayTest` 7 plus
+  token tests in `CloudProvidersTest`/`InferenceRouterTest`), **47 instrumented
+  tests across 8 classes** via explicit per-class `am instrument` with wake word
+  off (including encrypted relay-token at-rest/reload), and `lintDebug` (0
+  errors, 6 existing warnings) pass. `relay/.env` was created untracked mode
+  0600 with a generated token (not printed) and placeholder Gemini key; real
+  relay upstream/device run and public-HTTPS deployment remain unverified until
+  the user supplies the key and a host. Test APK uninstalled; original app data
+  preserved (cloud on, Gemini direct key, chats/activity), Accessibility off,
+  wake word off, mic/camera granted. Keep the rule: never print/commit `.env`
+  secrets or the relay token, never log Authorization headers/prompts/images,
+  and keep `/health` free of secrets.
 - **2026-12-24 encrypted export/import pass (`.lucent`):** `assembleDebug`,
   `assembleDebugAndroidTest`, **219 JVM tests**, **46 instrumented tests** via
   explicit per-class `am instrument` with wake word off (8 classes: 6 crypto + 4
@@ -402,17 +445,24 @@
   sensitive/vision per-request consent remains the intended policy).
 - **Third-party integrations are not connected:** the assistant executes a reviewed
   local command set, but Gmail/Calendar/Photos actions have no connector.
-- **Relay is not production-ready:** no auth, rate limiting or TLS termination.
+- **Relay hardening is implemented but not live-verified:** bearer auth,
+  hashed-client rate/concurrency limits, aggregate-only logs and TLS/proxy
+  examples are in place and Node-tested with a fake upstream; real relay
+  upstream/device requests await the user's `GEMINI_API_KEY` in untracked
+  `relay/.env`, and a public TLS deployment has not been run. The shared token
+  is one credential for all clients (no per-device identity/attestation).
 - **No secrets in repo/memory.** If you find one, remove it from history and
   rotate it.
 
 ## Safe next changes
 
-1. Verify real relay upstream with image forwarding once a server-side
-   `GEMINI_API_KEY` is available (the real direct Gemini screenshot path,
-   approved camera-frame and attachment uploads, relay mock validation and
-   provider/relay mock tests already pass). Keep approved images memory-only and
-   out of history/logs.
+1. When the user has pasted `GEMINI_API_KEY` into untracked `relay/.env`, start
+   the relay (`npm run start:env`), confirm `/health` shows `mock: false`, and
+   verify a real relay upstream request on the RMX5250 via
+   `adb reverse tcp:8787 tcp:8787` with the saved relay token and explicit
+   insecure-HTTP loopback setting (restore prior direct-Gemini settings after).
+   Keep approved images memory-only and out of history/logs. Public
+   HTTPS/HSTS/SSE deployment on a real hostname remains open.
 2. Verify password redaction and bounds on a real third-party screen, exercise the
    overlay over a non-Settings app, and test keyguard behavior if a temporary
    secure credential is permitted. Add a small `uiautomator` overlay smoke script
@@ -430,8 +480,9 @@
 4. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
    rest).
-5. Add relay auth, rate limiting and a TLS deployment example; only then test a
-   real relay upstream.
+5. Deploy the `relay/deploy/` Caddy/nginx/systemd examples on a real public
+   hostname when available and verify TLS/HSTS/SSE plus aggregate-only proxy
+   logs; rotate `RELAY_AUTH_TOKEN` and re-enter it on devices after any exposure.
 6. Verify the Quick Settings tile above a secure keyguard if the user permits a
    temporary lock credential; otherwise keep the limitation documented.
 7. Deferred product/policy work: on-device vision, localization, AISeal/Nano
