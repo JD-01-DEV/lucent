@@ -307,7 +307,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   relay's shared bearer token is a single credential for all clients (no
   per-device identity/attestation): rotate it in `RELAY_AUTH_TOKEN` and on each
   device; the operator must keep TLS 1.2+ termination at the reverse proxy and
-  ensure proxy logs omit Authorization headers and full IPs. TLS deployment
+  ensure proxy logs omit Authorization headers and full IPs. Local live
+  verification on 2026-12-26 confirmed that relay request logs, app logcat and
+  the raw `privacy-settings.enc` file contained no token, API key,
+  Authorization/Bearer header, prompt marker or image data. TLS deployment
   examples are provided but not yet verified on a public host.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
@@ -324,8 +327,10 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   continuous analysis, no video and no multi-image request from the app. An
   approved image leaves the device for the selected provider/relay and is subject
   to that operator's retention; the app never archives the image in chat history.
-  The relay's image validation/mock path is tested, but a real relay upstream with
-  an image remains unverified. The 2026-12-19/2026-12-20 device passes approved
+  The relay's image validation/mock path is tested, and real host-side
+  `inline_data` forwarding to Gemini was live-verified locally on 2026-12-26;
+  an approved on-device image through the relay remains unverified. The
+  2026-12-19/2026-12-20 device passes approved
   real Gemini screen-screenshot, on-demand Live camera-frame and encrypted
   attachment uploads (**Send image once**) and a camera-frame **Keep local**
   discard, with no plaintext image bytes, data-URL markers or synthetic text
@@ -405,6 +410,6 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
 - [ ] Does an assistant action change device state without confirmation, claim a
       radio/location toggle it cannot perform, or add a broad package-visibility/
       alarm/write-settings/Bluetooth/location permission? Reject and review.
-- [ ] Does it claim on-device vision, screen automation, or a real relay image
-      upstream without evidence? Reject or mark honestly.
+- [ ] Does it claim on-device vision, screen automation, or relay image/upstream
+      behavior beyond what was actually verified? Reject or mark honestly.
 - [ ] Does it update the consent UI, tests and memory? If not, incomplete.

@@ -149,10 +149,14 @@ future. Keep this list ordered. Mark done with a date.
       stopped unexpectedly”/“Speech output is unavailable” notices and ended the
       session (packages and `app.marmalade.tts` restored). Assistant
       pending-vision discard and TTS-unavailable paths remain instrumented-only.
-- [ ] Verify real relay upstream with image forwarding once a server-side
-      `GEMINI_API_KEY` is available (mock validation/shape checks and
-      JVM/MockWebServer payload tests pass; all three cloud-vision payloads are
-      device-verified against direct Gemini on the RMX5250).
+- [x] (2026-12-26) Verify real relay upstream with image forwarding using the
+      user's key in untracked `relay/.env`: host-side real Gemini non-stream,
+      SSE streaming and `inline_data` image forwarding passed, plus a device
+      Chat through `adb reverse tcp:8787 tcp:8787` with the saved encrypted token
+      returned a real reply (“Cloud via relay”). Scans of relay log, logcat and
+      raw settings showed no token/key/prompt/image/header; device data restored
+      byte-for-byte. Still open: on-device vision through the relay and public
+      TLS deployment.
 - [x] (2026-12-09) Audit the observed malformed reminder-like fallback: general
       prompts use cloud under the one-time disclosure (per-request consent is for
       sensitive categories), and the likely phrasing was a reminder synonym the
@@ -271,10 +275,13 @@ future. Keep this list ordered. Mark done with a date.
       (`relay/test/relay.test.mjs`, fake upstream + `ws`), 231 JVM tests
       (`RelayGatewayTest` 7 plus token policy/target/redaction/blocks) and 47
       instrumented tests (including encrypted-at-rest reload). Untracked
-      `relay/.env` prepared (0600, generated token not printed, Gemini key
-      placeholder) awaiting the user's key. Real relay upstream on device, a
-      public TLS host and per-device identity/attestation remain open;
-      monitoring stays aggregate-log only.
+      `relay/.env` is mode 0600 with the generated token (never printed) and the
+      user's real `GEMINI_API_KEY` added locally; live verification on
+      2026-12-26 passed host-side real non-stream/SSE/`inline_data` image
+      requests and a device Chat via `adb reverse` with the saved token. A
+      public TLS host, on-device vision through the relay, a device
+      wrong/missing-token UI pass and per-device identity/attestation remain
+      open; monitoring stays aggregate-log only.
 - [x] (2026-12-23) Add an explicit cloud disclosure screen before the first
       optional request, with relay host/provider, transport, what-is-sent and
       retention statement. `InferenceRouter` gates every cloud path (Chat,
@@ -343,19 +350,22 @@ future. Keep this list ordered. Mark done with a date.
       device-verified with real keys (`openrouter/free` and a curated free model
       streamed with reasoning, model attribution and no key leakage); OpenAI and
       Anthropic keys were unavailable. The mock/SSE paths are covered for all.
-- [ ] Exercise a real relay upstream once the user pastes `GEMINI_API_KEY` into
-      untracked `relay/.env` (file already prepared with generated token,
-      placeholder key); keep mock-mode claims explicit until then, and verify
-      TLS/HSTS/SSE on a public host only when one is available.
+- [x] (2026-12-26) Exercise a real relay upstream after the user added
+      `GEMINI_API_KEY` to untracked `relay/.env`: local live verification passed
+      (401 without token, real non-stream/SSE/images, device loopback Chat with
+      saved token, aggregate-only logs, device data restored); verify
+      TLS/HSTS/SSE on a public host when one is available, and optionally test
+      on-device vision through the relay and UI wrong/missing-token copy.
 - [ ] Complete system-camera capture/return verification (system camera launched;
       shutter review did not return a bitmap during the test). Live CameraX frame
       capture itself is now device-verified through the vision consent card.
-- [ ] Exercise approved cloud-vision uploads for an attached image and a Live
-      camera frame on a device, and verify real relay upstream image forwarding
-      (completed 2026-12-20 for direct Gemini camera frame and attachment;
-      screen-screenshot approval was device-verified on 2026-12-19;
-      JVM/MockWebServer payload tests and relay mock validation pass; only real
-      relay upstream with images remains open).
+- [x] (2026-12-26) Exercise approved cloud-vision uploads for an attached image
+      and a Live camera frame on a device, and verify real relay upstream image
+      forwarding (direct Gemini camera frame and attachment completed
+      2026-12-20; screen-screenshot approval device-verified 2026-12-19; host
+      real relay `inline_data` image forwarding live-verified 2026-12-26;
+      JVM/MockWebServer payload tests and relay mock validation pass; on-device
+      vision through the relay remains unverified).
 
 ## P1 — product gaps
 

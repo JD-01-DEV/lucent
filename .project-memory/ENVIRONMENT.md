@@ -225,9 +225,20 @@ Device-testing notes:
   APK installed, all 47 instrumented tests run via per-class `am instrument`
   with wake word off, then test APK uninstalled; Accessibility off
   (`accessibility_enabled=0`); wake word off; microphone/camera/notification
-  permissions granted; TTS unchanged. No device UI token-entry pass was run
-  (JVM/MockWebServer/instrumented-tested); no relay `.env` secret was read
-  into app storage or logs.
+  permissions granted; TTS unchanged.
+- Device state after the 2026-12-26 live relay pass: pre-test app data backed
+  up with `run-as … tar` (encrypted files only) and sha256-recorded; Settings
+  switched to Self-hosted relay with allow-insecure-HTTP on, origin
+  `http://127.0.0.1:8787` and the token pasted into the masked field (never
+  dumped in UI XML), saved; `adb reverse tcp:8787 tcp:8787`; a Chat turn got a
+  real Gemini reply via the loopback relay (“Cloud via relay”). Afterward app
+  stopped, files restored from the tar backup (sha256 of `activity.enc`,
+  `chats.enc`, `privacy-settings.enc` equal pre-test; relaunch showed Google
+  Gemini direct with saved key and cloud on), `adb reverse --remove-all`, relay
+  stopped, temp verification files deleted. Accessibility off, wake word off,
+  mic/camera/notification granted. Relay log, `logcat -d` and raw
+  `privacy-settings.enc` scans found no token, `Authorization` or `Bearer`
+  bytes. No relay `.env` secret was printed, committed or left in app data.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -279,10 +290,20 @@ for normal development.
   limiting per hashed client (`429` + `Retry-After`, bad auth counted), proxy
   trust gating, global/per-client concurrency caps, Live WebSocket auth/caps/
   discard, CLI fail-closed startup and log assertions (no token/key/prompt/
-  image/IP). `relay/.env` was prepared untracked mode 0600 with a generated
-  token (not printed) and placeholder `GEMINI_API_KEY`; a real upstream call
-  has not been made. `relay/deploy/` holds Caddy/nginx/systemd examples; no
-  public TLS deployment was run.
+  image/IP). `relay/.env` is untracked mode 0600 with a generated token (not
+  printed); the user later pasted a real `GEMINI_API_KEY` locally and it was
+  live-verified on 2026-12-26 with `npm run start:env`: `/health` returned
+  `mock:false`/`authRequired:true`; no auth → `401`; real Gemini chat → `200`
+  (`mock:false`, model `gemini-3.5-flash-lite`, answered `relay-ok`); real SSE
+  → `200 text/event-stream` (3 frames, 2 text deltas, final `done:true`/
+  `mock:false`); real `inline_data` image request with an in-memory neutral
+  32×32 blue PNG → `200` answered “Blue”; aggregate log held only startup
+  lines plus route/status/duration and rejection reason, with no token/key/
+  prompt/image/header/IP/`googleapis` matches. On-device loopback Chat through
+  the relay returned `OK` badged “Cloud via relay” (`relay` logged `route=chat
+  status=200 durationMs=1234`); relay log, logcat and raw settings scans clean;
+  data restored. `relay/deploy/` holds Caddy/nginx/systemd examples; no public
+  TLS deployment was run.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
   local data. Instead, all **47 instrumented tests** passed on the RMX5250 via
   explicit `am instrument` per class on 2026-12-26 with wake word off across 8

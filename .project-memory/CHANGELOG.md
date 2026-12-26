@@ -945,8 +945,9 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   `relay/deploy/Caddyfile`, `relay/deploy/nginx.conf` and
   `relay/deploy/lucent-relay.service` add TLS/HSTS/no-buffering proxy and
   hardened systemd examples. Untracked `relay/.env` was created mode 0600 with
-  a generated `RELAY_AUTH_TOKEN` (not printed) and placeholder
-  `GEMINI_API_KEY`, awaiting the user to paste the real key locally.
+  a generated `RELAY_AUTH_TOKEN` (never printed) and a placeholder
+  `GEMINI_API_KEY`; the user later added a real key to that local file only
+  (never printed or committed).
 - **Tests:** new `relay/test/relay.test.mjs` with `npm test` (`node --test`) —
   **17 Node tests** pass against a fake local Gemini upstream and a real `ws`
   client (config fail-closed, health, auth rejections, validation/body/image
@@ -961,7 +962,26 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   off. Offline `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`
   (231) and `lintDebug` (0 errors, 6 existing warnings) pass. Test APK
   uninstalled; original app data preserved (cloud on, Gemini direct key,
-  chats/activity), Accessibility off, wake word off, mic/camera granted. No
-  device UI token-entry pass and no real relay upstream/public-TLS run yet.
-  Relay server-side testing is no longer deferred (Node suite passes with a
-  fake upstream); it remains pending from the user's key.
+  chats/activity), Accessibility off, wake word off, mic/camera granted.
+- **Live relay verification (later on 2026-12-26):** after the user pasted a
+  real `GEMINI_API_KEY` into untracked `relay/.env`, `npm run start:env` bound
+  `127.0.0.1:8787` and `/health` returned `mock:false`/`authRequired:true`.
+  Host-side checks passed: no auth → `401`; real Gemini non-stream → `200`
+  (`mock:false`, model `gemini-3.5-flash-lite`, answered `relay-ok`); real SSE
+  → `200 text/event-stream` (3 frames, 2 text deltas, final `done:true`); real
+  `inline_data` image request with a neutral in-memory 32×32 blue PNG → `200`
+  answered “Blue”. Relay log lines were aggregate-only and contained no token,
+  API key, prompt marker, image data, Authorization header, upstream URL or
+  client IP. On the RMX5250 (Android 16), with `adb reverse tcp:8787 tcp:8787`,
+  allow-insecure-HTTP on for loopback, origin `http://127.0.0.1:8787` and the
+  token saved through the masked **Relay access token** field, **Save relay**
+  confirmed “A relay token is saved…” and a Chat turn returned a real Gemini
+  reply badged “Cloud via relay” (`gemini-3.5-flash-lite`). Scans of the relay
+  log, `logcat -d` and raw `privacy-settings.enc` found no token,
+  `Authorization` or `Bearer` bytes. Device files were then restored
+  byte-for-byte from the pre-test tar backup (sha256 of `activity.enc`,
+  `chats.enc` and `privacy-settings.enc` matched; relaunch showed Google Gemini
+  direct with saved key and cloud on), `adb reverse --remove-all`, relay
+  stopped and temp files deleted. Not yet verified: on-device vision through
+  the relay, a device UI wrong/missing-token pass, and TLS/HSTS/SSE on a real
+  public hostname.

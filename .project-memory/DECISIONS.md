@@ -1081,8 +1081,10 @@ date, status, context, decision and consequences.
 
 - Date: 2026-12-26
 - Status: accepted (17 Node tests, 231 JVM tests, 47 instrumented tests and
-  lint pass; real Gemini upstream and a public TLS host are pending the user's
-  `GEMINI_API_KEY` in untracked `relay/.env` and a hostname)
+  lint pass; live-verified locally on 2026-12-26 against real Gemini
+  non-stream/SSE/image and a device loopback Chat with the saved token; public
+  TLS host, on-device vision through the relay and a device wrong-token UI pass
+  remain pending)
 - Context: the reference relay had no authentication, rate limiting or
   concurrency controls, and the Android client knew only the relay origin. A
   self-hosted operator needs a simple way to keep the relay from being an open
@@ -1126,9 +1128,9 @@ date, status, context, decision and consequences.
   - **Deployment and secrets:** `relay/deploy/Caddyfile`, `nginx.conf` and
     `lucent-relay.service` provide TLS 1.2+/HSTS, streaming SSE, overwritten
     `X-Forwarded-For`, body caps, no request buffering and hardened systemd
-    defaults. `.env` stays gitignored; untracked `relay/.env` is prepared mode
-    0600 with a generated token (never printed) and placeholder key for the
-    user to fill locally.
+    defaults. `.env` stays gitignored; untracked `relay/.env` is mode 0600 with
+    a generated token (never printed) and the user's real `GEMINI_API_KEY`
+    added locally (never printed or committed).
 - Why: a shared bearer token is the smallest fail-closed control that prevents
   anonymous use of the relay; hashed in-memory counters and concurrency caps
   resist abuse without retaining client identities; header-only encrypted token
@@ -1136,10 +1138,15 @@ date, status, context, decision and consequences.
   URLs, logs, chat history or the repository.
 - Consequence: tests now total 17 Node, 231 JVM and 47 instrumented across 8
   classes; offline assemble/assembleAndroidTest/testDebugUnitTest/lint pass (0
-  errors, 6 existing warnings). Real relay upstream/device requests, TLS on a
-  public hostname and a device UI token-entry pass remain unverified. Residual
-  risk: the shared token is one credential for all clients (no per-device
-  identity/attestation or per-client revocation beyond rotation), and the
-  operator’s proxy logs must be configured to omit Authorization headers and
-  full IPs. Relay server-side testing is no longer deferred: the Node suite
-  passes against a fake upstream.
+  errors, 6 existing warnings). Live-verified locally on 2026-12-26: unauthorized
+  401, real Gemini non-stream/SSE/`inline_data` image requests, aggregate-only
+  log scan clean, and a device Chat through `adb reverse` with the saved token
+  returned a real reply; relay log/logcat/raw settings scans found no token/key/
+  prompt/image/header, and device data was restored byte-for-byte. TLS on a
+  public hostname, on-device vision through the relay and a device UI
+  wrong/missing-token pass remain unverified. Residual risk: the shared token is
+  one credential for all clients (no per-device identity/attestation or
+  per-client revocation beyond rotation), and the operator’s proxy logs must be
+  configured to omit Authorization headers and full IPs. Relay server-side
+  testing is no longer deferred: the Node suite passes against a fake upstream
+  and the real upstream has been exercised locally.

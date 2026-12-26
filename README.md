@@ -29,8 +29,10 @@ explicit, revocable exception.
 > assistant sheet, optional “over other apps” presentation, the floating Live
 > voice surface, and the on-device Digital Assistant (app launch, reminders,
 > alarms, timers and the Android assistant role). Feature parity with Gemini is
-> not claimed. The reference relay validates and forwards images in
-> code/mock mode but is mock-only upstream until a server key is set; there is no
+> not claimed. The reference relay requires a shared bearer token and stays
+> mock-only upstream until a server key is set; with a local key it has been
+> live-verified (non-stream, SSE and `inline_data` image forwarding) and device
+> chat through a loopback relay with the encrypted token works. There is no
 > on-device vision model, real Gemini Live audio bridge, Gemini Nano, AISeal,
 > third-party OAuth integration, or screen touch/scroll/pinch automation. See
 > `.project-memory/PROJECT_STATE.md` before relying on anything.
@@ -61,7 +63,9 @@ explicit, revocable exception.
   custom endpoints keep manual model entry. Direct Gemini output, the model
   picker, Markdown rendering and real approved vision (screen screenshot, Live
   camera frame and encrypted attachment) are device-verified; the reference
-  relay is mock-only upstream until a server-side API key is configured.
+  relay requires a shared bearer token and is mock-only upstream until a
+  server-side API key is configured (real upstream non-stream/SSE/image
+  forwarding and device auth chat were live-verified locally on 2026-12-26).
 - Before the first optional cloud request in Chat, the Digital Assistant or
   Live, a one-time disclosure card names the active destination (relay host or
   direct provider), what is sent and retention. Only an explicit on-screen

@@ -41,9 +41,12 @@ requires a shared bearer token (fail-closed startup, `/health` unauthenticated),
 enforces per-client rate/concurrency limits and logs only aggregate
 status/duration; the Android app stores the matching token encrypted on-device
 and sends it only as an `Authorization` header. TLS/proxy/systemd examples live
-in `relay/deploy/`, and `relay/.env` is prepared (untracked, 0600) awaiting the
-user's `GEMINI_API_KEY`. The relay remains mock-only upstream until that key is
-set. There is no on-device
+in `relay/deploy/`. The user added a real `GEMINI_API_KEY` to untracked
+`relay/.env` (0600, never printed), and the relay was live-verified on
+2026-12-26 against real Gemini (unauthenticated 401, non-stream, SSE and
+`inline_data` image requests, aggregate-only logs) plus a device chat through
+the loopback relay with the saved encrypted token. The repo still defaults to
+mock mode until a server key is configured. There is no on-device
 vision model, Gemini Nano, AISeal, third-party OAuth integration, screen
 touch/scroll/pinch automation, or direct Wi-Fi/Bluetooth/etc. toggle.
 
@@ -247,10 +250,36 @@ RMX5250 (Android 16) via explicit per-class `am instrument` with wake word off,
 including the new `DataLifecycleInstrumentedTest.relayTokenIsEncryptedAtRestAndSurvivesReload`.
 Test APK uninstalled afterward; original app data preserved (cloud on, Gemini
 direct key, chats/activity), Accessibility off, wake word off, mic/camera
-granted. Not yet verified: a real Gemini relay upstream/device run (waiting for
-the user to paste `GEMINI_API_KEY` into untracked `relay/.env`) and TLS on a
-real public hostname (deployment examples only). Relay `.env` secrets were
-never logged or committed.
+granted.
+
+Live relay verification (2026-12-26, after the user pasted a real
+`GEMINI_API_KEY` into untracked `relay/.env`): `npm run start:env` bound
+`127.0.0.1:8787`, `/health` returned `mock:false`/`authRequired:true`, and
+host-side requests with the generated token produced `401` without auth, a real
+non-stream Gemini `200` reply, a real SSE stream (`text/event-stream`, text
+deltas + `done`, `mock:false`) and a real `inline_data` image request (neutral
+in-memory 32×32 blue PNG answered “Blue”). The relay log held only aggregate
+`route`/`status`/`durationMs` lines and rejection reason; scans found no token,
+API key, prompt marker, image data, Authorization header, `googleapis` URL or
+client IP in request log lines. On the RMX5250 (Android 16), with
+`adb reverse tcp:8787 tcp:8787`, **Allow insecure HTTP** enabled for the
+loopback test, origin `http://127.0.0.1:8787` and the token pasted into the
+masked **Relay access token** field, **Save relay** showed “A relay token is
+saved…” and a new Chat turn returned the real relay reply badged “Cloud via
+relay” with model `gemini-3.5-flash-lite` (no first-cloud/vision consent card
+because the restored data already had the disclosure acknowledged). Scans of
+the relay log, `logcat -d` and raw `privacy-settings.enc` found no token,
+`Authorization` or `Bearer` bytes. Device data was then restored exactly from
+the pre-test tar backup (sha256 of `activity.enc`, `chats.enc` and
+`privacy-settings.enc` match pre-test; original Google Gemini direct provider
+with saved key and cloud on; relay token/insecure-HTTP changes gone),
+`adb reverse --remove-all` was run, the relay was stopped and temporary files
+were deleted. Still unverified: on-device vision through the relay (host-side
+real image forwarding and direct-Gemini device vision are verified separately),
+a public TLS/HSTS/SSE reverse-proxy deployment on a real hostname
+(`relay/deploy/` examples only), and a device UI pass for wrong/missing-token
+copy (JVM/MockWebServer-tested). Relay `.env` secrets were never logged or
+committed.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
@@ -680,9 +709,11 @@ green JVM build.
   client chat; 16/2 live), aggregate-only logs, loopback default bind and
   `RELAY_TRUST_PROXY` opt-in are implemented and covered by 17 Node tests with a
   fake upstream (2026-12-26); `relay/deploy/` has Caddy/nginx/systemd examples.
-  `relay/.env` is prepared untracked awaiting the user's real `GEMINI_API_KEY`;
-  real upstream image/stream forwarding and public TLS deployment remain
-  unverified.
+  With the user's real key in untracked `relay/.env`, real Gemini non-stream,
+  SSE streaming and `inline_data` image forwarding plus a device chat through
+  `adb reverse` with the encrypted token were live-verified on 2026-12-26.
+  Public TLS deployment, on-device vision through the relay and a device
+  UI wrong/missing-token pass remain unverified.
 - Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
 - Opt-in “Hey Lucent” wake word (off by default): encrypted `wakeWordEnabled`,
@@ -1228,21 +1259,21 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Overlay on constrained devices:** some OEMs may additionally gate
   `TYPE_APPLICATION_OVERLAY`; without the grant Lucent falls back in-app.
 - **Production relay:** bearer auth, rate limiting and TLS deployment examples
-  are built and fake-upstream tested, but no real Gemini relay request or
-  public-host TLS deployment has been run; the user's server key is pending in
-  untracked `relay/.env`, and the shared token is one credential for all clients
-  (no per-device identity/attestation).
+  are built and tested; real Gemini relay non-stream/SSE/image requests and a
+  device chat through the loopback relay were live-verified locally on
+  2026-12-26 using the user's key in untracked `relay/.env`. A public-host
+  TLS/HSTS/SSE deployment, device vision through the relay and per-device
+  identity/attestation remain open; the shared token is one credential for all
+  clients.
 
 ## Next move
 
-1. When the user has pasted `GEMINI_API_KEY` into untracked `relay/.env`,
-   start the relay (`npm run start:env`), confirm `/health` reports mock=false,
-   and run an approved device request through `adb reverse tcp:8787 tcp:8787`
-   using the saved relay token and explicit insecure-HTTP loopback setting;
-   then restore the device's prior direct-Gemini settings. Real relay image
-   forwarding/streaming and a public HTTPS reverse-proxy deployment on a real
-   hostname remain unverified (approved vision payloads are device-verified
-   with direct Gemini; Node tests cover fake-upstream image/SSE).
+1. Deploy `relay/deploy/` examples on a real public hostname when available and
+   verify TLS/HSTS/SSE streaming plus aggregate-only proxy logs; optionally run
+   an approved on-device vision request through the loopback relay (host-side
+   real image forwarding and direct-Gemini device vision are verified
+   separately) and a UI pass for wrong/missing-token copy. Keep `relay/.env`
+   untracked and rotate `RELAY_AUTH_TOKEN` if exposed.
 2. Residual wake-word checks: measure false-accept rate in real noise, verify
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose

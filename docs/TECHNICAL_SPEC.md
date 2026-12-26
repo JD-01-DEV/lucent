@@ -771,8 +771,14 @@ reason), never prompts, images, tokens, API keys, Authorization headers or full
 IPs. In relay mode the Gemini API key exists only in the server environment; the
 client knows only the HTTPS origin and the encrypted shared access token. The
 relay mock validates requests and accepts images but calls no model without a
-server key; a real relay upstream (including image forwarding) is covered only
-by the fake-upstream Node tests and remains unverified on device.
+server key. With an operator-supplied server key in untracked `relay/.env`, the
+relay CLI was live-verified on 2026-12-26: unauthorized `401`, a real Gemini
+non-stream reply, real SSE streaming and a real `inline_data` image request
+passed, with no key, token, prompt or image in the aggregate logs. A device chat
+through `adb reverse tcp:8787 tcp:8787` with the saved encrypted token also
+returned a real reply badged “Cloud via relay” (on-device vision through the
+relay and a public TLS deployment remain unverified; direct-Gemini vision paths
+are device-verified separately).
 
 Client behavior: `resolveCloudTarget` requires a valid `relayAuthToken`;
 missing/invalid tokens block routing with a Settings pointer. `401/403` maps to
