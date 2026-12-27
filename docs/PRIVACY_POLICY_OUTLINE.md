@@ -204,7 +204,9 @@ local requirements.]`
   JPEG/PNG/WebP/GIF, valid base64, bounded size), request timeouts, generic
   errors, and aggregate-only logs (no prompts, image bytes, tokens, Authorization
   headers or full client IPs). TLS 1.2+ is terminated at the operator's reverse
-  proxy.
+  proxy; the reference Caddy deployment was verified with TLS 1.2/1.3, HSTS
+  and HTTP→HTTPS redirect on a private LAN test VM (public hostname
+  certificates remain operator-specific).
 - Residual risks: compromised device, malicious accessibility abuse, relay
   operator logs, upstream model-provider retention, and network metadata. An
   approved image leaves the device for the selected destination and is subject to

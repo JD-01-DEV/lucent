@@ -174,8 +174,20 @@ never sees it.
 - Keep the proxy body limit at least as strict as the relay's 6 MB cap.
 - Expose only `/health`, `/v1/chat` and `/v1/live`; return 404 elsewhere.
 - Restart on failure and monitor only aggregate status codes and latency.
+- Caddy `tls internal` is suitable only for a private/LAN test deployment that
+  trusts the local CA; use a real hostname with public DNS for automatic
+  publicly trusted certificates. Keep proxy access logging off or strip
+  Authorization headers and client IPs.
 - Relay operators are independent data controllers for upstream processing;
   publish a retention policy that matches actual infrastructure logs.
+
+The deployment was verified on 2026-12-27 on a separate Debian 13 LAN test VM
+(Node 20.19.2, Caddy 2.6.2 `tls internal`, hardened systemd unit, root-only
+0600 env file, key-only SSH, LAN-scoped ufw): HTTPS `/health`, 401s, real Gemini
+non-stream/SSE/`inline_data` image requests, TLS 1.2/1.3 (TLS 1.1 rejected),
+HSTS, HTTP→HTTPS 308 redirect, blocked external 8787/2019, and aggregate-only
+relay/Caddy logs with no token/key/prompt/header/upstream URL/client IP. A
+publicly trusted hostname certificate and phone HTTPS test remain unverified.
 
 ## Tests
 

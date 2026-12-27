@@ -1,6 +1,6 @@
 # Environment
 
-Last updated: 2026-12-24
+Last updated: 2026-12-27
 
 ## Workspace
 
@@ -108,6 +108,46 @@ Runtime checks performed on 2026-12-05 (mock mode, no upstream key):
 - `/v1/live` WebSocket handshake, start and stop — **passed**.
 - A unique prompt marker was absent from relay logs; request bodies are not
   logged.
+
+### Separate relay test-server VM (2026-12-27)
+
+A second VirtualBox guest on the same LAN is the relay test server; it is
+separate from this workspace guest because the workspace is NAT-only with no
+nested virtualization/cloud credentials.
+
+- OS: Debian GNU/Linux 13 (trixie) minimal, kernel 6.12 x86_64, 2 vCPU,
+  ~1.9 GiB RAM, ~17 GiB free disk.
+- Access: SSH key-only as `lucent` at port 22; keypair
+  `~/.ssh/lucent_relay_ed25519` (private, mode 0600, never print) and `.pub` on
+  the workspace host. Public key fingerprint
+  `SHA256:+ni6nWiRpy37y9SasRCSx4/MbQtx1mkW5Dngn/y51kk`. Passwordless sudo via
+  `/etc/sudoers.d/90-lucent`; SSH drop-in
+  `/etc/ssh/sshd_config.d/99-lucent-hardening.conf` disables password,
+  keyboard-interactive, root and X11 logins.
+- Firewall: `ufw` active, default deny incoming / allow outgoing, TCP 22/80/443
+  allowed only from the LAN `/24`; relay 8787 and Caddy admin 2019 are not
+  externally reachable.
+- Installed packages: `nodejs` 20.19.2, `caddy` 2.6.2, `openssl` 3.5.10,
+  `curl` 8.14.1, `ufw`. `npm` is not installed; the `ws` runtime is copied
+  from `relay/node_modules`.
+- Relay runtime: `/opt/lucent-relay` owned `root:lucent-relay` (dirs 750, files
+  640), no `.env`/tests; system user `lucent-relay`;
+  `/etc/systemd/system/lucent-relay.service` enabled and active, bound to
+  `127.0.0.1:8787`. Secrets are in root-only 0600 `/etc/lucent-relay.env`
+  (`PORT=8787`, `RELAY_HOST=127.0.0.1`, `RELAY_TRUST_PROXY=1`,
+  `GEMINI_MODEL=gemini-3.5-flash-lite`, `RELAY_AUTH_TOKEN`,
+  `GEMINI_API_KEY`); never copy or print these values. The server token was
+  generated fresh on the VM and differs from local `relay/.env`.
+- Reverse proxy: `/etc/caddy/Caddyfile` serves `https://<LAN-IP>` with
+  `tls internal` (Caddy local CA; LAN testing only), HSTS one year
+  `includeSubDomains`, `-Server`, 6 MB body cap, SSE-safe
+  `reverse_proxy 127.0.0.1:8787` (`flush_interval -1`), no access log; HTTP
+  port 80 redirects 308 to HTTPS. Caddy admin listens on `127.0.0.1:2019`.
+- Workspace temp CA copy used for verification was deleted; to verify again,
+  copy the Caddy root certificate from
+  `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` and pass
+  it via `--cacert` or `NODE_EXTRA_CA_CERTS`. Android devices will not trust
+  this local CA unless the user installs it (or a public certificate is used).
 
 ## Device testing
 
@@ -303,7 +343,22 @@ for normal development.
   the relay returned `OK` badged “Cloud via relay” (`relay` logged `route=chat
   status=200 durationMs=1234`); relay log, logcat and raw settings scans clean;
   data restored. `relay/deploy/` holds Caddy/nginx/systemd examples; no public
-  TLS deployment was run.
+  trusted-certificate deployment was run.
+- Relay test-VM HTTPS verification (2026-12-27): from this workspace trusting a
+  temporary copy of the VM's Caddy local root CA (deleted afterward): HTTPS
+  `/health` returned HTTP/2 200 with `Strict-Transport-Security:
+  max-age=31536000; includeSubDomains`, `mock:false`, `authRequired:true`; HTTP
+  port 80 returned 308 to HTTPS; TLS 1.2 and TLS 1.3 handshakes succeeded and
+  TLS 1.1 was rejected; missing and wrong bearer tokens returned 401 with
+  `WWW-Authenticate: Bearer`; real Gemini non-stream returned 200
+  (`mock:false`, `gemini-3.5-flash-lite`); real SSE returned 200
+  `text/event-stream` (3 frames, 2 text deltas, final `done:true`/
+  `mock:false`); a neutral in-memory 32×32 blue PNG `inline_data` request
+  returned 200 and answered “Blue”. Relay journal lines were aggregate-only;
+  Caddy journal had zero access-log lines; scans found no token, Gemini key,
+  prompt marker, `Authorization`/`Bearer`, upstream URL or client IP. External
+  ports 8787 and 2019 were blocked/filtered. No Android code changed; 2026-12-26
+  Gradle/device results remain current.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
   local data. Instead, all **47 instrumented tests** passed on the RMX5250 via
   explicit `am instrument` per class on 2026-12-26 with wake word off across 8

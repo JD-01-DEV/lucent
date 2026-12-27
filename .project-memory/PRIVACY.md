@@ -310,8 +310,14 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   ensure proxy logs omit Authorization headers and full IPs. Local live
   verification on 2026-12-26 confirmed that relay request logs, app logcat and
   the raw `privacy-settings.enc` file contained no token, API key,
-  Authorization/Bearer header, prompt marker or image data. TLS deployment
-  examples are provided but not yet verified on a public host.
+  Authorization/Bearer header, prompt marker or image data. A separate Debian
+  13 LAN test VM with Caddy internal TLS was verified on 2026-12-27: HTTPS
+  `/health`, 401s, real Gemini non-stream/SSE/image requests, TLS 1.2/1.3,
+  HSTS, HTTP→HTTPS redirect, key-only SSH, LAN-scoped ufw and aggregate-only
+  relay/Caddy logs (zero access-log lines; no token/key/prompt/header/upstream
+  URL/client IP found). Publicly trusted TLS on a real hostname, phone HTTPS
+  through the internal CA or a public cert, and on-device vision through the
+  relay remain unverified.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
 - Over-app screen capture hides Lucent's overlay for the explicit read. A user may
@@ -328,8 +334,9 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   approved image leaves the device for the selected provider/relay and is subject
   to that operator's retention; the app never archives the image in chat history.
   The relay's image validation/mock path is tested, and real host-side
-  `inline_data` forwarding to Gemini was live-verified locally on 2026-12-26;
-  an approved on-device image through the relay remains unverified. The
+  `inline_data` forwarding to Gemini was live-verified locally on 2026-12-26
+  and over HTTPS on the LAN test VM on 2026-12-27; an approved on-device image
+  through the relay remains unverified. The
   2026-12-19/2026-12-20 device passes approved
   real Gemini screen-screenshot, on-demand Live camera-frame and encrypted
   attachment uploads (**Send image once**) and a camera-frame **Keep local**

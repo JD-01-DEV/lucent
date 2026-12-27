@@ -985,3 +985,50 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   stopped and temp files deleted. Not yet verified: on-device vision through
   the relay, a device UI wrong/missing-token pass, and TLS/HSTS/SSE on a real
   public hostname.
+
+## 2026-12-27 — Dedicated LAN relay test VM with Caddy internal TLS
+
+- **Server VM setup:** a separate Debian 13 (trixie) minimal VirtualBox guest
+  (2 vCPU, ~2 GiB RAM, 20 GB disk) is the Lucent relay test server. `lucent`
+  has passwordless sudo; the agent SSH public key is installed in
+  `~/.ssh/authorized_keys` and the private key remains only at
+  `~/.ssh/lucent_relay_ed25519` in the workspace host (never printed or
+  committed). `/etc/ssh/sshd_config.d/99-lucent-hardening.conf` disables
+  password, keyboard-interactive, root and X11 logins; `sshd -t` passed and
+  `ssh` reloaded. `ufw` defaults to deny incoming / allow outgoing and allows
+  TCP 22/80/443 only from the LAN `/24`.
+- **Relay install:** APT installed Node 20.19.2, Caddy 2.6.2, OpenSSL, curl and
+  ufw (`npm` is absent; the `ws` module is copied with the runtime). A
+  `lucent-relay` system user owns the runtime group; the runtime files
+  (`server.mjs`, `package*.json`, `node_modules`, README, deploy) were copied
+  to `/opt/lucent-relay` as `root:lucent-relay` (dirs 750/files 640), excluding
+  `.env`, tests and secrets. `relay/deploy/lucent-relay.service` was installed
+  and enabled/running, listening only on `127.0.0.1:8787`. A root-only 0600
+  `/etc/lucent-relay.env` holds `PORT=8787`, `RELAY_HOST=127.0.0.1`,
+  `RELAY_TRUST_PROXY=1`, `GEMINI_MODEL=gemini-3.5-flash-lite`, a fresh
+  server-side 64-hex `RELAY_AUTH_TOKEN` generated via `crypto.randomBytes(32)`,
+  and the user's `GEMINI_API_KEY` transferred over SSH stdin from local
+  untracked `relay/.env` (neither secret printed; remote temp file removed).
+- **Caddy LAN TLS:** `/etc/caddy/Caddyfile` serves `https://<LAN-IP>` with
+  `tls internal` (Caddy local CA, LAN-test only), one-year HSTS with
+  `includeSubDomains`, `-Server`, a 6 MB request-body cap,
+  `reverse_proxy 127.0.0.1:8787` with `flush_interval -1`, and no access-log
+  directive. HTTP port 80 returns 308 to HTTPS; Caddy admin stays on
+  `127.0.0.1:2019`; external 8787 and 2019 were blocked/filtered.
+- **Verification from this workspace** (trusting a temporary copy of the Caddy
+  root CA that was deleted after): `/health` returned HTTP/2 200 with HSTS and
+  `mock:false`/`authRequired:true`; missing and wrong bearer tokens returned
+  401 with a Bearer challenge; real Gemini non-stream returned 200
+  (`gemini-3.5-flash-lite`, `mock:false`); real SSE returned 200
+  `text/event-stream` with text deltas and final `done`/`mock:false`; a neutral
+  in-memory 32×32 blue PNG `inline_data` request returned 200 and answered
+  “Blue”. TLS 1.2 and TLS 1.3 were accepted and TLS 1.1 rejected. Relay
+  journal entries were aggregate-only; Caddy journal had zero access-log lines;
+  scans found no token, API key, prompt marker, Authorization/Bearer text,
+  upstream URL or client IP. No Android source changed, so the prior
+  build/test/device results remain current.
+- **Remaining:** publicly trusted TLS on a real hostname, phone HTTPS test
+  (Android must trust the local CA for LAN internal TLS or use a public
+  certificate), approved on-device vision through the relay, and device UI
+  wrong/missing-token copy. The server token stays only in the server env file
+  and must never be printed or committed.

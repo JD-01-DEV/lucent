@@ -1150,3 +1150,50 @@ date, status, context, decision and consequences.
   configured to omit Authorization headers and full IPs. Relay server-side
   testing is no longer deferred: the Node suite passes against a fake upstream
   and the real upstream has been exercised locally.
+
+## D-056 — Dedicated LAN relay test VM with internal TLS for integration testing
+
+- Date: 2026-12-27
+- Status: accepted (deployed and host-verified over HTTPS on a separate Debian
+  13 VirtualBox guest; publicly trusted hostname certificate and phone HTTPS
+  test remain pending)
+- Context: the workspace itself runs inside a NAT-only Xubuntu VirtualBox guest
+  with no nested virtualization or cloud credentials, so a separate VM was
+  used as the relay server to test the deploy/systemd/Caddy path and TLS/SSE
+  behavior without exposing the relay or secrets to the public internet.
+- Decision:
+  - **Host isolation:** Debian 13 minimal VM, non-root `lucent` with
+    passwordless sudo, key-only SSH via a dedicated agent keypair (public key
+    installed on the VM; private key only in the workspace host, never
+    printed/committed), SSH drop-in disabling password/kbd-interactive/root/X11
+    logins, and `ufw` deny-incoming with TCP 22/80/443 allowed only from the
+    LAN `/24`.
+  - **Relay runtime:** Node 20.19.2 + Caddy 2.6.2 from Debian APT, dedicated
+    `lucent-relay` system user, runtime copied without `.env`/tests to
+    `/opt/lucent-relay` owned `root:lucent-relay`, `lucent-relay.service`
+    enabled on `127.0.0.1:8787`, and root-only 0600 `/etc/lucent-relay.env`
+    with a fresh server-side 64-hex `RELAY_AUTH_TOKEN`, loopback bind,
+    `RELAY_TRUST_PROXY=1`, the user's Gemini key transferred over SSH stdin,
+    and no secrets in repo/memory/docs.
+  - **LAN TLS:** Caddy `https://<LAN-IP>` with `tls internal` (local CA),
+    HSTS, `-Server`, 6 MB body cap, SSE-safe reverse proxy and no access log,
+    HTTP→HTTPS 308 redirect; loopback-only Caddy admin and firewalled
+    relay/admin ports. Internal TLS is explicitly a LAN-test configuration;
+    public deployment must replace it with a real hostname and publicly
+    trusted certificate.
+  - **Verification:** host-side HTTPS `/health`, 401s, real Gemini
+    non-stream/SSE/image forwarding, TLS 1.2/1.3 acceptance, TLS 1.1
+    rejection, and aggregate-only relay/proxy log scans pass. Android code is
+    unchanged; the prior 231 JVM / 17 Node / 47 instrumented / lint results
+    remain current.
+- Why: tests the actual reverse-proxy + systemd + firewall deployment while
+  keeping the relay private to the LAN and secrets out of chat, docs and git;
+  the internal CA avoids needing public DNS during integration testing.
+- Consequence: phone HTTPS over this proxy requires trusting the Caddy local
+  root CA on the device (or moving to a publicly trusted hostname). The
+  server token exists only in `/etc/lucent-relay.env`; the user reads it
+  locally on the VM to paste into Lucent and it is never printed in chat. Open
+  items: public trusted TLS, phone HTTPS, on-device vision through the relay,
+  and device wrong/missing-token UI copy. Residual risk: shared token remains
+  one credential for all clients; remove the agent key from the VM when the
+  test server is retired.

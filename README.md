@@ -31,8 +31,11 @@ explicit, revocable exception.
 > alarms, timers and the Android assistant role). Feature parity with Gemini is
 > not claimed. The reference relay requires a shared bearer token and stays
 > mock-only upstream until a server key is set; with a local key it has been
-> live-verified (non-stream, SSE and `inline_data` image forwarding) and device
-> chat through a loopback relay with the encrypted token works. There is no
+> live-verified (non-stream, SSE and `inline_data` image forwarding), was
+> HTTPS-verified over Caddy internal TLS on a separate LAN test VM (TLS
+> 1.2/1.3, HSTS, 401s, aggregate-only logs), and device chat through a loopback
+> relay with the encrypted token works. Publicly trusted TLS on a real hostname
+> and phone HTTPS through the test VM remain unverified. There is no
 > on-device vision model, real Gemini Live audio bridge, Gemini Nano, AISeal,
 > third-party OAuth integration, or screen touch/scroll/pinch automation. See
 > `.project-memory/PROJECT_STATE.md` before relying on anything.
@@ -65,7 +68,10 @@ explicit, revocable exception.
   camera frame and encrypted attachment) are device-verified; the reference
   relay requires a shared bearer token and is mock-only upstream until a
   server-side API key is configured (real upstream non-stream/SSE/image
-  forwarding and device auth chat were live-verified locally on 2026-12-26).
+  forwarding and device auth chat were live-verified locally on 2026-12-26,
+  and HTTPS/HSTS/TLS 1.2+1.3/SSE through Caddy internal TLS was verified on a
+  separate Debian LAN test VM on 2026-12-27; publicly trusted TLS and phone
+  HTTPS remain unverified).
 - Before the first optional cloud request in Chat, the Digital Assistant or
   Live, a one-time disclosure card names the active destination (relay host or
   direct provider), what is sent and retention. Only an explicit on-screen
@@ -393,7 +399,9 @@ The relay keeps its keys in its server environment and refuses to start without 
 `/v1/chat` and `/v1/live` require `Authorization: Bearer <token>`, are rate
 limited and concurrency-capped, and log only aggregate route/status/duration;
 `/health` stays unauthenticated. TLS termination belongs at a reverse proxy
-(examples in `relay/deploy/`), and the relay binds `127.0.0.1` by default.
+(examples in `relay/deploy/`), and the relay binds `127.0.0.1` by default. For
+LAN-only testing, Caddy's `tls internal` works with a local CA but phones must
+install that CA; use a real hostname for a publicly trusted certificate.
 
 In **Settings → Cloud AI**, enter the relay origin and the matching **Relay
 access token**. The token is stored AES-256-GCM encrypted on-device, sent only as

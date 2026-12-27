@@ -1,6 +1,6 @@
 # Project State
 
-Last updated: 2026-12-26
+Last updated: 2026-12-27
 
 ## One-line status
 
@@ -45,7 +45,14 @@ in `relay/deploy/`. The user added a real `GEMINI_API_KEY` to untracked
 `relay/.env` (0600, never printed), and the relay was live-verified on
 2026-12-26 against real Gemini (unauthenticated 401, non-stream, SSE and
 `inline_data` image requests, aggregate-only logs) plus a device chat through
-the loopback relay with the saved encrypted token. The repo still defaults to
+the loopback relay with the saved encrypted token. On 2026-12-27 a separate
+Debian 13 minimal LAN test VM was configured as a relay server (key-only SSH,
+LAN-scoped ufw allowlist, Node 20.19.2, Caddy 2.6.2 internal TLS, hardened
+systemd, fresh server-side token); HTTPS `/health`, 401, real Gemini
+non-stream/SSE/image requests, TLS 1.2/1.3, HSTS, HTTP→HTTPS redirect and
+aggregate-only logs were verified from this workspace. A public trusted-cert
+hostname, phone HTTPS test and on-device vision through the relay remain
+unverified. The repo still defaults to
 mock mode until a server key is configured. There is no on-device
 vision model, Gemini Nano, AISeal, third-party OAuth integration, screen
 touch/scroll/pinch automation, or direct Wi-Fi/Bluetooth/etc. toggle.
@@ -276,10 +283,57 @@ with saved key and cloud on; relay token/insecure-HTTP changes gone),
 `adb reverse --remove-all` was run, the relay was stopped and temporary files
 were deleted. Still unverified: on-device vision through the relay (host-side
 real image forwarding and direct-Gemini device vision are verified separately),
-a public TLS/HSTS/SSE reverse-proxy deployment on a real hostname
-(`relay/deploy/` examples only), and a device UI pass for wrong/missing-token
-copy (JVM/MockWebServer-tested). Relay `.env` secrets were never logged or
-committed.
+a public trusted-certificate TLS/HSTS/SSE deployment on a real hostname, and a
+device UI pass for wrong/missing-token copy (JVM/MockWebServer-tested). Relay
+`.env` secrets were never logged or committed.
+
+The 2026-12-27 relay test-VM deployment set up a dedicated VirtualBox guest
+chosen by the user as the separate test server: Debian GNU/Linux 13 (trixie)
+minimal, 2 vCPU, ~2 GiB RAM, 20 GB disk, non-root `lucent` with passwordless
+sudo. The agent SSH public key was installed in `lucent`'s
+`~/.ssh/authorized_keys`; the matching private key stays only in the workspace
+host's `~/.ssh/lucent_relay_ed25519` (mode 0600, never printed or committed).
+SSH hardening drop-in `/etc/ssh/sshd_config.d/99-lucent-hardening.conf` disables
+password, keyboard-interactive, root and X11 logins and keeps key-only access;
+`sshd -t` passed and `ssh` reloaded. `ufw` was installed and enabled with
+default deny incoming, allow outgoing, and TCP 22/80/443 allowed only from the
+LAN `/24`. APT installed `nodejs` 20.19.2, `caddy` 2.6.2, `openssl`, `curl` and
+`ufw` (`npm` is not installed on the server; the `ws` module is copied with the
+runtime). A dedicated `lucent-relay` system user was created; `server.mjs`,
+`package.json`, `package-lock.json` and `node_modules` (`ws`) were copied to
+`/opt/lucent-relay` owned `root:lucent-relay` with group read-only permissions
+(no `.env`, tests or secrets copied). `relay/deploy/lucent-relay.service` was
+installed to `/etc/systemd/system/` and enabled/running; the relay listens only
+on `127.0.0.1:8787`. A root-only 0600 `/etc/lucent-relay.env` contains
+`PORT=8787`, `RELAY_HOST=127.0.0.1`, `RELAY_TRUST_PROXY=1`,
+`GEMINI_MODEL=gemini-3.5-flash-lite`, a fresh 64-hex server-side
+`RELAY_AUTH_TOKEN` generated with `crypto.randomBytes(32)` (never printed), and
+the user's `GEMINI_API_KEY` transferred over SSH stdin from local untracked
+`relay/.env` (never printed; remote temp file removed). `/etc/caddy/Caddyfile`
+serves `https://<LAN-IP>` with `tls internal` (Caddy local CA; LAN-test only —
+use a real hostname for a public cert), a one-year HSTS header with
+`includeSubDomains`, `-Server`, 6 MB request-body cap, `reverse_proxy
+127.0.0.1:8787` with `flush_interval -1`, and no access-log directive; HTTP port
+80 redirects 308 to HTTPS and Caddy admin stays on `127.0.0.1:2019`. External
+port 8787 and Caddy admin 2019 were blocked/filtered; port 443 and 22 reachable
+from the LAN. From this workspace, trusting the temporary Caddy root CA
+(copied over SSH and deleted afterward): `/health` returned HTTP/2 200 with HSTS
+and `mock:false`/`authRequired:true`; missing and wrong bearer tokens returned
+401 with a Bearer challenge; real Gemini non-stream returned 200 with
+`mock:false` (`gemini-3.5-flash-lite`); real SSE returned 200
+`text/event-stream` with text deltas and final `done`/`mock:false`; a neutral
+in-memory 32×32 blue PNG `inline_data` request returned 200 and answered
+“Blue”. TLS 1.2 and TLS 1.3 accepted, TLS 1.1 rejected. Relay journal entries
+were aggregate-only (`route`/`status`/`durationMs` and rejection reason); Caddy
+journal had zero access-log lines; scans found no token, Gemini key, prompt
+marker, Authorization/Bearer text, upstream URL or client IP. No Android code
+changed, so the 2026-12-26 Gradle/device results still stand. Still unverified:
+a publicly trusted TLS hostname/certificate, phone HTTPS through this LAN
+internal-TLS proxy (Android requires trusting the local CA or a public cert),
+on-device vision through the relay, and device UI wrong/missing-token copy. The
+relay token is stored only on the server (and not in repo/memory); it can be
+read locally on the VM for entry into the app and must never be printed in chat
+or committed.
 
 The 2026-12-18 wake-word device pass verified the opt-in “Hey Lucent” flow on
 the RMX5250 and fixed a gate/teardown race found during that pass.
@@ -711,9 +765,11 @@ green JVM build.
   fake upstream (2026-12-26); `relay/deploy/` has Caddy/nginx/systemd examples.
   With the user's real key in untracked `relay/.env`, real Gemini non-stream,
   SSE streaming and `inline_data` image forwarding plus a device chat through
-  `adb reverse` with the encrypted token were live-verified on 2026-12-26.
-  Public TLS deployment, on-device vision through the relay and a device
-  UI wrong/missing-token pass remain unverified.
+  `adb reverse` with the encrypted token were live-verified on 2026-12-26. A
+  separate Debian 13 LAN test VM with Caddy internal TLS verified HTTPS/HSTS/
+  TLS1.2+1.3/SSE/image forwarding and aggregate-only logs on 2026-12-27.
+  Public trusted-certificate TLS deployment, on-device vision through the relay
+  and a device UI wrong/missing-token pass remain unverified.
 - Retention cutoff uses a tested UTC calendar-month helper. This fixes a real
   device startup crash caused by `Instant.minus(..., MONTHS)`.
 - Opt-in “Hey Lucent” wake word (off by default): encrypted `wakeWordEnabled`,
@@ -1261,19 +1317,23 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 - **Production relay:** bearer auth, rate limiting and TLS deployment examples
   are built and tested; real Gemini relay non-stream/SSE/image requests and a
   device chat through the loopback relay were live-verified locally on
-  2026-12-26 using the user's key in untracked `relay/.env`. A public-host
-  TLS/HSTS/SSE deployment, device vision through the relay and per-device
-  identity/attestation remain open; the shared token is one credential for all
-  clients.
+  2026-12-26 using the user's key in untracked `relay/.env`; a separate
+  Debian 13 LAN test VM was configured on 2026-12-27 and verified over
+  Caddy internal TLS (HTTPS/HSTS/TLS 1.2+1.3/SSE/image forwarding,
+  aggregate-only logs, key-only SSH, LAN-scoped ufw). A publicly trusted TLS
+  hostname/certificate, phone HTTPS test, on-device vision through the relay
+  and per-device identity/attestation remain open; the shared token is one
+  credential for all clients.
 
 ## Next move
 
-1. Deploy `relay/deploy/` examples on a real public hostname when available and
-   verify TLS/HSTS/SSE streaming plus aggregate-only proxy logs; optionally run
-   an approved on-device vision request through the loopback relay (host-side
-   real image forwarding and direct-Gemini device vision are verified
-   separately) and a UI pass for wrong/missing-token copy. Keep `relay/.env`
-   untracked and rotate `RELAY_AUTH_TOKEN` if exposed.
+1. On the deployed LAN test VM, either trust its Caddy root CA on the RMX5250
+   for an internal-HTTPS phone test or point a real hostname at a reachable
+   host for a publicly trusted certificate; verify phone HTTPS chat (and
+   optionally approved on-device vision through the relay) plus a UI pass for
+   wrong/missing-token copy. Keep the server `/etc/lucent-relay.env` and local
+   `relay/.env` untracked and never print secrets; rotate `RELAY_AUTH_TOKEN` if
+   exposed.
 2. Residual wake-word checks: measure false-accept rate in real noise, verify
    live-call pausing on a device if a safe test call is permitted (policy-tested
    only so far), and exercise successful on-device wake STT on a device whose
@@ -1289,9 +1349,9 @@ direct key (`gemini-3.5-flash-lite`) and cloud assistance enabled:
 5. Exercise OpenAI and Anthropic direct modes with real keys when available
    (Gemini and OpenRouter are verified; mock/SSE/image payload paths cover the
    rest).
-6. Deploy `relay/deploy/` examples on a real public hostname when available and
+6. Obtain a publicly trusted certificate on a real hostname when available and
    confirm HTTPS/HSTS/SSE streaming plus aggregate-only proxy logs; keep the
-   shared token rotated and never logged.
+   shared server token rotated, out of docs/chat, and never logged.
 7. Decide whether general (non-sensitive) cloud turns should also require
    per-request consent; keep the sensitive-only model unless deliberately changed.
 8. Deferred: localization/45+ languages, on-device vision, AISeal/Nano SDKs,

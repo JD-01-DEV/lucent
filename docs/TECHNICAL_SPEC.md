@@ -40,7 +40,7 @@ Min SDK: 29 · Target/compile SDK: 35 · Kotlin 2.0.21 · Compose Material 3
 | Area | Alpha status | Notes |
 |---|---|---|
 | Text chat | Implemented, device-verified | Local demo/extractive replies; encrypted history. History-sheet conversation actions rename, export (passphrase-encrypted `.lucent` file by default via Android’s Save-to picker, or Markdown/JSON/plain text with an unencrypted-copy warning and in-memory share sheet), import encrypted conversation (system file picker, local passphrase, preview) and delete; per-message Delete in Chat removes orphaned encrypted attachments. Assistant text renders a bounded Markdown subset (tables, lists, code, quotes, emphasis and HTTPS links) without fetching remote images. |
-| Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin and a valid relay access token (stored encrypted on-device, sent only as `Authorization: Bearer`); direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay is mock-mode by default and was verified live only against a fake upstream in its Node tests. |
+| Cloud answers | Implemented via relay or direct provider | Requires user opt-in, an explicit one-time first-cloud disclosure before the first optional request leaves the device, and per-request consent for sensitive content. Relay mode needs an HTTPS origin and a valid relay access token (stored encrypted on-device, sent only as `Authorization: Bearer`); direct mode stores the provider key encrypted on-device. Built-in providers use a curated model dropdown; custom endpoints keep manual model entry. HTTPS is the default; an explicit off-by-default setting allows HTTP for a trusted local model or relay. Real Gemini output, Markdown rendering and the model picker are device-verified; the reference relay is mock-mode by default without a server key and has been live-verified against real Gemini locally (2026-12-26) and over HTTPS/HSTS through Caddy internal TLS on a separate Debian LAN test VM (2026-12-27). |
 | Voice dictation | Implemented, device-verified | Android's default `SpeechRecognizer` behind the microphone consent ledger; the system service may use the network and nothing is stored by Lucent. |
 | Speech output | Implemented, device-verified | Android's default `TextToSpeech` engine. **Speak/Stop** is available on assistant replies, and a persistent **Auto-speak** toggle reads new replies aloud. Off by default; history is never replayed. |
 | Message tools | Implemented, device-verified | **Copy** and **Edit** under user prompts; **Copy** and **Speak/Stop** under assistant replies; Chat adds a confirmed **Delete** (Assistant omits it). Editing a prompt truncates later turns and resubmits. |
@@ -776,9 +776,16 @@ relay CLI was live-verified on 2026-12-26: unauthorized `401`, a real Gemini
 non-stream reply, real SSE streaming and a real `inline_data` image request
 passed, with no key, token, prompt or image in the aggregate logs. A device chat
 through `adb reverse tcp:8787 tcp:8787` with the saved encrypted token also
-returned a real reply badged “Cloud via relay” (on-device vision through the
-relay and a public TLS deployment remain unverified; direct-Gemini vision paths
-are device-verified separately).
+returned a real reply badged “Cloud via relay”. On 2026-12-27 a separate
+Debian 13 LAN test VM (Node 20.19.2, Caddy 2.6.2 with `tls internal`, hardened
+systemd unit, root-only 0600 env file, key-only SSH, LAN-scoped ufw) passed
+HTTPS `/health`, 401s, real Gemini non-stream/SSE/`inline_data` image requests,
+TLS 1.2/1.3 acceptance, TLS 1.1 rejection, HSTS, HTTP→HTTPS 308 redirect, and
+aggregate-only relay/Caddy logs with no token, key, prompt, header, upstream
+URL or client IP leakage; external 8787/2019 were blocked. On-device vision
+through the relay, phone HTTPS (requires trusting the local CA or a public
+certificate) and a publicly trusted hostname deployment remain unverified;
+direct-Gemini vision paths are device-verified separately.
 
 Client behavior: `resolveCloudTarget` requires a valid `relayAuthToken`;
 missing/invalid tokens block routing with a Settings pointer. `401/403` maps to

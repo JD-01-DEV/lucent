@@ -279,9 +279,13 @@ future. Keep this list ordered. Mark done with a date.
       user's real `GEMINI_API_KEY` added locally; live verification on
       2026-12-26 passed host-side real non-stream/SSE/`inline_data` image
       requests and a device Chat via `adb reverse` with the saved token. A
-      public TLS host, on-device vision through the relay, a device
-      wrong/missing-token UI pass and per-device identity/attestation remain
-      open; monitoring stays aggregate-log only.
+      separate Debian 13 LAN test VM with Caddy internal TLS was configured and
+      HTTPS-verified on 2026-12-27 (TLS 1.2/1.3, HSTS, 401s, real
+      non-stream/SSE/image, aggregate-only logs, key-only SSH, LAN ufw). A
+      publicly trusted TLS host, phone HTTPS through the internal CA/public
+      cert, on-device vision through the relay, a device wrong/missing-token UI
+      pass and per-device identity/attestation remain open; monitoring stays
+      aggregate-log only.
 - [x] (2026-12-23) Add an explicit cloud disclosure screen before the first
       optional request, with relay host/provider, transport, what-is-sent and
       retention statement. `InferenceRouter` gates every cloud path (Chat,
@@ -353,9 +357,19 @@ future. Keep this list ordered. Mark done with a date.
 - [x] (2026-12-26) Exercise a real relay upstream after the user added
       `GEMINI_API_KEY` to untracked `relay/.env`: local live verification passed
       (401 without token, real non-stream/SSE/images, device loopback Chat with
-      saved token, aggregate-only logs, device data restored); verify
-      TLS/HSTS/SSE on a public host when one is available, and optionally test
-      on-device vision through the relay and UI wrong/missing-token copy.
+      saved token, aggregate-only logs, device data restored).
+- [x] (2026-12-27) Deploy the relay + Caddy internal-TLS/systemd hardening on a
+      separate Debian 13 LAN test VM: key-only SSH, passwordless sudo, LAN-only
+      ufw allowlist, Node 20.19.2/Caddy 2.6.2, dedicated `lucent-relay` user,
+      root-only 0600 `/etc/lucent-relay.env` with a fresh server-side token and
+      transferred Gemini key (never printed), runtime at `/opt/lucent-relay`,
+      Caddy HTTPS with HSTS/6 MB cap/SSE proxy/no access log. Verified HTTPS
+      `/health`, 401s, real non-stream/SSE/`inline_data` image, TLS 1.2/1.3
+      (1.1 rejected), HTTP→HTTPS 308, external 8787/2019 blocked, and
+      aggregate-only logs with no secret/prompt/header/IP leakage. Still open:
+      publicly trusted TLS hostname/cert, phone HTTPS test (trust local CA or
+      use public cert), on-device vision through the relay, UI
+      wrong/missing-token copy.
 - [ ] Complete system-camera capture/return verification (system camera launched;
       shutter review did not return a bitmap during the test). Live CameraX frame
       capture itself is now device-verified through the vision consent card.
