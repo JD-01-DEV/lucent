@@ -146,8 +146,11 @@ nested virtualization/cloud credentials.
 - Workspace temp CA copy used for verification was deleted; to verify again,
   copy the Caddy root certificate from
   `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt` and pass
-  it via `--cacert` or `NODE_EXTRA_CA_CERTS`. Android devices will not trust
-  this local CA unless the user installs it (or a public certificate is used).
+  it via `--cacert` or `NODE_EXTRA_CA_CERTS`. Android ignores user-installed
+  CAs unless the app opts in, so a debug-only network security config
+  (`app/src/debug/`) now trusts user-installed CAs; release builds remain
+  system-CAs-only. The user installed this CA on the RMX5250 and phone HTTPS
+  relay chat was verified on 2026-12-27.
 
 ## Device testing
 
@@ -279,6 +282,15 @@ Device-testing notes:
   mic/camera/notification granted. Relay log, `logcat -d` and raw
   `privacy-settings.enc` scans found no token, `Authorization` or `Bearer`
   bytes. No relay `.env` secret was printed, committed or left in app data.
+- Device state after the 2026-12-27 phone HTTPS pass: the user had configured
+  `https://<LAN-IP>` + encrypted relay token and installed the Caddy local CA;
+  pre-test app data was backed up with `run-as … tar` and sha256-recorded. After
+  rebuilding with the debug-only network config and installing `-r`, a Chat
+  turn returned `relay-ok` badged “Cloud via relay”; app data was then restored
+  from the tar backup with identical sha256 for `activity.enc`, `chats.enc` and
+  `privacy-settings.enc` (user's relay origin/token config intact). The updated
+  debug APK remains installed; `/sdcard/window.xml` and workspace temp files
+  were removed and logcat cleared.
 
 The Android Emulator 37.3.10 and an API 35 AOSP ATD `x86_64` image are installed,
 but this host has **no `/dev/kvm` and no VMX/SVM CPU flag**. Under TCG software
@@ -290,6 +302,13 @@ for normal development.
 
 ## Verification results
 
+- **2026-12-27 re-verification after debug-only user-CA trust:**
+  `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest` (231 tests)
+  and `lintDebug` (0 errors, 6 existing warnings) passed offline.
+  `processReleaseMainManifest` confirmed the merged release manifest has no
+  `networkSecurityConfig`; debug manifest includes it. The 47 instrumented
+  tests were last run on 2026-12-26 and were not re-run after this
+  debug-manifest-only change.
 - `assembleDebug`: **passed** on 2026-12-26 after the relay-token changes
   (Gradle 8.10.2, JDK 17, SDK 35), debug APK ~104 MiB (~109 MB).
 - `assembleDebugAndroidTest`: **passed** on 2026-12-26.
@@ -357,8 +376,31 @@ for normal development.
   returned 200 and answered “Blue”. Relay journal lines were aggregate-only;
   Caddy journal had zero access-log lines; scans found no token, Gemini key,
   prompt marker, `Authorization`/`Bearer`, upstream URL or client IP. External
-  ports 8787 and 2019 were blocked/filtered. No Android code changed; 2026-12-26
-  Gradle/device results remain current.
+  ports 8787 and 2019 were blocked/filtered. No Android code changed for this
+  host-side verification; the later phone pass below added the debug-only
+  network config and re-ran Gradle.
+- Phone HTTPS relay chat verification (later on 2026-12-27): the user installed
+  the Caddy local root CA on the RMX5250 and saved the relay origin
+  `https://<LAN-IP>` and encrypted token in Lucent. The first live request
+  showed “Could not reach cloud relay” and Caddy/relay received nothing —
+  targetSdk 35 apps ignore user-installed CAs without a network security config.
+  Added `app/src/debug/AndroidManifest.xml` (`networkSecurityConfig`) and
+  `app/src/debug/res/xml/network_security_config.xml` (`system` + `user` trust
+  anchors, `cleartextTrafficPermitted="true"` matching the existing policy,
+  `tools:ignore="AcceptsUserCertificates,InsecureBaseConfiguration"` for the
+  debug-only config). Rebuilt offline (231 JVM tests, lint 0 errors/6 existing
+  warnings), installed with `adb install -r`, launched, typed a Chat prompt and
+  sent it: the reply was `relay-ok` badged “Cloud via relay”
+  (`gemini-3.5-flash-lite`), and the relay journal recorded an aggregate
+  `route=chat status=200 durationMs=...` line. Logcat, `privacy-settings.enc`,
+  relay journal and Caddy journal scans found no token, Gemini key, prompt
+  marker, Authorization/Bearer text or upstream URL; Caddy journal had zero
+  access-log lines. (Unrelated ColorOS `play.googleapis.com/generate_204` lines
+  exist in system logcat; Caddy startup journal includes its configured listen
+  address.) Device app data was restored byte-for-byte from the pre-test tar
+  backup (sha256 of `activity.enc`, `chats.enc`, `privacy-settings.enc` match
+  pre-test), the debug APK remains installed, temp files were deleted and
+  logcat cleared.
 - `connectedDebugAndroidTest` was **not used**: it uninstalls the app and wipes
   local data. Instead, all **47 instrumented tests** passed on the RMX5250 via
   explicit `am instrument` per class on 2026-12-26 with wake word off across 8

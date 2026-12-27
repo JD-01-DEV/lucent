@@ -232,7 +232,9 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   server, `/health` is unauthenticated metadata only; `/v1/chat` and `/v1/live`
   require bearer auth and are limited per hashed client key with bounded
   in-memory counters. Logs are aggregate-only (`route`, `status`,
-  `durationMs`, rejection reason).
+  `durationMs`, rejection reason). Android debug builds opt into a debug-only
+  network security config trusting user-installed CAs in addition to system CAs
+  for private LAN/internal-TLS testing; release builds trust system CAs only.
 - The legacy `WSS /v1/live` relay endpoint is unused by the app; voice uses
   Android's system speech services, which may have their own network behavior.
 - Direct mode (opt-in): `POST https://<provider>/...` to the selected
@@ -315,9 +317,15 @@ app-level mic/camera grants and from **Hands-free cloud sends**.
   `/health`, 401s, real Gemini non-stream/SSE/image requests, TLS 1.2/1.3,
   HSTS, HTTP→HTTPS redirect, key-only SSH, LAN-scoped ufw and aggregate-only
   relay/Caddy logs (zero access-log lines; no token/key/prompt/header/upstream
-  URL/client IP found). Publicly trusted TLS on a real hostname, phone HTTPS
-  through the internal CA or a public cert, and on-device vision through the
-  relay remain unverified.
+  URL/client IP found). Phone HTTPS relay chat through that internal CA was
+  verified on the RMX5250 on 2026-12-27 after adding debug-only trust for
+  user-installed CAs (release builds stay system-CAs-only); app logcat,
+  encrypted settings, relay journal and Caddy journal scans found no secret or
+  prompt/header leakage and no app-originated upstream URL (only unrelated
+  ColorOS system-logcat telemetry matched `googleapis`); device data was
+  restored byte-for-byte.
+  Publicly trusted TLS on a real hostname, on-device vision through the relay
+  and a device UI wrong/missing-token pass remain unverified.
 - Device compromise or a malicious enabled accessibility service is outside the
   threat model.
 - Over-app screen capture hides Lucent's overlay for the explicit read. A user may

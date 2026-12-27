@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: trust user-installed CA certificates so LAN test
+     proxies (for example Caddy `tls internal`) work after the user installs
+     the local root CA on the device. Release builds keep the platform default
+     (system CAs only) and do not trust user-added CAs. -->
+<network-security-config xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="AcceptsUserCertificates,InsecureBaseConfiguration">
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

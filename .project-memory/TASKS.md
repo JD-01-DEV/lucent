@@ -281,11 +281,13 @@ future. Keep this list ordered. Mark done with a date.
       requests and a device Chat via `adb reverse` with the saved token. A
       separate Debian 13 LAN test VM with Caddy internal TLS was configured and
       HTTPS-verified on 2026-12-27 (TLS 1.2/1.3, HSTS, 401s, real
-      non-stream/SSE/image, aggregate-only logs, key-only SSH, LAN ufw). A
-      publicly trusted TLS host, phone HTTPS through the internal CA/public
-      cert, on-device vision through the relay, a device wrong/missing-token UI
-      pass and per-device identity/attestation remain open; monitoring stays
-      aggregate-log only.
+      non-stream/SSE/image, aggregate-only logs, key-only SSH, LAN ufw). On
+      2026-12-27 phone HTTPS relay chat through the VM's Caddy internal CA was
+      also verified on the RMX5250 after adding a debug-only network security
+      config trusting user-installed CAs (release builds keep system CAs only).
+      A publicly trusted TLS host, on-device vision through the relay, a
+      device wrong/missing-token UI pass and per-device identity/attestation
+      remain open; monitoring stays aggregate-log only.
 - [x] (2026-12-23) Add an explicit cloud disclosure screen before the first
       optional request, with relay host/provider, transport, what-is-sent and
       retention statement. `InferenceRouter` gates every cloud path (Chat,
@@ -367,9 +369,29 @@ future. Keep this list ordered. Mark done with a date.
       `/health`, 401s, real non-stream/SSE/`inline_data` image, TLS 1.2/1.3
       (1.1 rejected), HTTP→HTTPS 308, external 8787/2019 blocked, and
       aggregate-only logs with no secret/prompt/header/IP leakage. Still open:
-      publicly trusted TLS hostname/cert, phone HTTPS test (trust local CA or
-      use public cert), on-device vision through the relay, UI
-      wrong/missing-token copy.
+      publicly trusted TLS hostname/cert, on-device vision through the relay,
+      UI wrong/missing-token copy (phone HTTPS over the internal CA verified
+      separately below).
+- [x] (2026-12-27) Verify phone HTTPS relay chat on the RMX5250 against the
+      Debian LAN test VM: the user installed Caddy's local root CA and entered
+      `https://<LAN-IP>` plus the encrypted relay token. The first attempt
+      failed before reaching relay because targetSdk 35 ignores user CAs without
+      a network security config; added `app/src/debug/AndroidManifest.xml` and
+      `app/src/debug/res/xml/network_security_config.xml` to trust system+user
+      CAs in debug builds only (release merged manifest has no config; system
+      CAs only), with intentional debug lint warnings scoped out. Offline
+      `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest` (231
+      tests) and `lintDebug` (0 errors, 6 existing warnings) pass on 2026-12-27;
+      the 47 instrumented tests were last run on 2026-12-26 (not re-run after
+      this debug-manifest-only change). Chat over HTTPS returned `relay-ok` badged
+      “Cloud via relay” (`gemini-3.5-flash-lite`, aggregate relay `status=200`);
+      app logcat, encrypted settings, relay journal and Caddy journal scans
+      found no token/key/prompt/Authorization/Bearer (only unrelated ColorOS
+      `play.googleapis.com` system-logcat telemetry matched `googleapis`), and
+      Caddy had zero access-log lines; device data was restored byte-for-byte from the
+      pre-test backup (debug APK remains installed), temp files deleted and
+      logcat cleared. Still open: publicly trusted hostname certificate,
+      on-device vision through the relay, wrong/missing-token UI copy.
 - [ ] Complete system-camera capture/return verification (system camera launched;
       shutter review did not return a bitmap during the test). Live CameraX frame
       capture itself is now device-verified through the vision consent card.

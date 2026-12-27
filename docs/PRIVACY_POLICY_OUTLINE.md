@@ -185,6 +185,8 @@ local requirements.]`
 ## 8. Security
 
 - TLS 1.2+ for relay traffic; cleartext only for loopback in debug builds.
+  Debug builds opt into trusting user-installed CAs for private LAN test CAs;
+  release builds trust system CAs only.
 - AES-256-GCM at rest with Android Keystore keys.
 - Backups and device transfer disabled.
 - `FLAG_SECURE` for screenshots and recents.
@@ -205,8 +207,10 @@ local requirements.]`
   errors, and aggregate-only logs (no prompts, image bytes, tokens, Authorization
   headers or full client IPs). TLS 1.2+ is terminated at the operator's reverse
   proxy; the reference Caddy deployment was verified with TLS 1.2/1.3, HSTS
-  and HTTP→HTTPS redirect on a private LAN test VM (public hostname
-  certificates remain operator-specific).
+  and HTTP→HTTPS redirect on a private LAN test VM, including a phone Chat over
+  internal TLS using the debug build's user-CA trust (public hostname
+  certificates remain operator-specific, and release builds trust system CAs
+  only).
 - Residual risks: compromised device, malicious accessibility abuse, relay
   operator logs, upstream model-provider retention, and network metadata. An
   approved image leaves the device for the selected destination and is subject to

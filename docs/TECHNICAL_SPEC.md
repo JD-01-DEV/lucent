@@ -782,9 +782,20 @@ systemd unit, root-only 0600 env file, key-only SSH, LAN-scoped ufw) passed
 HTTPS `/health`, 401s, real Gemini non-stream/SSE/`inline_data` image requests,
 TLS 1.2/1.3 acceptance, TLS 1.1 rejection, HSTS, HTTP→HTTPS 308 redirect, and
 aggregate-only relay/Caddy logs with no token, key, prompt, header, upstream
-URL or client IP leakage; external 8787/2019 were blocked. On-device vision
-through the relay, phone HTTPS (requires trusting the local CA or a public
-certificate) and a publicly trusted hostname deployment remain unverified;
+URL or client IP leakage; external 8787/2019 were blocked. On the RMX5250
+(Android 16), after the user installed the Caddy local root CA and saved the
+relay origin/token, a Chat over `https://<LAN-IP>` returned `relay-ok` badged
+“Cloud via relay” (`gemini-3.5-flash-lite`). That required a debug-only network
+security config (`app/src/debug/`) trusting user-installed CAs: targetSdk 35
+apps ignore user CAs by default, so the first attempt failed before reaching
+the relay. Release builds have no network security config and trust system CAs
+only (verified in the merged release manifest). App logcat, encrypted settings,
+relay journal and Caddy journal scans found no token/key/prompt/Authorization/
+Bearer; the only upstream-URL matches were unrelated ColorOS
+`play.googleapis.com/generate_204` telemetry lines in system logcat, and Caddy
+had zero access-log lines; device data was restored byte-for-byte from the
+pre-test backup. On-device vision through the
+relay and a publicly trusted hostname deployment remain unverified;
 direct-Gemini vision paths are device-verified separately.
 
 Client behavior: `resolveCloudTarget` requires a valid `relayAuthToken`;
@@ -826,7 +837,11 @@ cut off; the 120 s read timeout still fails a stalled connection, and cancelling
 the collector closes the socket.
 
 Base URLs must use HTTPS; loopback HTTP is allowed in debug builds, and any HTTP
-host is accepted only when the user turns on “Allow insecure HTTP”. Request
+host is accepted only when the user turns on “Allow insecure HTTP”. Debug
+builds overlay `app/src/debug/AndroidManifest.xml` and
+`app/src/debug/res/xml/network_security_config.xml` to trust user-installed CAs
+in addition to system CAs for private LAN/internal-TLS testing; release builds
+keep the platform default (system CAs only). Request
 bodies contain the consented prompt, cloud-safe history and — only for an
 explicitly approved one-time vision request — one image encoded as an
 OpenAI-compatible `image_url` data URL, an Anthropic base64 image source or

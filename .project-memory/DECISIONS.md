@@ -1197,3 +1197,45 @@ date, status, context, decision and consequences.
   and device wrong/missing-token UI copy. Residual risk: shared token remains
   one credential for all clients; remove the agent key from the VM when the
   test server is retired.
+
+## D-057 — Debug-only user-CA trust for LAN relay HTTPS testing
+
+- Date: 2026-12-27
+- Status: accepted (phone HTTPS relay chat live-verified on the RMX5250)
+- Context: after installing the Caddy local root CA on Android and saving the
+  LAN HTTPS relay origin/token, the first Chat attempt failed with “Could not
+  reach cloud relay” and Caddy/relay received no request. targetSdk 35 apps
+  ignore user-installed CA certificates unless they opt in through a network
+  security config, so the private LAN CA was untrusted by the app.
+- Decision:
+  - Add `app/src/debug/AndroidManifest.xml` setting
+    `android:networkSecurityConfig="@xml/network_security_config"` and
+    `app/src/debug/res/xml/network_security_config.xml` with a base config that
+    trusts both `system` and `user` CAs and keeps
+    `cleartextTrafficPermitted="true"` (matching the existing manifest/policy).
+    Scope `AcceptsUserCertificates`/`InsecureBaseConfiguration` lint warnings
+    with `tools:ignore` only in the debug-only XML.
+  - Release builds keep the platform default (system CAs only); no network
+    security config is added to `app/src/main`, and the merged release manifest
+    has no `networkSecurityConfig` (verified via `processReleaseMainManifest`).
+  - LAN testing requires the user to install the Caddy local root CA on the
+    phone; public deployments still use a real hostname and publicly trusted
+    certificate.
+  - Verification: offline `assembleDebug`, `assembleDebugAndroidTest`,
+    `testDebugUnitTest` (231 tests) and `lintDebug` (0 errors, 6 existing
+    warnings) passed; phone Chat over `https://<LAN-IP>` returned `relay-ok`
+    badged “Cloud via relay” (`gemini-3.5-flash-lite`, relay aggregate
+    `status=200`). App logcat, encrypted settings, relay journal and Caddy
+    journal scans found no token, Gemini key, prompt marker,
+    Authorization/Bearer text or upstream URL; Caddy had zero access-log lines.
+    Device data was restored byte-for-byte from the pre-test tar backup
+    (hashes match; debug APK remains installed). The 47 instrumented tests last
+    passed prior to this debug-manifest-only change and were not re-run.
+- Why: Android's default system-only trust blocks private LAN CAs, and a
+  debug-only overlay enables integration testing without weakening release
+  builds or adding a user-CA exception to production.
+- Consequence: phone HTTPS through the LAN test VM is verified; public trusted
+  hostname TLS, approved on-device vision through the relay, and a device UI
+  wrong/missing-token pass remain open. Debug builds trust user-installed CAs
+  by design (test-only risk); release builds do not. Keep the server token and
+  local `.env` secrets out of chat, docs and git.

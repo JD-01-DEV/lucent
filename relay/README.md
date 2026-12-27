@@ -176,8 +176,9 @@ never sees it.
 - Restart on failure and monitor only aggregate status codes and latency.
 - Caddy `tls internal` is suitable only for a private/LAN test deployment that
   trusts the local CA; use a real hostname with public DNS for automatic
-  publicly trusted certificates. Keep proxy access logging off or strip
-  Authorization headers and client IPs.
+  publicly trusted certificates. Android debug builds trust user-installed CAs
+  for this LAN-CA workflow; release builds trust system CAs only. Keep proxy
+  access logging off or strip Authorization headers and client IPs.
 - Relay operators are independent data controllers for upstream processing;
   publish a retention policy that matches actual infrastructure logs.
 
@@ -187,7 +188,11 @@ The deployment was verified on 2026-12-27 on a separate Debian 13 LAN test VM
 non-stream/SSE/`inline_data` image requests, TLS 1.2/1.3 (TLS 1.1 rejected),
 HSTS, HTTP→HTTPS 308 redirect, blocked external 8787/2019, and aggregate-only
 relay/Caddy logs with no token/key/prompt/header/upstream URL/client IP. A
-publicly trusted hostname certificate and phone HTTPS test remain unverified.
+phone Chat over HTTPS to this VM was also live-verified on 2026-12-27 after the
+user installed Caddy's local root CA and the debug build's debug-only network
+security config trusted user-installed CAs; the reply was “relay-ok” badged
+“Cloud via relay”. A publicly trusted hostname certificate remains unverified,
+and release builds trust system CAs only.
 
 ## Tests
 

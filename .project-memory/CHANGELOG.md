@@ -1027,8 +1027,33 @@ Newest entries at the bottom. Do not rewrite history. Dates are ISO-8601.
   scans found no token, API key, prompt marker, Authorization/Bearer text,
   upstream URL or client IP. No Android source changed, so the prior
   build/test/device results remain current.
-- **Remaining:** publicly trusted TLS on a real hostname, phone HTTPS test
-  (Android must trust the local CA for LAN internal TLS or use a public
-  certificate), approved on-device vision through the relay, and device UI
+- **Phone HTTPS relay chat (later on 2026-12-27):** the user installed Caddy's
+  local root CA on the RMX5250 and saved the LAN relay origin
+  (`https://<LAN-IP>`) plus encrypted access token in Lucent. The first live
+  Chat failed with “Could not reach cloud relay” before reaching Caddy because
+  targetSdk 35 ignores user-installed CAs without a network security config.
+  Added `app/src/debug/AndroidManifest.xml` (`android:networkSecurityConfig`)
+  and `app/src/debug/res/xml/network_security_config.xml` trusting `system` and
+  `user` CAs with `cleartextTrafficPermitted="true"` (matching existing policy)
+  and `tools:ignore` for the intentional debug-only
+  `AcceptsUserCertificates`/`InsecureBaseConfiguration` lint warnings. Release
+  builds keep the platform default; `processReleaseMainManifest` confirmed the
+  merged release manifest has no `networkSecurityConfig` (system CAs only).
+  Offline `assembleDebug`, `assembleDebugAndroidTest`, `testDebugUnitTest`
+  (231 tests) and `lintDebug` (0 errors, 6 existing warnings) passed. The 47
+  instrumented tests last passed before this debug-manifest-only change and
+  were not re-run. Installed the debug APK with `adb install -r`, launched, and
+  sent a Chat turn over HTTPS: reply `relay-ok` badged “Cloud via relay”
+  (`gemini-3.5-flash-lite`), relay journal aggregate-only (`route=chat status=200
+  durationMs=...`). App logcat, `privacy-settings.enc`, relay journal and Caddy
+  journal scans found no token, Gemini key, prompt marker,
+  Authorization/Bearer text; the only `googleapis` matches were unrelated
+  ColorOS system-logcat telemetry lines, and Caddy had zero access-log lines
+  (its startup journal includes the configured listen address).
+  Device files were restored byte-for-byte from the pre-test tar backup
+  (`activity.enc`, `chats.enc`, `privacy-settings.enc` sha256 match), debug APK
+  remains installed, temporary files were deleted and logcat cleared.
+- **Remaining:** publicly trusted TLS on a real hostname (release builds trust
+  system CAs only), approved on-device vision through the relay, and device UI
   wrong/missing-token copy. The server token stays only in the server env file
   and must never be printed or committed.
